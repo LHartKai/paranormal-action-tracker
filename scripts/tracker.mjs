@@ -154,13 +154,11 @@ export function registerTracker() {
       return super._preparePartContext(partId, context, options);
     }
     async _onRender(context, options) {
+      await super._onRender(context, options);
       if (op2Mode()) {
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
         this._bindPATEvents();
-        return;
-      }
-      await super._onRender(context, options);
-      this._addModeButton();
+      } else this._addModeButton();
     }
     _bindPATEvents() {
       const root = this.element;
@@ -235,7 +233,7 @@ export function registerTracker() {
       if (host.querySelector(":scope > .pat-native-mode-switch")) return;
       const wrapper = document.createElement("div");
       wrapper.className = "pat-native-mode-switch";
-      wrapper.innerHTML = "<span>Tracker nativo do Foundry</span><button type='button' class='pat-switch-button'>Abrir OP2 Tracker</button>";
+      wrapper.innerHTML = "<span>Espelho da Cena de Ação OP2 · edite participantes no tracker OP2</span><button type='button' class='pat-switch-button'>Abrir OP2 Tracker</button>";
       host.prepend(wrapper);
       wrapper.querySelector("button")?.addEventListener("click", async event => {
         event.preventDefault();
