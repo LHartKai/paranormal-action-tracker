@@ -1,68 +1,43 @@
 # Paranormal Action Tracker
 
-Módulo para integrar o fluxo de combate da Cena de Ação do sistema **Ordem Paranormal 2** com o ecossistema de combate do Foundry VTT, mantendo a lógica original do sistema como fonte de verdade.
+Módulo para integrar a Cena de Ação do **Ordem Paranormal 2** ao Combat Tracker do Foundry VTT.
 
-## Decisão de arquitetura
+## Estado atual — 0.1.0 (fundação inicial)
 
-**Decisão adotada: opção C — substituição com alternância.**
+Esta primeira implementação registra a integração com a aba de combate do Foundry e apresenta uma interface OP2 estreita, vertical e adequada à sidebar.
 
-O módulo oferecerá duas experiências de Combat Tracker:
+### Já implementado nesta etapa
 
-- **OP2 Combat Tracker:** interface personalizada para as regras de combate do Ordem Paranormal 2.
-- **Combat Tracker convencional:** interface nativa do Foundry, disponível por alternância quando a mesa precisar do fluxo tradicional.
+- Manifesto instalável com identificador \`paranormal-action-tracker\`.
+- Registro de uma classe alternativa a partir de \`CONFIG.ui.combat\`, mantendo a classe nativa como base.
+- Preferência de modo local por usuário: **OP2 — Cena de Ação** ou **Foundry — Padrão**.
+- Leitura da Cena de Ação ativa (\`Actor\` do tipo \`cena-acao\`, \`system.ativa\` e \`system.tipo === "combate"\`).
+- Exibição vertical das fases **Geral**, **Ataques à Distância** e **Corpo a Corpo**.
+- Grupos recolhíveis e linhas compactas de participantes.
+- Estado visual baseado no registro oficial \`system.agiram\`.
+- Drag and drop para mover e reordenar participantes. Segurar Ctrl durante o arraste mantém a pessoa também na fase de origem, permitindo representar exceções.
+- O avanço de fase/rodada chama \`game.op2.avancarCena(cena)\`, preservando as regras do sistema.
+- A organização visual é salva em \`flags.paranormal-action-tracker.phaseLayout\`, separada de \`system.agiram\`.
+- Apenas o GM pode reorganizar fases e avançar o combate.
 
-A mesa poderá alternar entre os dois modos sem precisar desativar o módulo ou abandonar os documentos nativos de combate.
+### Limitações conhecidas desta fundação
 
-## Princípios
+- Ainda não há um espelho automático dos participantes da Cena de Ação em documentos nativos \`Combat\`/\`Combatant\`. Portanto, a alternância para o tracker nativo já restaura a interface original do Foundry, mas a exibição dos participantes da Cena de Ação nesse modo depende dessa próxima camada de integração.
+- A compatibilidade foi desenhada tendo Foundry v13 e v14 como alvo, mas precisa de teste real nas versões instaladas antes de ser declarada verificada.
+- A organização de fases é salva por rodada. Ao começar uma nova rodada, participantes sem ação registrada retornam a Geral; registros de ação existentes são posicionados na fase registrada.
+- Your Turn!, Carousel Combat Tracker e demais integrações externas estão adiados.
 
-1. **A Cena de Ação continua sendo a fonte de verdade** para rodada, fase, participantes e ações registradas.
-2. **Não duplicar as regras do sistema.** O módulo deve integrar-se à API e aos dados do sistema, sem modificar diretamente os arquivos do Ordem Paranormal 2.
-3. **Preservar a compatibilidade com o Foundry.** Quando viável, manter documentos `Combat` e `Combatant` nativos como camada de interoperabilidade com módulos externos.
-4. **Separar compatibilidade de dados e compatibilidade de comportamento.** A presença de documentos nativos não garante, por si só, compatibilidade funcional com módulos que dependem de turnos individuais.
-5. **Respeitar multiplayer e autoridade do GM**, evitando ciclos de sincronização e atualizações concorrentes.
-6. **Não presumir iniciativa individual convencional.** As fases simultâneas do Ordem devem ser representadas explicitamente, sem simular turnos individuais falsos.
+## Instalação para desenvolvimento
 
-## Direção visual e organização do tracker
+Copie a pasta \`paranormal-action-tracker\` para:
 
-**Decisão visual confirmada:** manter a estrutura estreita e vertical do Combat Tracker padrão do Foundry, adequada à sidebar. Não usar três colunas lado a lado.
+\`Data/modules/paranormal-action-tracker\`
 
-A tela OP2 será organizada nesta ordem:
+Ative o módulo em um mundo que use o sistema \`ordem-paranormal-2e\` e abra a aba Combate. O modo padrão inicial é OP2; o botão **Padrão** alterna para a interface nativa do Foundry.
 
-1. Cabeçalho compacto com seletor entre **OP2 (Cena de Ação)** e **Tracker Padrão**.
-2. Indicador da rodada atual e da fase ativa.
-3. Grupo recolhível **Geral**.
-4. Grupo recolhível **Ataques à Distância**.
-5. Grupo recolhível **Corpo a Corpo**.
-6. Controles compactos para avançar fase e encerrar rodada.
+## Arquitetura
 
-As três fases ficarão empilhadas verticalmente, uma abaixo da outra. Cada fase exibirá seus participantes em linhas compactas, seguindo a linguagem de lista do tracker nativo. Os grupos poderão ser recolhidos para economizar espaço.
-
-## Interface OP2
-
-A interface personalizada deverá contemplar:
-
-- Rodada atual e fase ativa: Geral, Ataques à Distância ou Corpo a Corpo.
-- Lista de participantes, com estado visual de ações realizadas e pendentes.
-- Controles para avançar fase, avançar rodada e administrar participantes.
-- Acesso às fichas e seleção dos tokens correspondentes.
-- **Drag and drop entre fases:** o GM poderá mover participantes entre Geral, Ataques à Distância e Corpo a Corpo, além de reorganizar sua ordem dentro de cada fase.
-- Alças de arraste discretas nos cartões/linhas dos participantes e indicação visual da área de destino durante o arraste.
-- Possibilidade de representar exceções às regras normais, como personagens que podem agir em mais de uma fase, sem impor bloqueios indevidos.
-
-O planejamento visual das ações deve permanecer conceitualmente separado do registro de ações efetivamente realizadas (por exemplo, `system.agiram`). Arrastar um participante não deve, por si só, registrar que ele agiu nem apagar um registro existente.
-
-## Integração com o Combat Tracker nativo
-
-A arquitetura deverá ter uma camada de integração entre a interface OP2, a Cena de Ação do sistema e os documentos nativos de combate do Foundry.
-
-A alternância entre os trackers deve ser explícita e reversível. A implementação deverá investigar as APIs de UI do Foundry v13 e v14 antes de escolher como substituir ou apresentar o tracker, evitando assumir pontos de extensão não verificados.
-
-## Integrações com módulos externos — adiadas
-
-As integrações específicas com **Your Turn!**, **Carousel Combat Tracker** e outros módulos externos ficam fora do escopo da primeira etapa.
-
-A prioridade inicial é construir e validar o funcionamento independente do Paranormal Action Tracker, incluindo a alternância entre as interfaces e a preservação dos participantes e dados do combate. A compatibilidade com módulos externos poderá ser reavaliada em uma etapa futura, sem prometer funcionamento antes dos testes.
-
-## Estado do projeto
-
-Este repositório começa com as decisões arquiteturais e visuais registradas. Antes da implementação, ainda é necessário validar os pontos de extensão do Foundry v13/v14 e inspecionar os fluxos completos da Cena de Ação do sistema Ordem Paranormal 2.
+- A Cena de Ação original continua sendo a fonte de verdade para participantes, rodada, fase e ações realizadas.
+- O módulo não edita os arquivos do sistema Ordem Paranormal 2.
+- A organização visual usa flags próprias do módulo e não altera \`system.agiram\`.
+- O modo nativo chama os métodos originais do Combat Tracker por herança; a integração de participantes com \`Combat\`/\`Combatant\` será implementada e testada em etapa separada.
