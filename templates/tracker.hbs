@@ -1,0 +1,48 @@
+<div class="pat-tracker-scroll">
+  {{#if hasScene}}
+    <div class="pat-scene-name" title="{{sceneName}}">{{sceneName}}</div>
+
+    {{#each phases as |phase|}}
+      <details class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}" {{#if phase.isCurrent}}open{{/if}}>
+        <summary class="pat-phase-heading">
+          <span class="pat-phase-chevron"><i class="fa-solid fa-chevron-right"></i></span>
+          <span class="pat-phase-title">{{phase.label}}</span>
+          <span class="pat-phase-count">{{phase.count}}</span>
+          {{#if phase.isCurrent}}<span class="pat-current-badge">Atual</span>{{/if}}
+        </summary>
+
+        <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
+          {{#each phase.participants as |participant|}}
+            <div class="pat-combatant" data-pat-participant data-participant-uuid="{{participant.uuid}}" {{#if participant.canDrag}}draggable="true"{{/if}}>
+              {{#if participant.canDrag}}
+                <span class="pat-drag-handle" title="Arrastar participante"><i class="fa-solid fa-grip-vertical"></i></span>
+              {{else}}
+                <span class="pat-drag-spacer"></span>
+              {{/if}}
+              <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
+              <span class="pat-combatant-info">
+                <span class="pat-combatant-name">{{participant.name}}</span>
+                <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}</span>
+              </span>
+            </div>
+          {{else}}
+            <div class="pat-phase-empty">Nenhum participante nesta fase</div>
+          {{/each}}
+          {{#if canControl}}
+            <div class="pat-drop-hint"><i class="fa-solid fa-arrow-down"></i> Soltar nesta fase</div>
+          {{/if}}
+        </div>
+      </details>
+    {{/each}}
+
+    {{#if dragHint}}
+      <p class="pat-drag-help"><i class="fa-solid fa-grip-vertical"></i> {{dragHint}}</p>
+    {{/if}}
+  {{else}}
+    <div class="pat-no-scene">
+      <i class="fa-solid fa-hourglass-start"></i>
+      <strong>Nenhum combate ativo</strong>
+      <span>Inicie uma Cena de Ação do tipo Combate no sistema Ordem Paranormal 2.</span>
+    </div>
+  {{/if}}
+</div>

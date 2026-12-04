@@ -1,0 +1,238 @@
+const MODULE_ID = "paranormal-action-tracker";
+const SYSTEM_ID = "ordem-paranormal-2e";
+const PHASES = [
+  { key: "geral", label: "Geral" },
+  { key: "distancia", label: "Ataques à Distância" },
+  { key: "corpo", label: "Corpo a Corpo" }
+];
+const PHASE_LABELS = Object.fromEntries(PHASES.map(p => [p.key, p.label]));
+const BOUND = new WeakSet();
+
+function op2Mode() {
+  if (game.system?.id !== SYSTEM_ID) return false;
+  try { return game.settings.get(MODULE_ID, "trackerMode") === "op2"; }
+  catch (error) { console.warn(MODULE_ID + " | erro ao ler modo", error); return true; }
+}
+
+function activeScene() {
+  return game.actors?.find(a => a.type === "cena-acao" && a.system?.ativa && a.system?.tipo === "combate") ?? null;
+}
+
+function resolveActor(uuid) {
+  try {
+    const doc = fromUuidSync(uuid);
+    return doc?.actor ?? doc ?? null;
+  } catch (error) {
+    console.warn(MODULE_ID + " | UUID inválido: " + uuid, error);
+    return null;
+  }
+}
+
+function blankPhases() { return { geral: [], distancia: [], corpo: [] }; }
+
+function phaseLayout(scene) {
+  const round = Number(scene.system.rodada) || 0;
+  const participants = new Set(scene.system.participantes ?? []);
+  const stored = scene.getFlag(MODULE_ID, "phaseLayout");
+  const phases = blankPhases();
+
+  if (stored?.round === round && stored.phases) {
+    for (const phase of PHASES) {
+      const seen = new Set();
+      phases[phase.key] = (Array.isArray(stored.phases[phase.key]) ? stored.phases[phase.key] : [])
+        .filter(uuid => participants.has(uuid) && !seen.has(uuid) && seen.add(uuid));
+    }
+  } else {
+    for (const action of scene.system.agiram ?? []) {
+      if (PHASE_LABELS[action.fase] && participants.has(action.ator) && !phases[action.fase].includes(action.ator)) {
+        phases[action.fase].push(action.ator);
+      }
+    }
+  }
+
+  const placed = new Set(PHASES.flatMap(p => phases[p.key]));
+  for (const uuid of participants) if (!placed.has(uuid)) phases.geral.push(uuid);
+  return { round, phases };
+}
+
+function prepareContext() {
+  const scene = activeScene();
+  if (!scene) return {
+    hasScene: false, canControl: game.user.isGM, phases: [], sceneName: "", round: 0,
+    currentPhaseLabel: "—", isLastPhase: false, dragHint: ""
+  };
+
+  const layout = phaseLayout(scene);
+  const acted = scene.system.agiram ?? [];
+  const phases = PHASES.map(phase => {
+    const participants = layout.phases[phase.key].map(uuid => {
+      const actor = resolveActor(uuid);
+      if (!actor || (!game.user.isGM && actor.token?.hidden)) return null;
+      const actions = acted.filter(entry => entry.ator === uuid);
+      const actionPhases = [...new Set(actions.map(entry => PHASE_LABELS[entry.fase]).filter(Boolean))];
+      return {
+        uuid, name: actor.name ?? "Participante",
+        img: actor.img || "icons/svg/mystery-man.svg",
+        status: actions.length ? "Já agiu" : "Aguardando",
+        statusDetail: actionPhases.join(", "), canDrag: game.user.isGM
+      };
+    }).filter(Boolean);
+    return {
+      key: phase.key, label: phase.label, isCurrent: scene.system.fase === phase.key,
+      count: participants.length, participants
+    };
+  });
+
+  return {
+    hasScene: true, canControl: game.user.isGM, sceneName: scene.name,
+    round: scene.system.rodada,
+    currentPhaseLabel: PHASE_LABELS[scene.system.fase] ?? "Fase não identificada",
+    isLastPhase: scene.system.fase === "corpo", phases,
+    dragHint: game.user.isGM ? "Arraste para mudar de fase. Segure Ctrl para manter também na fase original." : ""
+  };
+}
+
+async function switchMode(tracker, mode) {
+  await game.settings.set(MODULE_ID, "trackerMode", mode);
+  await tracker.render({ force: true });
+}
+
+async function saveMove(scene, payload, targetPhase, targetIndex) {
+  if (!game.user.isGM || !PHASE_LABELS[payload.sourcePhase] || !PHASE_LABELS[targetPhase]) return;
+  if (!(scene.system.participantes ?? []).includes(payload.uuid)) return;
+
+  const layout = phaseLayout(scene);
+  const source = layout.phases[payload.sourcePhase];
+  const destination = layout.phases[targetPhase];
+  if (!source || !destination || (payload.copy && payload.sourcePhase === targetPhase)) return;
+  if (!payload.copy) {
+    const oldIndex = source.indexOf(payload.uuid);
+    if (oldIndex >= 0) source.splice(oldIndex, 1);
+  }
+  if (destination.includes(payload.uuid)) return;
+  const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
+  destination.splice(index, 0, payload.uuid);
+  await scene.setFlag(MODULE_ID, "phaseLayout", { round: Number(scene.system.rodada) || 0, phases: layout.phases });
+  ui.combat?.render({ force: true });
+}
+
+function parsePayload(event) {
+  try {
+    const value = JSON.parse(event.dataTransfer?.getData("text/plain") ?? "null");
+    return value?.uuid && PHASE_LABELS[value.sourcePhase] ? value : null;
+  } catch (_) { return null; }
+}
+
+export function registerTracker() {
+  const NativeTracker = CONFIG.ui?.combat;
+  if (!NativeTracker) {
+    console.error(MODULE_ID + " | CONFIG.ui.combat indisponível; tracker original mantido.");
+    return;
+  }
+
+  const parts = {
+    header: { template: "modules/" + MODULE_ID + "/templates/header.hbs" },
+    tracker: { template: "modules/" + MODULE_ID + "/templates/tracker.hbs", scrollable: [".pat-tracker-scroll"] },
+    footer: { template: "modules/" + MODULE_ID + "/templates/footer.hbs" }
+  };
+
+  class ParanormalActionCombatTracker extends NativeTracker {
+    static get PARTS() { return op2Mode() ? parts : NativeTracker.PARTS; }
+    async _prepareContext(options) {
+      return op2Mode() ? prepareContext() : super._prepareContext(options);
+    }
+    async _onRender(context, options) {
+      await super._onRender(context, options);
+      if (op2Mode()) {
+        this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
+        this._bindPATEvents();
+      } else this._addModeButton();
+    }
+    _bindPATEvents() {
+      const root = this.element;
+      if (!root || BOUND.has(root)) return;
+      BOUND.add(root);
+
+      root.addEventListener("click", async event => {
+        const button = event.target instanceof Element ? event.target.closest("[data-pat-action]") : null;
+        if (!button) return;
+        event.preventDefault();
+        if (button.dataset.patAction === "switch-native") return switchMode(this, "native");
+        if (button.dataset.patAction === "advance") {
+          if (!game.user.isGM) return;
+          const scene = activeScene();
+          if (!scene) return;
+          if (typeof game.op2?.avancarCena !== "function") {
+            ui.notifications.error("A função de avanço da Cena de Ação não está disponível. Verifique se o sistema Ordem Paranormal 2 está carregado.");
+            return;
+          }
+          await game.op2.avancarCena(scene);
+          await this.render({ force: true });
+        }
+      });
+
+      root.addEventListener("dragstart", event => {
+        const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
+        if (!row || !game.user.isGM || !event.dataTransfer) return;
+        event.dataTransfer.setData("text/plain", JSON.stringify({
+          uuid: row.dataset.participantUuid,
+          sourcePhase: row.closest("[data-pat-phase]")?.dataset.patPhase,
+          copy: event.ctrlKey
+        }));
+        event.dataTransfer.effectAllowed = "move";
+        row.classList.add("is-dragging");
+      });
+      root.addEventListener("dragend", () => root.querySelectorAll(".is-dragging, .is-drop-target").forEach(el => el.classList.remove("is-dragging", "is-drop-target")));
+      root.addEventListener("dragover", event => {
+        const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
+        if (!zone || !game.user.isGM) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        zone.classList.add("is-drop-target");
+      });
+      root.addEventListener("dragleave", event => {
+        const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
+        if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove("is-drop-target");
+      });
+      root.addEventListener("drop", async event => {
+        const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
+        if (!zone || !game.user.isGM) return;
+        event.preventDefault();
+        zone.classList.remove("is-drop-target");
+        const payload = parsePayload(event);
+        if (!payload) return;
+        const targetPhase = zone.dataset.patDropPhase;
+        const rows = [...zone.querySelectorAll("[data-pat-participant]")];
+        const targetRow = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
+        let index = targetRow ? rows.indexOf(targetRow) : rows.length;
+        if (targetRow && payload.sourcePhase === targetPhase) {
+          const sourceIndex = rows.findIndex(row => row.dataset.participantUuid === payload.uuid);
+          if (!payload.copy && sourceIndex >= 0 && sourceIndex < index) index -= 1;
+        }
+        const scene = activeScene();
+        if (scene) await saveMove(scene, payload, targetPhase, index);
+      });
+    }
+    _addModeButton() {
+      const root = this.element;
+      if (!root) return;
+      const host = root.querySelector(".window-content") ?? root;
+      if (host.querySelector(":scope > .pat-native-mode-switch")) return;
+      const wrapper = document.createElement("div");
+      wrapper.className = "pat-native-mode-switch";
+      wrapper.innerHTML = "<span>Tracker nativo do Foundry</span><button type='button' class='pat-switch-button'>Abrir OP2 Tracker</button>";
+      host.prepend(wrapper);
+      wrapper.querySelector("button")?.addEventListener("click", async event => {
+        event.preventDefault();
+        await switchMode(this, "op2");
+      });
+    }
+  }
+
+  CONFIG.ui.combat = ParanormalActionCombatTracker;
+  const refresh = actor => { if (actor?.type === "cena-acao") ui.combat?.render({ force: true }); };
+  Hooks.on("updateActor", refresh);
+  Hooks.on("createActor", refresh);
+  Hooks.on("deleteActor", refresh);
+  console.log(MODULE_ID + " | Combat Tracker alternativo registrado");
+}

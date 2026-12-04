@@ -1,0 +1,27 @@
+<header class="pat-header">
+  <div class="pat-header-top">
+    <div class="pat-brand">
+      <span class="pat-brand-mark">OP2</span>
+      <span class="pat-brand-name">ACTION TRACKER</span>
+    </div>
+    <button type="button" class="pat-mode-button" data-pat-action="switch-native" title="Alternar para o Combat Tracker padrão">
+      <i class="fa-solid fa-arrow-right-arrow-left"></i>
+      <span>Padrão</span>
+    </button>
+  </div>
+
+  {{#if hasScene}}
+    <div class="pat-round-panel">
+      <div class="pat-round-number">
+        <span>RODADA</span>
+        <strong>{{round}}</strong>
+      </div>
+      <div class="pat-current-phase">
+        <span>FASE ATUAL</span>
+        <strong>{{currentPhaseLabel}}</strong>
+      </div>
+    </div>
+  {{else}}
+    <div class="pat-empty-state">Aguardando uma Cena de Ação ativa</div>
+  {{/if}}
+</header>
