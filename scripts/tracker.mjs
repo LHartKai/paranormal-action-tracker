@@ -1,3 +1,5 @@
+import { syncCombatMirror } from "./combat-mirror.mjs";
+
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 const PHASES = [
@@ -93,6 +95,7 @@ function prepareContext() {
 }
 
 async function switchMode(tracker, mode) {
+  if (mode === "native") await syncCombatMirror();
   await game.settings.set(MODULE_ID, "trackerMode", mode);
   await tracker.render({ force: true });
 }
@@ -113,6 +116,7 @@ async function saveMove(scene, payload, targetPhase, targetIndex) {
   const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
   destination.splice(index, 0, payload.uuid);
   await scene.setFlag(MODULE_ID, "phaseLayout", { round: Number(scene.system.rodada) || 0, phases: layout.phases });
+  await syncCombatMirror();
   ui.combat?.render({ force: true });
 }
 
@@ -177,6 +181,7 @@ export function registerTracker() {
             return;
           }
           await game.op2.avancarCena(scene);
+          await syncCombatMirror();
           await this.render({ force: true });
         }
       });
