@@ -8,36 +8,36 @@ Esta primeira implementação registra a integração com a aba de combate do Fo
 
 ### Já implementado nesta etapa
 
-- Manifesto instalável com identificador \`paranormal-action-tracker\`.
-- Registro de uma classe alternativa a partir de \`CONFIG.ui.combat\`, mantendo a classe nativa como base.
+- Manifesto instalável com identificador `paranormal-action-tracker`.
+- Registro de uma classe alternativa a partir de `CONFIG.ui.combat`, mantendo a classe nativa como base.
 - Preferência de modo local por usuário: **OP2 — Cena de Ação** ou **Foundry — Padrão**.
-- Leitura da Cena de Ação ativa (\`Actor\` do tipo \`cena-acao\`, \`system.ativa\` e \`system.tipo === "combate"\`).
+- Leitura da Cena de Ação ativa (`Actor` do tipo `cena-acao`, `system.ativa` e `system.tipo === "combate"`).
 - Exibição vertical das fases **Geral**, **Ataques à Distância** e **Corpo a Corpo**.
 - Grupos recolhíveis e linhas compactas de participantes.
-- Estado visual baseado no registro oficial \`system.agiram\`.
+- Estado visual baseado no registro oficial `system.agiram`.
 - Drag and drop para mover e reordenar participantes. Segurar Ctrl durante o arraste mantém a pessoa também na fase de origem, permitindo representar exceções.
-- O avanço de fase/rodada chama \`game.op2.avancarCena(cena)\`, preservando as regras do sistema.
-- A organização visual é salva em \`flags.paranormal-action-tracker.phaseLayout\`, separada de \`system.agiram\`.
+- O avanço de fase/rodada chama `game.op2.avancarCena(cena)`, preservando as regras do sistema.
+- A organização visual é salva em `flags.paranormal-action-tracker.phaseLayout`, separada de `system.agiram`.
 - Apenas o GM pode reorganizar fases e avançar o combate.
 
 ### Limitações conhecidas desta fundação
 
-- Ainda não há um espelho automático dos participantes da Cena de Ação em documentos nativos \`Combat\`/\`Combatant\`. Portanto, a alternância para o tracker nativo já restaura a interface original do Foundry, mas a exibição dos participantes da Cena de Ação nesse modo depende dessa próxima camada de integração.
+- Ainda não há um espelho automático dos participantes da Cena de Ação em documentos nativos `Combat`/`Combatant`. Portanto, a alternância para o tracker nativo já restaura a interface original do Foundry, mas a exibição dos participantes da Cena de Ação nesse modo depende dessa próxima camada de integração.
 - A compatibilidade foi desenhada tendo Foundry v13 e v14 como alvo, mas precisa de teste real nas versões instaladas antes de ser declarada verificada.
 - A organização de fases é salva por rodada. Ao começar uma nova rodada, participantes sem ação registrada retornam a Geral; registros de ação existentes são posicionados na fase registrada.
 - Your Turn!, Carousel Combat Tracker e demais integrações externas estão adiados.
 
 ## Instalação para desenvolvimento
 
-Copie a pasta \`paranormal-action-tracker\` para:
+Copie a pasta `paranormal-action-tracker` para:
 
-\`Data/modules/paranormal-action-tracker\`
+`Data/modules/paranormal-action-tracker`
 
-Ative o módulo em um mundo que use o sistema \`ordem-paranormal-2e\` e abra a aba Combate. O modo padrão inicial é OP2; o botão **Padrão** alterna para a interface nativa do Foundry.
+Ative o módulo em um mundo que use o sistema `ordem-paranormal-2e` e abra a aba Combate. O modo padrão inicial é OP2; o botão **Padrão** alterna para a interface nativa do Foundry.
 
 ## Arquitetura
 
 - A Cena de Ação original continua sendo a fonte de verdade para participantes, rodada, fase e ações realizadas.
 - O módulo não edita os arquivos do sistema Ordem Paranormal 2.
-- A organização visual usa flags próprias do módulo e não altera \`system.agiram\`.
-- O modo nativo chama os métodos originais do Combat Tracker por herança; a integração de participantes com \`Combat\`/\`Combatant\` será implementada e testada em etapa separada.
+- A organização visual usa flags próprias do módulo e não altera `system.agiram`.
+- O modo nativo chama os métodos originais do Combat Tracker por herança; a integração de participantes com `Combat`/`Combatant` será implementada e testada em etapa separada.
