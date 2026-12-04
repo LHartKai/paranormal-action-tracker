@@ -1,5 +1,5 @@
-{{#if hasScene}}
-  <footer class="pat-footer">
+<footer class="pat-footer">
+  {{#if hasScene}}
     <button type="button" class="pat-advance-button" data-pat-action="advance" {{#unless canControl}}disabled{{/unless}}>
       <i class="fa-solid fa-forward-step"></i>
       {{#if isLastPhase}}Próxima rodada{{else}}Avançar fase{{/if}}
@@ -7,5 +7,5 @@
     {{#unless canControl}}
       <span class="pat-footer-note">Apenas o Mestre controla o avanço.</span>
     {{/unless}}
-  </footer>
-{{/if}}
+  {{/if}}
+</footer>
