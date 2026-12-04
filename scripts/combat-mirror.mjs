@@ -30,6 +30,7 @@ function combatantDataFor(uuid, actor, round) {
     initiative: 0,
     hidden: Boolean(token?.hidden),
     roundJoined: Math.max(1, Number(round) || 1),
+    type: "base",
     flags: {
       [MODULE_ID]: {
         participantUuid: uuid,
@@ -88,7 +89,15 @@ export async function syncCombatMirror() {
   syncing = true;
   try {
     const scene = activeActionScene();
-    if (!scene) return;
+    if (!scene) {
+      const mirrors = [...(game.combats ?? [])].filter(candidate =>
+        candidate.getFlag(MODULE_ID, "source") === "action-scene-mirror"
+      );
+      for (const combat of mirrors) {
+        if (combat.active) await combat.update({ active: false });
+      }
+      return;
+    }
 
     const combat = await findOrCreateMirror(scene);
     const round = Math.max(1, Number(scene.system.rodada) || 1);
@@ -125,6 +134,7 @@ export async function syncCombatMirror() {
         initiative: 0,
         hidden: data.hidden,
         roundJoined: current.roundJoined || round,
+        type: "base",
         actorId: data.actorId ?? null,
         tokenId: data.tokenId ?? null,
         sceneId: data.sceneId ?? null,
