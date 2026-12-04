@@ -139,14 +139,24 @@ export function registerTracker() {
   class ParanormalActionCombatTracker extends NativeTracker {
     static get PARTS() { return op2Mode() ? parts : NativeTracker.PARTS; }
     async _prepareContext(options) {
-      return op2Mode() ? prepareContext() : super._prepareContext(options);
+      if (op2Mode()) return prepareContext();
+      return super._prepareContext(options);
+    }
+    async _preparePartContext(partId, context, options) {
+      // CombatTracker normally enriches each part with data from Combat/Combatant.
+      // OP2 renders from the system's Action Scene instead, so pass its context
+      // through unchanged and avoid invoking the native per-part preparation.
+      if (op2Mode()) return context;
+      return super._preparePartContext(partId, context, options);
     }
     async _onRender(context, options) {
-      await super._onRender(context, options);
       if (op2Mode()) {
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
         this._bindPATEvents();
-      } else this._addModeButton();
+        return;
+      }
+      await super._onRender(context, options);
+      this._addModeButton();
     }
     _bindPATEvents() {
       const root = this.element;
