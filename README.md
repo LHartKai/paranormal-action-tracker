@@ -57,9 +57,11 @@ A arquitetura deverá ter uma camada de integração entre a interface OP2, a Ce
 
 A alternância entre os trackers deve ser explícita e reversível. A implementação deverá investigar as APIs de UI do Foundry v13 e v14 antes de escolher como substituir ou apresentar o tracker, evitando assumir pontos de extensão não verificados.
 
-## Compatibilidade com módulos externos
+## Integrações com módulos externos — adiadas
 
-Your Turn!, Carousel Combat Tracker e outros módulos deverão ser avaliados individualmente. A compatibilidade será implementada por integrações específicas quando necessária; não se deve anunciar compatibilidade plena apenas porque os documentos `Combat` e `Combatant` estão presentes.
+As integrações específicas com **Your Turn!**, **Carousel Combat Tracker** e outros módulos externos ficam fora do escopo da primeira etapa.
+
+A prioridade inicial é construir e validar o funcionamento independente do Paranormal Action Tracker, incluindo a alternância entre as interfaces e a preservação dos participantes e dados do combate. A compatibilidade com módulos externos poderá ser reavaliada em uma etapa futura, sem prometer funcionamento antes dos testes.
 
 ## Estado do projeto
 
