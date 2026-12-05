@@ -282,13 +282,24 @@
 }
 
 #combat.pat-op2-layout .pat-op2-round-part {
-  display: block;
+  display: flex;
   flex: 1 1 0;
+  flex-direction: column;
   width: 100%;
   min-width: 0;
   min-height: 0;
   height: 0;
   max-height: none;
+  overflow: hidden;
+}
+
+#combat.pat-op2-layout .pat-op2-injected-view {
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -296,12 +307,17 @@
   -webkit-overflow-scrolling: touch;
 }
 
-#combat.pat-op2-layout .pat-op2-round-part > .pat-round-scroll {
+#combat.pat-op2-layout .pat-op2-injected-view > .pat-round-scroll {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 100%;
   height: auto;
+}
+
+#combat.pat-op2-layout .pat-op2-injected-footer {
+  flex: 0 0 auto;
+  min-width: 0;
 }
 
 /* Native-style hidden combatant presentation and ping action. */
