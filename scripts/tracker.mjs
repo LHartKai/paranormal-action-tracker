@@ -747,18 +747,15 @@ export function registerTracker() {
       }
 
       const scene = actionSceneForCombat(combat);
-      const combatTabs = [...(this.combats ?? [])].map((entry, index) => ({
-        id: entry.id,
-        label: String(index + 1),
-        title: entry.name ?? ("Combate " + (index + 1)),
-        isViewed: entry.id === combat.id,
-        trackerMode: trackerModeForCombat(entry),
-        trackerModeIcon: trackerModeForCombat(entry) === "op2" ? "fa-layer-group" : "fa-list-ol"
-      }));
+      // Reuse the actual native CombatTracker navigation controls. These
+      // buttons change the viewed encounter without calling Combat.activate(),
+      // which would start the encounter instead of merely selecting it.
+      const nativeCombatNavigation = headerPart
+        ? [...headerPart.querySelectorAll('[data-action="cycleCombat"]')]
+        : [];
       const context = {
         ...prepareContext(scene, combat),
-        combatName: combat?.name ?? scene?.name ?? "Cena de Ação",
-        combatTabs
+        combatName: combat?.name ?? scene?.name ?? "Cena de Ação"
       };
       const doc = trackerPart.ownerDocument;
 
@@ -775,6 +772,16 @@ export function registerTracker() {
             child.hidden = true;
             child.dataset.patNativeHidden = "true";
           }
+        }
+        const navigation = header.querySelector(".pat-combat-tabs");
+        if (navigation) {
+          for (const nativeButton of nativeCombatNavigation) {
+            const button = nativeButton.cloneNode(true);
+            button.classList.add("pat-combat-tab");
+            button.removeAttribute("id");
+            navigation.append(button);
+          }
+          navigation.hidden = navigation.childElementCount === 0;
         }
         headerPart.append(header);
       }
@@ -825,22 +832,6 @@ export function registerTracker() {
         const action = button.dataset.patAction;
         const scene = actionSceneForCombat(this.viewed);
         const uuid = button.dataset.participantUuid;
-
-        if (action === "activate-combat") {
-          const combat = this.combats?.find(entry => entry.id === button.dataset.combatId);
-          if (combat && combat.id !== this.viewed?.id) await combat.activate();
-          return;
-        }
-
-        if (action === "tracker-settings") {
-          await this._onClickAction(event, button);
-          return;
-        }
-
-        if (action === "create-combat") {
-          await this._onCombatCreate(event, button);
-          return;
-        }
 
         if (action === "combat-menu") {
           const menu = this._patCombatHeaderMenu;
