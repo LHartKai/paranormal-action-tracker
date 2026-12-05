@@ -63,8 +63,9 @@ Ative o módulo em um mundo que use `ordem-paranormal-2e` e abra a aba Combate. 
 
 - Manifest URL estável: `https://github.com/LHartKai/paranormal-action-tracker/releases/latest/download/module.json`
 - O workflow publica o manifesto com o nome real `module.json` (não apenas um rótulo de asset).
-- Para disparar uma release estável por push, use o marcador `[release-paranormal-action-tracker-stable]` na mensagem do commit.
-- O marcador `[release-paranormal-action-tracker]` sem o sufixo `-stable` continua publicando uma prerelease Beta.
+- Releases agora são exclusivamente manuais em **Actions → Create Stable Release → Run workflow**; commits normais na `main` não criam releases.
+- O campo **Channel** usa `stable` como padrão. Escolha `beta` somente quando desejar explicitamente uma prerelease.
+- A opção `promote` remove o sufixo Beta e sempre exige o canal `stable`.
 
 
 ### Controles dos participantes
