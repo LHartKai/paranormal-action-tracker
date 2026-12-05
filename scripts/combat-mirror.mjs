@@ -106,8 +106,9 @@ async function findMirror(scene) {
  * The Action Scene remains authoritative; this is a compatibility mirror only.
  * Only the GM writes world-level Combat documents.
  */
-export async function syncCombatMirror() {
+export async function syncCombatMirror({ force = false } = {}) {
   if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return;
+  if (!force && game.settings.get(MODULE_ID, "trackerMode") !== "native") return;
   if (syncing) {
     pending = true;
     return;
@@ -205,6 +206,8 @@ export async function syncCombatMirror() {
 }
 
 export function registerCombatMirror() {
+  // Do not create native Combat documents while the world is using the OP2
+  // tracker. Build the compatibility mirror only when the GM selects native mode.
   Hooks.once("ready", () => void syncCombatMirror());
   Hooks.on("updateActor", actor => {
     if (actor?.type === "cena-acao") void syncCombatMirror();
