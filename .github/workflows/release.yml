@@ -147,7 +147,7 @@ jobs:
             [template.startsWith('<div class="pat-round-scroll">'), "tracker template must have one round-scoped scroll root"],
             [css.includes("#combat.pat-op2-layout"), "active Combat tab flex layout is missing"],
             [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete parent/generic scroll selectors must be removed"],
-            [!/\\b(?:62|60)d?vh\\b/.test(css), "fixed viewport-height scroll limits must not return"]
+            [!/\b(?:62|60)d?vh\b/.test(css), "fixed viewport-height scroll limits must not return"]
           ];
           const failures = checks.filter(([passed]) => !passed);
           for (const [passed, message] of checks) console.log(`${passed ? "PASS" : "FAIL"}: ${message}`);
