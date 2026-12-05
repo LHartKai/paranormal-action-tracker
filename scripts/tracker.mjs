@@ -132,10 +132,11 @@ function resolveActor(uuid) {
 function getParticipantState(scene, uuid, actor, allStates = null) {
   allStates ??= scene.getFlag(MODULE_ID, "participantStates") ?? {};
   const saved = allStates[uuid] ?? {};
-  const statuses = new Set(actor?.statuses ?? []);
+  const statuses = actor?.statuses;
+  const hasDeadStatus = Boolean(statuses?.has?.("dead") || statuses?.includes?.("dead"));
   return {
     hidden: saved.hidden ?? Boolean(actor?.token?.hidden),
-    defeated: saved.defeated ?? statuses.has("dead")
+    defeated: saved.defeated ?? hasDeadStatus
   };
 }
 
@@ -534,8 +535,14 @@ export function registerTracker() {
   const refreshParticipantEffect = effect => {
     if (isParticipantDocument(effect, activeScene())) scheduleTrackerRender();
   };
+  const updateParticipantEffect = (effect, changes) => {
+    // Ignore duration/expiry bookkeeping updates; they do not change displayed
+    // effect icons. Re-render only when the effect's visible presentation changes.
+    if (!hasAnyChange(changes, ["name", "img", "disabled", "showIcon", "flags.core.statusId"])) return;
+    refreshParticipantEffect(effect);
+  };
   Hooks.on("createActiveEffect", refreshParticipantEffect);
-  Hooks.on("updateActiveEffect", refreshParticipantEffect);
+  Hooks.on("updateActiveEffect", updateParticipantEffect);
   Hooks.on("deleteActiveEffect", refreshParticipantEffect);
 
   Hooks.on("updateToken", (tokenDocument, changes) => {
