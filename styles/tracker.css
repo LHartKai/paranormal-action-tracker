@@ -263,13 +263,32 @@
   opacity: 0.9;
 }
 .pat-combatant-status.has-detail { color: #c5a6a4; }
-/* The participant lists can exceed the sidebar height; keep header/footer fixed. */
-.pat-tracker-scroll {
+/* OP2 parts share the sidebar's available height. Only the center part scrolls. */
+.pat-tracker-layout {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
   min-height: 0;
-  max-height: min(62vh, calc(100vh - 15rem));
-  max-height: min(62dvh, calc(100dvh - 15rem));
+  overflow: hidden;
+}
+
+.pat-tracker-header-part,
+.pat-tracker-footer-part {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.pat-tracker-body-part,
+.pat-tracker-scroll {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  height: auto;
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: auto;
 }
