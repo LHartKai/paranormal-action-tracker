@@ -226,19 +226,12 @@ export function registerTracker() {
   }
 
   const parts = {
-    header: {
-      template: "modules/" + MODULE_ID + "/templates/header.hbs",
-      classes: ["pat-tracker-header-part"]
-    },
+    header: { template: "modules/" + MODULE_ID + "/templates/header.hbs" },
     tracker: {
       template: "modules/" + MODULE_ID + "/templates/tracker.hbs",
-      classes: ["pat-tracker-body-part"],
-      scrollable: [".pat-tracker-scroll"]
+      scrollable: [".pat-round-scroll"]
     },
-    footer: {
-      template: "modules/" + MODULE_ID + "/templates/footer.hbs",
-      classes: ["pat-tracker-footer-part"]
-    }
+    footer: { template: "modules/" + MODULE_ID + "/templates/footer.hbs" }
   };
 
   class ParanormalActionCombatTracker extends NativeTracker {
@@ -256,21 +249,28 @@ export function registerTracker() {
     }
     async _onRender(context, options) {
       await super._onRender(context, options);
+      this._syncOP2TabLayout();
       if (op2Mode()) {
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
-        this._applyOP2Layout();
         this._bindPATEvents();
       } else this._addModeButton();
     }
-    _applyOP2Layout() {
+    _syncOP2TabLayout() {
       const root = this.element;
-      const trackerPart = root?.querySelector(".pat-tracker-body-part");
-      const layoutHost = trackerPart?.parentElement;
-      if (!trackerPart || !layoutHost) return;
-
-      // The sidebar tab owns the available height. Keep header/footer intrinsic
-      // and let the tracker part consume the remaining space as the only scroller.
-      layoutHost.classList.add("pat-tracker-layout");
+      if (!root) return;
+      // Only style the Combat sidebar tab itself, and only while it is active.
+      // Never apply flex/overflow styles to a shared parent: that can force an
+      // inactive sidebar tab to remain visible beside other tabs.
+      const enabled = op2Mode() && this.active && !this.isPopout;
+      root.classList.toggle("pat-op2-layout", enabled);
+    }
+    _onActivate() {
+      super._onActivate();
+      this._syncOP2TabLayout();
+    }
+    _onDeactivate() {
+      super._onDeactivate();
+      this.element?.classList.remove("pat-op2-layout");
     }
     _bindPATEvents() {
       const root = this.element;
