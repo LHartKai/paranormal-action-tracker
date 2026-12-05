@@ -139,6 +139,7 @@ jobs:
           const css = fs.readFileSync("styles/tracker.css", "utf8");
           const tracker = fs.readFileSync("scripts/tracker.mjs", "utf8");
           const template = fs.readFileSync("templates/tracker.hbs", "utf8");
+          const mirror = fs.readFileSync("scripts/combat-mirror.mjs", "utf8");
 
           const checks = [
             [tracker.includes('classes: ["pat-op2-round-part"]'), "tracker PART must have its own layout class"],
@@ -150,7 +151,15 @@ jobs:
             [css.includes("#combat.pat-op2-layout .pat-op2-round-part") && css.includes("overflow-y: auto"), "round PART must be the actual vertical scroll container"],
             [css.includes("#combat.pat-op2-layout .pat-op2-header-part") && css.includes("#combat.pat-op2-layout .pat-op2-footer-part"), "header/footer must stay outside the scroll container"],
             [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete parent/generic scroll selectors must be removed"],
-            [!/\b(?:62|60)d?vh\b/.test(css), "fixed viewport-height scroll limits must not return"]
+            [!/\b(?:62|60)d?vh\b/.test(css), "fixed viewport-height scroll limits must not return"],
+            [tracker.includes("scheduleTrackerRender") && tracker.includes("clearTimeout"), "tracker renders must be coalesced"],
+            [tracker.includes("if (!relevantTokenUpdate(changes)) return;"), "token movement/irrelevant updates must not re-render the tracker"],
+            [tracker.includes("isParticipantDocument(effect, activeScene())"), "effect updates must be restricted to current combat participants"],
+            [tracker.includes("CLEANED_LAYOUT.has(root)"), "legacy DOM cleanup must run once per root"],
+            [!tracker.includes("const refreshEffects = () =>") && !tracker.includes("ui.combat?.render({ force: true })"), "unfiltered direct tracker renders must not return"],
+            [mirror.includes("if (Object.keys(changes).length > 1) update.push(changes)"), "native Combatant sync must update only changed fields"],
+            [mirror.includes("hasRelevantSceneChange(changes)"), "native mirror sync must ignore unrelated Action Scene updates"],
+            [!mirror.slice(mirror.indexOf("export async function getMirrorCombatant"), mirror.indexOf("export async function saveMirrorCombatantState")).includes("syncCombatMirror"), "row state lookup must not trigger a full native mirror sync"]
           ];
           const failures = checks.filter(([passed]) => !passed);
           for (const [passed, message] of checks) console.log(`${passed ? "PASS" : "FAIL"}: ${message}`);
