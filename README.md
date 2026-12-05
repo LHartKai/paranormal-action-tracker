@@ -28,7 +28,7 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 - Layout visual salvo em `flags.paranormal-action-tracker.phaseLayout`, sem alterar `system.agiram`.
 - Espelho de combate nativo: cria/atualiza um documento `Combat` por Cena de Ação ativa e mantém documentos `Combatant` para os UUIDs de participantes. Usa referências de Actor e Token/Scene quando disponíveis.
 - O espelho nativo é criado e mantido para cada Cena de Ação de combate ativa, independentemente da visão selecionada. O documento `Combat` é criado primeiro e os `Combatants` são adicionados em seguida. O ciclo de eventos de turno é ignorado exclusivamente para Combats identificados como espelhos OP2, pois a resolução é simultânea por fase.
-- A sincronização mantém o espelho atualizado ao iniciar/alterar a Cena de Ação. O Combat Tracker continua usando o cabeçalho e a navegação nativos para percorrer Combats comuns e espelhos OP2.
+- A sincronização mantém o espelho atualizado ao iniciar/alterar a Cena de Ação. Combats comuns continuam com o cabeçalho nativo. Nos espelhos OP2, o cabeçalho OP2 original é preservado e recebe os controles nativos; a faixa de navegação reutiliza os próprios botões nativos do Foundry.
 - Apenas o GM escreve no espelho, reorganiza participantes e controla o avanço.
 
 ### Auditoria de desempenho
@@ -46,7 +46,7 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 
 A Cena de Ação do Ordem Paranormal 2 continua sendo a **fonte de verdade** para participantes, fase, rodada e ações realizadas. O documento nativo `Combat` é um espelho que permite ao Combat Tracker do Foundry listar o encontro junto aos Combats convencionais.
 
-O cabeçalho, a navegação entre encontros, **Combat Tracker Settings**, **Create Combat** e os menus contextuais dos Combats/Combatants são os componentes nativos do Foundry. O menu contextual nativo do Combat espelhado inclui uma opção para alternar apenas aquele encontro entre a visão OP2 e a visão nativa. Combats convencionais continuam usando a visão nativa; espelhos OP2 começam na visão OP2.
+Nos espelhos OP2, o cabeçalho visual original do módulo é mantido: marca OP2, nome do combate, rodada e fase continuam no mesmo layout. Acrescentamos a ele **Padrão/OP2**, **Combat Tracker Settings**, **Create Combat** e o menu de três pontos. Os botões de navegação entre encontros são reutilizados diretamente do cabeçalho nativo do Foundry, sem ativar/iniciar o combate selecionado. Os três pontos abrem o menu contextual nativo, com Edit Name, Reset Initiative, Clear Movement Histories, Link/Unlink Viewed Scene e End Combat, além da opção de alternar a visão daquele Combat. Combats convencionais continuam usando o cabeçalho nativo.
 
 Espelhos OP2 são criados sem vínculo de cena para permanecerem disponíveis em qualquer cena, como os Combats nativos novos. Espelhos antigos que o módulo vinculava automaticamente são migrados uma vez para esse padrão. O menu nativo permite vincular/desvincular cada Combat de uma cena específica.
 
@@ -66,7 +66,7 @@ Copie a pasta `paranormal-action-tracker` para:
 
 `Data/modules/paranormal-action-tracker`
 
-Ative o módulo em um mundo que use `ordem-paranormal-2e` e abra a aba Combate. O módulo mantém o cabeçalho, a criação, a navegação e os menus nativos do Foundry. Cada espelho OP2 começa usando a visão OP2; pelo menu de contexto do próprio Combat é possível alternar aquele encontro para a visão nativa. Combats comuns continuam nativos.
+Ative o módulo em um mundo que use `ordem-paranormal-2e` e abra a aba Combate. Nos espelhos OP2, o cabeçalho visual anterior é preservado e os novos controles são adicionados a ele; Combats comuns continuam com o cabeçalho nativo. A navegação usa os botões nativos para trocar o combate visualizado, sem iniciar o encontro. O botão **Padrão** ou a opção equivalente no menu de três pontos alterna somente o Combat atual para o tracker nativo.
 
 ## Arquitetura
 
