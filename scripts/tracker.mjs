@@ -546,9 +546,20 @@ export function registerTracker() {
     }
 
     async _onFirstRender(context, options) {
-      // Foundry installs its native combat and combatant ContextMenus here.
-      // OP2 rows use the same .combatant selector and data-combatant-id contract.
+      // Keep Foundry's native combat context entries, but expose them from the
+      // OP2 header's three-dot button as well as from native combat rows.
       await super._onFirstRender(context, options);
+      if (!this._patCombatHeaderMenu) {
+        this._patCombatHeaderMenu = this._createContextMenu(
+          () => this._getCombatContextOptions(),
+          "[data-pat-combat-menu]",
+          {
+            container: this.element,
+            hookName: "getPATCombatHeaderContextOptions",
+            parentClassHooks: false
+          }
+        );
+      }
     }
 
     _getCombatContextOptions() {
@@ -702,6 +713,7 @@ export function registerTracker() {
     async _renderViewedCombat() {
       const combat = this.viewed;
       const op2 = isOP2Combat(combat);
+      const headerPart = applicationPart(this, "header");
       const trackerPart = applicationPart(this, "tracker");
       const footerPart = applicationPart(this, "footer");
       if (!trackerPart) {
@@ -712,8 +724,11 @@ export function registerTracker() {
       const restoreNativePart = part => {
         if (!part) return;
         for (const child of [...part.children]) {
-          if (child.classList.contains("pat-op2-injected-view") ||
-              child.classList.contains("pat-op2-injected-footer")) {
+          if (
+            child.classList.contains("pat-op2-injected-header") ||
+            child.classList.contains("pat-op2-injected-view") ||
+            child.classList.contains("pat-op2-injected-footer")
+          ) {
             child.remove();
             continue;
           }
@@ -725,14 +740,44 @@ export function registerTracker() {
       };
 
       if (!op2) {
+        restoreNativePart(headerPart);
         restoreNativePart(trackerPart);
         restoreNativePart(footerPart);
         return;
       }
 
       const scene = actionSceneForCombat(combat);
-      const context = prepareContext(scene, combat);
+      const combatTabs = [...(this.combats ?? [])].map((entry, index) => ({
+        id: entry.id,
+        label: String(index + 1),
+        title: entry.name ?? ("Combate " + (index + 1)),
+        isViewed: entry.id === combat.id,
+        trackerMode: trackerModeForCombat(entry)
+      }));
+      const context = {
+        ...prepareContext(scene, combat),
+        combatName: combat?.name ?? scene?.name ?? "Cena de Ação",
+        combatTabs
+      };
       const doc = trackerPart.ownerDocument;
+
+      if (headerPart) {
+        const header = doc.createElement("div");
+        header.className = "pat-op2-injected-header";
+        header.innerHTML = await renderTemplate(
+          "modules/" + MODULE_ID + "/templates/header.hbs",
+          context
+        );
+        for (const child of [...headerPart.children]) {
+          if (child.classList.contains("pat-op2-injected-header")) child.remove();
+          else {
+            child.hidden = true;
+            child.dataset.patNativeHidden = "true";
+          }
+        }
+        headerPart.append(header);
+      }
+
       const view = doc.createElement("div");
       view.className = "pat-op2-injected-view pat-op2-round-part";
       view.innerHTML = await renderTemplate(
@@ -779,6 +824,33 @@ export function registerTracker() {
         const action = button.dataset.patAction;
         const scene = actionSceneForCombat(this.viewed);
         const uuid = button.dataset.participantUuid;
+
+        if (action === "activate-combat") {
+          const combat = this.combats?.find(entry => entry.id === button.dataset.combatId);
+          if (combat && combat.id !== this.viewed?.id) await combat.activate();
+          return;
+        }
+
+        if (action === "tracker-settings") {
+          await this._onClickAction(event, button);
+          return;
+        }
+
+        if (action === "create-combat") {
+          await this._onCombatCreate(event, button);
+          return;
+        }
+
+        if (action === "combat-menu") {
+          const menu = this._patCombatHeaderMenu;
+          if (menu) {
+            menu.menuItems = this._getCombatContextOptions();
+            await menu.render(button);
+          } else {
+            console.warn(MODULE_ID + " | o menu contextual nativo do Combat Tracker não foi inicializado.");
+          }
+          return;
+        }
 
         if (action === "advance") {
           if (!game.user.isGM) return;
