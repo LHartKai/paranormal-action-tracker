@@ -26,6 +26,10 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Validate GitHub Actions workflow YAML
+        run: |
+          ruby -e 'require "yaml"; %w[.github/workflows/validate.yml .github/workflows/release.yml].each { |file| YAML.load_file(file); puts "PASS: " + file }'
+
       - name: Validate JavaScript syntax and smoke tests
         run: |
           node --check scripts/main.mjs
