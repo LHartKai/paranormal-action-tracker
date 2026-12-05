@@ -1,5 +1,5 @@
 import {
-  syncCombatMirror, importNativeParticipantStates, getMirrorCombatant
+  syncCombatMirror, getMirrorCombatant
 } from "./combat-mirror.mjs";
 import {
   readParticipantState, writeParticipantState, deleteParticipantState
@@ -109,10 +109,37 @@ function relevantTokenUpdate(changes) {
   return hasAnyChange(changes, ["hidden", "name", "texture", "actorId", "overlayEffect"]);
 }
 
-function op2Mode() {
-  if (game.system?.id !== SYSTEM_ID) return false;
-  try { return game.settings.get(MODULE_ID, "trackerMode") === "op2"; }
-  catch (error) { console.warn(MODULE_ID + " | erro ao ler modo", error); return true; }
+function isMirrorCombat(combat) {
+  return Boolean(
+    combat &&
+    combat.getFlag?.(MODULE_ID, "source") === "action-scene-mirror"
+  );
+}
+
+function trackerModeForCombat(combat) {
+  if (!isMirrorCombat(combat)) return "native";
+  return combat.getFlag(MODULE_ID, "trackerMode") === "native" ? "native" : "op2";
+}
+
+function isOP2Combat(combat) {
+  return game.system?.id === SYSTEM_ID &&
+    isMirrorCombat(combat) &&
+    trackerModeForCombat(combat) === "op2";
+}
+
+function actionSceneForCombat(combat) {
+  if (!isMirrorCombat(combat)) return null;
+  const uuid = combat.getFlag(MODULE_ID, "sourceSceneUuid");
+  if (!uuid) return null;
+  try {
+    const scene = fromUuidSync(uuid);
+    return scene?.type === "cena-acao" && scene.system?.tipo === "combate"
+      ? scene
+      : null;
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação do Combat espelhado.", error);
+    return null;
+  }
 }
 
 function activeScene() {
@@ -124,9 +151,9 @@ function activeScene() {
   return cachedActiveScene;
 }
 
-function resolveActor(uuid) {
+function resolveActor(uuid, scene = activeScene()) {
   try {
-    const cached = participantReferences(activeScene()).documents?.get(uuid);
+    const cached = participantReferences(scene).documents?.get(uuid);
     if (cached) return cached?.actor ?? cached;
     const doc = fromUuidSync(uuid);
     return doc?.actor ?? doc ?? null;
@@ -186,13 +213,13 @@ function getParticipantCanvasToken(uuid) {
   ) ?? null;
 }
 
-async function pingParticipant(tracker, uuid) {
+async function pingParticipant(tracker, uuid, scene = null) {
   if (!canvas?.ready || !canvas.scene) {
     ui.notifications.warn("Não há uma cena ativa para pingar este combatente.");
     return;
   }
 
-  const combatant = await getMirrorCombatant(activeScene(), uuid);
+  const combatant = scene ? await getMirrorCombatant(scene, uuid) : null;
   if (combatant && typeof tracker._onPingCombatant === "function") {
     const pinged = await tracker._onPingCombatant(combatant);
     if (pinged === true) return;
@@ -208,13 +235,13 @@ async function pingParticipant(tracker, uuid) {
 }
 
 
-async function panParticipant(tracker, uuid) {
+async function panParticipant(tracker, uuid, scene = null) {
   if (!canvas?.ready || !canvas.scene) {
     ui.notifications.warn("Não há uma cena ativa para localizar este combatente.");
     return;
   }
 
-  const combatant = await getMirrorCombatant(activeScene(), uuid);
+  const combatant = scene ? await getMirrorCombatant(scene, uuid) : null;
   if (combatant && typeof tracker._onPanToCombatant === "function") {
     const panned = await tracker._onPanToCombatant(combatant);
     if (panned === true) return;
@@ -304,7 +331,7 @@ async function toggleParticipantState(_tracker, scene, uuid, key) {
 
   // The Action Scene is always authoritative. Persist the state there first,
   // regardless of tracker mode, and only then mirror it into a native Combatant.
-  const actor = resolveActor(uuid);
+  const actor = resolveActor(uuid, scene);
   const current = getParticipantState(scene, uuid, actor);
   const nextValue = !current[key];
   const states = writeParticipantState(
@@ -329,7 +356,7 @@ async function toggleParticipantState(_tracker, scene, uuid, key) {
   // Keep a pre-existing native mirror in sync without delegating the state
   // change back to CombatTracker handlers that may consult native turn state.
   const combatant = await getMirrorCombatant(scene, uuid);
-  if (combatant && game.settings.get(MODULE_ID, "trackerMode") === "native") {
+  if (combatant) {
     try {
       await combatant.update({ [key]: nextValue });
     } catch (error) {
@@ -367,11 +394,16 @@ function phaseLayout(scene) {
   return { round, phases };
 }
 
-function prepareContext() {
-  const scene = activeScene();
+function prepareContext(scene, combat) {
   if (!scene) return {
-    hasScene: false, canControl: game.user.isGM, phases: [], sceneName: "", round: 0,
-    currentPhaseLabel: "—", isLastPhase: false, dragHint: ""
+    hasScene: false,
+    canControl: game.user.isGM,
+    phases: [],
+    sceneName: combat?.name ?? "Cena de Ação indisponível",
+    round: combat?.round ?? 0,
+    currentPhaseLabel: "—",
+    isLastPhase: false,
+    dragHint: ""
   };
 
   const layout = phaseLayout(scene);
@@ -382,17 +414,26 @@ function prepareContext() {
     entries.push(action);
     actionsByActor.set(action.ator, entries);
   }
+
+  const mirrorCombatants = new Map();
+  for (const combatant of combat?.combatants ?? []) {
+    const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+    if (uuid) mirrorCombatants.set(uuid, combatant);
+  }
+
   const savedStates = scene.getFlag(MODULE_ID, "participantStates") ?? {};
   const phases = PHASES.map(phase => {
     const participants = layout.phases[phase.key].map(uuid => {
-      const actor = resolveActor(uuid);
+      const actor = resolveActor(uuid, scene);
       if (!actor) return null;
       const state = getParticipantState(scene, uuid, actor, savedStates);
       if (!game.user.isGM && state.hidden) return null;
       const actions = actionsByActor.get(uuid) ?? [];
       const actionPhases = [...new Set(actions.map(entry => PHASE_LABELS[entry.fase]).filter(Boolean))];
+      const mirrorCombatant = mirrorCombatants.get(uuid);
       return {
         uuid,
+        combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
         img: actor.img || "icons/svg/mystery-man.svg",
         status: state.defeated ? "Derrotado" : actions.length ? "Já agiu" : "Aguardando",
@@ -413,30 +454,28 @@ function prepareContext() {
       ACTOR_NAME_COLLATOR.compare(a.name, b.name) || a.uuid.localeCompare(b.uuid)
     );
     return {
-      key: phase.key, label: phase.label, isCurrent: scene.system.fase === phase.key,
-      count: participants.length, participants
+      key: phase.key,
+      label: phase.label,
+      isCurrent: scene.system.fase === phase.key,
+      count: participants.length,
+      participants
     };
   });
 
   return {
-    hasScene: true, canControl: game.user.isGM, sceneName: scene.name,
+    hasScene: true,
+    canControl: game.user.isGM,
+    sceneName: scene.name,
     round: scene.system.rodada,
     currentPhaseLabel: PHASE_LABELS[scene.system.fase] ?? "Fase não identificada",
-    isLastPhase: scene.system.fase === "corpo", phases,
-    dragHint: game.user.isGM ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar dos jogadores, derrotar ou pingar participantes." : ""
+    isLastPhase: scene.system.fase === "corpo",
+    phases,
+    dragHint: game.user.isGM
+      ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar dos jogadores, derrotar ou pingar participantes."
+      : ""
   };
 }
 
-async function switchMode(tracker, mode) {
-  if (!game.user?.isGM) {
-    ui.notifications.warn("Somente o Mestre pode alternar o Combat Tracker.");
-    return;
-  }
-  if (mode === "native") await syncCombatMirror({ force: true });
-  if (mode === "op2") await importNativeParticipantStates();
-  await game.settings.set(MODULE_ID, "trackerMode", mode);
-  scheduleTrackerRender(0);
-}
 
 async function saveMove(scene, payload, targetPhase, targetIndex) {
   if (!game.user.isGM || !PHASE_LABELS[payload.sourcePhase] || !PHASE_LABELS[targetPhase]) return;
@@ -471,96 +510,101 @@ export function registerTracker() {
     return;
   }
 
-  const parts = {
-    header: {
-      template: "modules/" + MODULE_ID + "/templates/header.hbs",
-      classes: ["pat-op2-header-part"]
-    },
-    tracker: {
-      template: "modules/" + MODULE_ID + "/templates/tracker.hbs",
-      classes: ["pat-op2-round-part"],
-      // A blank selector means the PART root itself is the scroll container.
-      // ApplicationV2 owns and preserves this element's scroll position.
-      scrollable: [""]
-    },
-    footer: {
-      template: "modules/" + MODULE_ID + "/templates/footer.hbs",
-      classes: ["pat-op2-footer-part"]
-    }
-  };
+  function applicationPart(tracker, partId) {
+    const root = tracker.element;
+    if (!root) return null;
+    return root.querySelector('[data-application-part="' + partId + '"]')
+      ?? root.querySelector("#combat-" + partId)
+      ?? root.querySelector(".combat-" + partId + "-part")
+      ?? null;
+  }
+
+  function participantUuid(target) {
+    const row = target instanceof HTMLElement
+      ? target.closest(".pat-combatant")
+      : target?.[0] instanceof HTMLElement
+        ? target[0].closest(".pat-combatant")
+        : null;
+    return row?.dataset.participantUuid ?? null;
+  }
+
+  async function setCombatTrackerMode(combat, mode) {
+    if (!game.user?.isGM || !isMirrorCombat(combat)) return;
+    if (!["op2", "native"].includes(mode)) return;
+    await combat.setFlag(MODULE_ID, "trackerMode", mode);
+    const tracker = ui.combat;
+    if (tracker?.viewed?.id === combat.id) await tracker.render({ force: true });
+  }
 
   class ParanormalActionCombatTracker extends NativeTracker {
-    static get PARTS() { return op2Mode() ? parts : NativeTracker.PARTS; }
+    static get PARTS() {
+      // Keep Foundry's own header, tracker shell, footer, navigation, and controls.
+      // The OP2 view is injected only into the tracker part of an OP2 mirror Combat.
+      return NativeTracker.PARTS;
+    }
+
     async _prepareContext(options) {
-      if (op2Mode()) return prepareContext();
       return super._prepareContext(options);
     }
+
     async _preparePartContext(partId, context, options) {
-      // CombatTracker normally enriches each part with data from Combat/Combatant.
-      // OP2 renders from the system's Action Scene instead, so pass its context
-      // through unchanged and avoid invoking the native per-part preparation.
-      if (op2Mode()) return context;
       return super._preparePartContext(partId, context, options);
     }
+
     async _onFirstRender(context, options) {
+      // Foundry installs its native combat and combatant ContextMenus here.
+      // OP2 rows use the same .combatant selector and data-combatant-id contract.
       await super._onFirstRender(context, options);
-      // The ApplicationV2 context menu is delegated to participant rows, so it
-      // also works after switching away from and back to the OP2 template.
-      if (!this._patCombatantContextMenu) {
-        this._patCombatantContextMenu = this._createContextMenu(
-          () => op2Mode() ? this._getPATEntryContextOptions() : [],
-          ".pat-combatant",
-          { container: this.element, hookName: "getPATCombatantContextOptions", parentClassHooks: false }
-        );
-      }
     }
-    _getPATEntryContextOptions() {
+
+    _getCombatContextOptions() {
+      const entries = super._getCombatContextOptions?.() ?? [];
+      const combat = this.viewed;
+      if (!isMirrorCombat(combat)) return entries;
+      const op2 = trackerModeForCombat(combat) === "op2";
+      return [
+        ...entries,
+        {
+          label: op2 ? "Usar Combat Tracker nativo" : "Usar Combat Tracker OP2",
+          icon: op2 ? "fa-solid fa-list-ol" : "fa-solid fa-layer-group",
+          group: "paranormal-action-tracker",
+          visible: () => Boolean(game.user?.isGM && isMirrorCombat(this.viewed)),
+          onClick: async () => setCombatTrackerMode(combat, op2 ? "native" : "op2")
+        }
+      ];
+    }
+
+    _getEntryContextOptions() {
+      const entries = super._getEntryContextOptions?.() ?? [];
       const tracker = this;
+      const currentScene = () => actionSceneForCombat(tracker.viewed);
+      const currentUuid = target => participantUuid(target);
       const isGM = () => Boolean(game.user?.isGM);
-      const currentUuid = target => participantUuidFromContext(target);
-      const currentScene = () => activeScene();
       const moveTo = (target, phaseKey) => {
-        const row = contextRow(target);
+        const row = target instanceof HTMLElement ? target.closest(".pat-combatant") : null;
         const uuid = currentUuid(target);
         const scene = currentScene();
-        if (!row || !uuid || !scene) return;
+        if (!row || !uuid || !scene || !PHASE_LABELS[phaseKey]) return;
         const sourcePhase = row.closest("[data-pat-phase]")?.dataset.patPhase;
-        if (!PHASE_LABELS[sourcePhase] || !PHASE_LABELS[phaseKey]) return;
-        const layout = phaseLayout(scene);
-        const destination = layout.phases[phaseKey];
+        if (!PHASE_LABELS[sourcePhase]) return;
+        const destination = phaseLayout(scene).phases[phaseKey];
         void saveMove(scene, { uuid, sourcePhase, copy: false }, phaseKey, destination.length);
       };
 
       return [
+        ...entries,
         {
           label: "Abrir ficha",
           icon: "fa-solid fa-address-card",
-          visible: target => Boolean(resolveActor(currentUuid(target))?.sheet),
-          onClick: (_event, target) => resolveActor(currentUuid(target))?.sheet?.render(true)
-        },
-        {
-          label: "Pingar combatente",
-          icon: "fa-solid fa-bullseye",
-          visible: target => Boolean(currentUuid(target)),
-          onClick: async (_event, target) => {
-            const uuid = currentUuid(target);
-            if (uuid) await pingParticipant(tracker, uuid);
-          }
-        },
-        {
-          label: "Ir até o combatente",
-          icon: "fa-solid fa-crosshairs",
-          visible: target => Boolean(currentUuid(target)),
-          onClick: async (_event, target) => {
-            const uuid = currentUuid(target);
-            if (uuid) await panParticipant(tracker, uuid);
-          }
+          group: "op2-actions",
+          visible: target => Boolean(currentUuid(target) && resolveActor(currentUuid(target), currentScene())?.sheet),
+          onClick: (_event, target) => resolveActor(currentUuid(target), currentScene())?.sheet?.render(true)
         },
         {
           label: "Marcar / desmarcar como já agiu",
           icon: "fa-solid fa-check",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed),
           onClick: (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -571,7 +615,7 @@ export function registerTracker() {
           label: "Ocultar / mostrar para os jogadores",
           icon: "fa-solid fa-eye-slash",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -582,7 +626,7 @@ export function registerTracker() {
           label: "Marcar / desmarcar como derrotado",
           icon: "fa-solid fa-skull",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -593,36 +637,36 @@ export function registerTracker() {
           label: "Mover para Geral",
           icon: "fa-solid fa-list",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) &&
-            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "geral",
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
+            target.closest?.("[data-pat-phase]")?.dataset.patPhase !== "geral",
           onClick: (_event, target) => moveTo(target, "geral")
         },
         {
           label: "Mover para Ataques à Distância",
           icon: "fa-solid fa-crosshairs",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) &&
-            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "distancia",
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
+            target.closest?.("[data-pat-phase]")?.dataset.patPhase !== "distancia",
           onClick: (_event, target) => moveTo(target, "distancia")
         },
         {
           label: "Mover para Corpo a Corpo",
           icon: "fa-solid fa-hand-fist",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) &&
-            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "corpo",
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
+            target.closest?.("[data-pat-phase]")?.dataset.patPhase !== "corpo",
           onClick: (_event, target) => moveTo(target, "corpo")
         },
         {
           label: "Remover da Cena de Ação",
           icon: "fa-solid fa-user-minus",
           group: "op2-danger",
-          visible: target => isGM() && Boolean(currentUuid(target)),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
             if (!scene || !uuid) return;
-            const actor = resolveActor(uuid);
+            const actor = resolveActor(uuid, scene);
             const content = "<p>Remover <strong>" +
               foundry.utils.escapeHTML(actor?.name ?? "este participante") +
               "</strong> da Cena de Ação?</p>";
@@ -637,54 +681,98 @@ export function registerTracker() {
         }
       ];
     }
+
     async _onRender(context, options) {
       await super._onRender(context, options);
       this._syncOP2TabLayout();
-      if (op2Mode()) {
-        this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
-        this._bindPATEvents();
-      } else this._addModeButton();
+      this._bindPATEvents();
+      await this._renderViewedCombat();
     }
+
     _syncOP2TabLayout() {
       const root = this.element;
       if (!root) return;
-
-      // Clean legacy classes once per root. Repeating a descendant query on
-      // every render adds DOM work without providing an ongoing benefit.
-      if (!CLEANED_LAYOUT.has(root)) {
-        CLEANED_LAYOUT.add(root);
-        root.classList.remove(
-          "pat-tracker-layout",
-          "pat-tracker-header-part",
-          "pat-tracker-body-part",
-          "pat-tracker-footer-part"
+      const enabled = isOP2Combat(this.viewed);
+      root.classList.toggle("pat-op2-layout", enabled);
+      for (const partId of ["header", "tracker", "footer"]) {
+        const part = applicationPart(this, partId);
+        part?.classList.toggle(
+          partId === "header" ? "pat-op2-header-part"
+            : partId === "footer" ? "pat-op2-footer-part"
+              : "pat-op2-round-part",
+          enabled
         );
-        root.parentElement?.classList.remove("pat-tracker-layout");
-        root.querySelectorAll(".pat-tracker-layout, .pat-tracker-header-part, .pat-tracker-body-part, .pat-tracker-footer-part")
-          .forEach(part => {
-            part.classList.remove(
-              "pat-tracker-layout",
-              "pat-tracker-header-part",
-              "pat-tracker-body-part",
-              "pat-tracker-footer-part"
-            );
-          });
+      }
+    }
+
+    async _renderViewedCombat() {
+      const combat = this.viewed;
+      const op2 = isOP2Combat(combat);
+      const trackerPart = applicationPart(this, "tracker");
+      const footerPart = applicationPart(this, "footer");
+      if (!trackerPart) {
+        console.warn(MODULE_ID + " | não foi possível localizar a parte tracker do CombatTracker nativo.");
+        return;
       }
 
-      // Only the active Combat sidebar tab receives the flex layout. Inactive
-      // tabs retain Foundry's native display/visibility behavior.
-      const enabled = op2Mode() && this.active && !this.isPopout;
-      root.classList.toggle("pat-op2-layout", enabled);
+      const restoreNativePart = part => {
+        if (!part) return;
+        for (const child of [...part.children]) {
+          if (child.classList.contains("pat-op2-injected-view") ||
+              child.classList.contains("pat-op2-injected-footer")) {
+            child.remove();
+            continue;
+          }
+          if (child.dataset.patNativeHidden === "true") {
+            child.hidden = false;
+            delete child.dataset.patNativeHidden;
+          }
+        }
+      };
+
+      if (!op2) {
+        restoreNativePart(trackerPart);
+        restoreNativePart(footerPart);
+        return;
+      }
+
+      const scene = actionSceneForCombat(combat);
+      const context = prepareContext(scene, combat);
+      const doc = trackerPart.ownerDocument;
+      const view = doc.createElement("div");
+      view.className = "pat-op2-injected-view pat-op2-round-part";
+      view.innerHTML = await renderTemplate(
+        "modules/" + MODULE_ID + "/templates/tracker.hbs",
+        context
+      );
+
+      for (const child of [...trackerPart.children]) {
+        if (child.classList.contains("pat-op2-injected-view")) child.remove();
+        else {
+          child.hidden = true;
+          child.dataset.patNativeHidden = "true";
+        }
+      }
+      trackerPart.append(view);
+
+      if (footerPart) {
+        const footer = doc.createElement("div");
+        footer.className = "pat-op2-injected-footer";
+        footer.innerHTML = await renderTemplate(
+          "modules/" + MODULE_ID + "/templates/footer.hbs",
+          context
+        );
+        for (const child of [...footerPart.children]) {
+          if (child.classList.contains("pat-op2-injected-footer")) child.remove();
+          else {
+            child.hidden = true;
+            child.dataset.patNativeHidden = "true";
+          }
+        }
+        footerPart.append(footer);
+      }
     }
-    _onActivate() {
-      super._onActivate();
-      this._syncOP2TabLayout();
-    }
-    _onDeactivate() {
-      super._onDeactivate();
-      // Re-run the cleanup after Foundry changes the active tab state.
-      this._syncOP2TabLayout();
-    }
+
     _bindPATEvents() {
       const root = this.element;
       if (!root || BOUND.has(root)) return;
@@ -695,27 +783,25 @@ export function registerTracker() {
         if (!button) return;
         event.preventDefault();
         const action = button.dataset.patAction;
-        if (action === "switch-native") {
-          if (!game.user.isGM) return;
-          return switchMode(this, "native");
-        }
+        const scene = actionSceneForCombat(this.viewed);
+        const uuid = button.dataset.participantUuid;
+
         if (action === "advance") {
           if (!game.user.isGM) return;
-          const scene = activeScene();
           if (!scene) return;
           if (typeof game.op2?.avancarCena !== "function") {
             ui.notifications.error("A função de avanço da Cena de Ação não está disponível. Verifique se o sistema Ordem Paranormal 2 está carregado.");
             return;
           }
           await game.op2.avancarCena(scene);
-          scheduleTrackerRender(0);
+          this.render({ force: true });
           return;
         }
-        const uuid = button.dataset.participantUuid;
+
         if (action === "ping") {
           if (uuid) {
             try {
-              await pingParticipant(this, uuid);
+              await pingParticipant(this, uuid, scene);
             } catch (error) {
               console.error(MODULE_ID + " | falha ao pingar combatente", { uuid, error });
               ui.notifications.error("Paranormal Action Tracker: não foi possível pingar este combatente.");
@@ -723,7 +809,7 @@ export function registerTracker() {
           }
           return;
         }
-        const scene = activeScene();
+
         if (!game.user.isGM || !scene || !uuid) return;
         if (action === "toggle-acted") return toggleActed(scene, uuid);
         if (action === "toggle-hidden" || action === "toggle-defeated") {
@@ -733,14 +819,13 @@ export function registerTracker() {
             console.error(MODULE_ID + " | falha ao alterar estado do participante", { action, uuid, error });
             ui.notifications.error("Paranormal Action Tracker: não foi possível alterar esse estado. Consulte o console.");
           }
-          return;
         }
       });
 
       root.addEventListener("dragstart", event => {
         const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
         if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
-        if (!game.user.isGM || !event.dataTransfer) return;
+        if (!game.user.isGM || !event.dataTransfer || !isOP2Combat(this.viewed)) return;
         event.dataTransfer.setData("text/plain", JSON.stringify({
           uuid: row.dataset.participantUuid,
           sourcePhase: row.closest("[data-pat-phase]")?.dataset.patPhase,
@@ -752,7 +837,7 @@ export function registerTracker() {
       root.addEventListener("dragend", () => root.querySelectorAll(".is-dragging, .is-drop-target").forEach(el => el.classList.remove("is-dragging", "is-drop-target")));
       root.addEventListener("dragover", event => {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
-        if (!zone || !game.user.isGM) return;
+        if (!zone || !game.user.isGM || !isOP2Combat(this.viewed)) return;
         event.preventDefault();
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
         zone.classList.add("is-drop-target");
@@ -763,7 +848,7 @@ export function registerTracker() {
       });
       root.addEventListener("drop", async event => {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
-        if (!zone || !game.user.isGM) return;
+        if (!zone || !game.user.isGM || !isOP2Combat(this.viewed)) return;
         event.preventDefault();
         zone.classList.remove("is-drop-target");
         const payload = parsePayload(event);
@@ -776,24 +861,8 @@ export function registerTracker() {
           const sourceIndex = rows.findIndex(row => row.dataset.participantUuid === payload.uuid);
           if (!payload.copy && sourceIndex >= 0 && sourceIndex < index) index -= 1;
         }
-        const scene = activeScene();
+        const scene = actionSceneForCombat(this.viewed);
         if (scene) await saveMove(scene, payload, targetPhase, index);
-      });
-    }
-    _addModeButton() {
-      const root = this.element;
-      if (!root) return;
-      if (!game.user?.isGM) return;
-      const host = root.querySelector(".window-content") ?? root;
-      if (host.querySelector(":scope > .pat-native-mode-switch")) return;
-      const wrapper = document.createElement("div");
-      wrapper.className = "pat-native-mode-switch";
-      wrapper.innerHTML = "<span>Espelho da Cena de Ação OP2 · edite participantes no tracker OP2</span><button type='button' class='pat-switch-button'>Abrir OP2 Tracker</button>";
-      host.prepend(wrapper);
-      wrapper.querySelector("button")?.addEventListener("click", async event => {
-        event.preventDefault();
-        if (!game.user?.isGM) return;
-        await switchMode(this, "op2");
       });
     }
   }
@@ -826,8 +895,6 @@ export function registerTracker() {
     if (isParticipantDocument(effect, activeScene())) scheduleTrackerRender();
   };
   const updateParticipantEffect = (effect, changes) => {
-    // Ignore duration/expiry bookkeeping updates; they do not change displayed
-    // effect icons. Re-render only when the effect's visible presentation changes.
     if (!hasAnyChange(changes, ["name", "img", "disabled", "showIcon", "flags.core.statusId"])) return;
     refreshParticipantEffect(effect);
   };
@@ -850,9 +917,8 @@ export function registerTracker() {
     invalidateActiveSceneCache();
     scheduleTrackerRender();
   });
-  Hooks.on("updateSetting", setting => {
-    const key = setting?.key ?? setting?.id;
-    if (key === `${MODULE_ID}.trackerMode`) scheduleTrackerRender(0);
+  Hooks.on("updateCombat", (combat, changes) => {
+    if (hasAnyChange(changes, [`flags.${MODULE_ID}.trackerMode`])) scheduleTrackerRender(0);
   });
   console.log(MODULE_ID + " | Combat Tracker alternativo registrado");
 }
