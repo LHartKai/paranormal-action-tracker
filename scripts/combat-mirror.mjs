@@ -86,13 +86,6 @@ function combatantDataFor(scene, uuid, actor, round) {
   return data;
 }
 
-function combatSceneId(participants) {
-  return canvas.scene?.id
-    ?? game.scenes?.current?.id
-    ?? participants.map(({ actor }) => actor?.token?.parent?.id).find(Boolean)
-    ?? null;
-}
-
 async function deactivateMirrors() {
   const mirrors = [...(game.combats ?? [])].filter(candidate =>
     candidate.getFlag(MODULE_ID, "source") === "action-scene-mirror"
@@ -139,18 +132,14 @@ async function endActionSceneForDeletedMirror(combat) {
 }
 
 async function createMirror(scene, participantData) {
-  const sceneId = combatSceneId(participantData);
-  if (!sceneId) {
-    console.warn(MODULE_ID + " | não foi possível criar o espelho: nenhuma Scene do Foundry está disponível.");
-    return null;
-  }
-
+  // Mirrors are unlinked by default, just like newly-created native Combats.
+  // Native CombatTracker can therefore list them from any viewed Scene. Token
+  // Combatants still retain their own Scene/Token references where available.
   // The Combat document lifecycle runs before child Combatants can be relied on
   // during _onCreate. Create the parent first (with turn events disabled only
   // for this OP2 mirror), then explicitly create its embedded Combatants.
   const combat = await Combat.create({
     name: scene.name + " — OP2",
-    scene: sceneId,
     type: "base",
     active: false,
     round: Math.max(1, Number(scene.system.rodada) || 1),
@@ -159,7 +148,8 @@ async function createMirror(scene, participantData) {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
         source: "action-scene-mirror",
-        trackerMode: "op2"
+        trackerMode: "op2",
+        sceneLinkChoiceMade: false
       }
     }
   });
@@ -231,6 +221,14 @@ export async function syncCombatMirror() {
       combat = await createMirror(scene, participantData);
       if (!combat) return;
     } else {
+      // Older releases linked mirrors automatically to the canvas Scene.
+      // Migrate those legacy links once; after this marker is set, the native
+      // Link/Unlink Viewed Scene menu is fully user-controlled.
+      if (!combat.getFlag(MODULE_ID, "sceneLinkChoiceMade") && combat.scene) {
+        await combat.update({ scene: null });
+        await combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true);
+      }
+
       const existing = [...combat.combatants];
       const byUuid = new Map();
       for (const combatant of existing) {
@@ -299,6 +297,12 @@ export async function syncCombatMirror() {
   }
 }
 
+function hasRelevantCombatSceneChange(changes) {
+  if (!changes || typeof changes !== "object") return false;
+  if (Object.prototype.hasOwnProperty.call(changes, "scene")) return true;
+  return Boolean(changes.scene);
+}
+
 function hasRelevantSceneChange(changes) {
   const paths = [
     "name", "system.ativa", "system.tipo", "system.rodada", "system.participantes"
@@ -335,6 +339,12 @@ export function registerCombatMirror() {
     void endActionSceneForDeletedMirror(combat).catch(error => {
       console.error(MODULE_ID + " | falha ao encerrar a Cena de Ação pelo menu nativo do Combat Tracker.", error);
     });
+  });
+  Hooks.on("updateCombat", (combat, changes) => {
+    if (combat?.getFlag?.(MODULE_ID, "source") !== "action-scene-mirror") return;
+    if (!hasRelevantCombatSceneChange(changes)) return;
+    if (combat.getFlag(MODULE_ID, "sceneLinkChoiceMade")) return;
+    void combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true);
   });
 }
 /**
