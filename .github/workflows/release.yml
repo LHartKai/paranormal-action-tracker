@@ -93,7 +93,10 @@ jobs:
             throw new Error(`Unexpected module id: ${manifest.id}`);
           }
           manifest.version = next;
+          manifest.manifest = `https://github.com/${repository}/releases/latest/download/module.json`;
           manifest.download = `https://github.com/${repository}/releases/download/v${next}/paranormal-action-tracker.zip`;
+          manifest.compatibility ??= { minimum: "13" };
+          manifest.compatibility.verified = "14";
           fs.writeFileSync("module.json", JSON.stringify(manifest, null, 2) + "\n");
 
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${next}\ntag=v${next}\n`);
