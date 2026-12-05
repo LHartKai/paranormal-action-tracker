@@ -329,7 +329,7 @@
 }
 .pat-brand {
   flex: 1 1 6.8rem;
-  min-width: 0;
+  min-width: min(7rem, 40%);
 }
 .pat-brand-name {
   overflow: hidden;
@@ -338,10 +338,12 @@
 .pat-header-controls {
   display: inline-flex;
   max-width: 100%;
-  flex: 0 1 auto;
+  min-width: max-content;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.12rem;
+  flex-wrap: wrap;
+  gap: 0.1rem;
 }
 .pat-header-control {
   display: inline-grid;
@@ -370,7 +372,7 @@
 .pat-combat-tabs {
   display: inline-flex;
   min-width: 0;
-  max-width: min(7rem, 34vw);
+  max-width: min(5rem, 25vw);
   flex: 0 1 auto;
   align-items: center;
   gap: 0.1rem;
@@ -433,4 +435,14 @@
     max-width: none;
     justify-content: flex-end;
   }
+}
+
+/* The fixed Foundry context menu must stay within the visible viewport. */
+.pat-combat-header-menu {
+  box-sizing: border-box;
+  max-width: min(18rem, calc(100vw - 1rem));
+  max-height: calc(100vh - 1rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
