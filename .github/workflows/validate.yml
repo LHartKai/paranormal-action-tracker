@@ -30,6 +30,9 @@ jobs:
           node --check scripts/main.mjs
           node --check scripts/tracker.mjs
           node --check scripts/combat-mirror.mjs
+          node --check scripts/participant-states.mjs
+          node --check tests/participant-states-smoke.mjs
+          node tests/participant-states-smoke.mjs
 
       - name: Validate manifest and required files
         run: |
@@ -47,6 +50,7 @@ jobs:
           const mirror = fs.readFileSync("scripts/combat-mirror.mjs", "utf8");
           const css = fs.readFileSync("styles/tracker.css", "utf8");
           const template = fs.readFileSync("templates/tracker.hbs", "utf8");
+          const stateStore = fs.readFileSync("scripts/participant-states.mjs", "utf8");
 
           const checks = [
             [tracker.includes("scheduleTrackerRender") && tracker.includes("clearTimeout"), "tracker refreshes are coalesced"],
@@ -62,7 +66,8 @@ jobs:
             [tracker.includes('action === "ping"') && tracker.includes("canvas.ping(token.center)"), "combatant ping uses native Canvas ping"],
             [template.includes('data-pat-action="ping"') && template.includes("fa-bullseye"), "ping button is present on participant rows"],
             [tracker.includes("if (!game.user.isGM && state.hidden) return null;"), "hidden participant entries are filtered for players"],
-            [tracker.includes('const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states)') && tracker.includes('updatedScene?.getFlag?.(MODULE_ID, "participantStates")'), "participant state is verified against the updated Action Scene document"],
+            [tracker.includes('const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states)') && tracker.includes('readParticipantState(persistedStates, uuid)'), "participant state is verified using the UUID-safe reader"],
+            [stateStore.includes('replace(/\\\\./g, "%2E")') && stateStore.includes("writeParticipantState") && stateStore.includes("readLegacyPath"), "participant UUIDs use dot-safe keys with legacy migration support"],
             [tracker.includes("await combatant.update({ [key]: nextValue })") && tracker.indexOf("const updatedScene = await scene.setFlag") < tracker.indexOf("await combatant.update({ [key]: nextValue })"), "the Action Scene is updated before the native Combatant mirror"],
             [css.includes(".pat-combatant.is-hidden"), "hidden participants have a clear GM visual state"],
             [tracker.includes('new Intl.Collator("pt-BR"') && tracker.includes("ACTOR_NAME_COLLATOR.compare(a.name, b.name)"), "participants are sorted alphabetically per phase"],
