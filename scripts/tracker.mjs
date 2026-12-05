@@ -18,7 +18,6 @@ const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
   numeric: true
 });
 const BOUND = new WeakSet();
-const CLEANED_LAYOUT = new WeakSet();
 let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
 let participantReferenceCache = null;
