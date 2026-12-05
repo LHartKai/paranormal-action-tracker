@@ -263,30 +263,30 @@
   opacity: 0.9;
 }
 .pat-combatant-status.has-detail { color: #c5a6a4; }
-/* OP2 parts share the sidebar's available height. Only the center part scrolls. */
-.pat-tracker-layout {
+/* Current-round scroll: only the active Combat tab receives this layout. */
+#combat.active.pat-op2-layout {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
 
-.pat-tracker-header-part,
-.pat-tracker-footer-part {
+#combat.active.pat-op2-layout > .pat-header,
+#combat.active.pat-op2-layout > .pat-footer {
   flex: 0 0 auto;
   min-width: 0;
 }
 
-.pat-tracker-body-part,
-.pat-tracker-scroll {
+#combat.active.pat-op2-layout > .pat-round-scroll {
   flex: 1 1 0;
+  width: 100%;
   min-width: 0;
   min-height: 0;
-  max-height: none;
   height: auto;
+  max-height: none;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
