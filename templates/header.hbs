@@ -9,6 +9,16 @@
       {{#if canControl}}
         <button
           type="button"
+          class="pat-mode-button"
+          data-pat-action="switch-mode"
+          title="{{trackerModeTitle}}">
+          <i class="fa-solid fa-arrow-right-arrow-left"></i>
+          <span>{{trackerModeLabel}}</span>
+        </button>
+      {{/if}}
+      {{#if canControl}}
+        <button
+          type="button"
           class="pat-header-control"
           data-action="trackerSettings"
           title="Combat Tracker Settings"
