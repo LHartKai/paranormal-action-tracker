@@ -755,6 +755,7 @@ export function registerTracker() {
         : [];
       const context = {
         ...prepareContext(scene, combat),
+        combatId: combat?.id ?? "",
         combatName: combat?.name ?? scene?.name ?? "Cena de Ação"
       };
       const doc = trackerPart.ownerDocument;
