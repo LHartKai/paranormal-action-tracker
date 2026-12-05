@@ -752,7 +752,8 @@ export function registerTracker() {
         label: String(index + 1),
         title: entry.name ?? ("Combate " + (index + 1)),
         isViewed: entry.id === combat.id,
-        trackerMode: trackerModeForCombat(entry)
+        trackerMode: trackerModeForCombat(entry),
+        trackerModeIcon: trackerModeForCombat(entry) === "op2" ? "fa-layer-group" : "fa-list-ol"
       }));
       const context = {
         ...prepareContext(scene, combat),
