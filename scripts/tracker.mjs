@@ -171,27 +171,23 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
   if (!game.user?.isGM || !["hidden", "defeated"].includes(key)) return;
   if (!(scene.system.participantes ?? []).includes(uuid)) return;
 
-  const actor = resolveActor(uuid);
-  const current = getParticipantState(scene, uuid, actor);
-  const nextValue = !current[key];
-  const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
-  states[uuid] = { ...(states[uuid] ?? {}), [key]: nextValue };
-  await scene.setFlag(MODULE_ID, "participantStates", states);
-
-  // Reuse an existing native mirror when present. Never create/sync a whole
-  // Combat encounter just because one participant status button was clicked.
+  // In native mode, let Foundry update the existing Combatant first, then copy
+  // that final state into the Action Scene flags. In OP2 mode the flags are the
+  // source of truth; do not manufacture or update a native Combat just for this.
   const combatant = await getMirrorCombatant(scene, uuid);
-  if (combatant) {
-    if (key === "hidden" && game.settings.get(MODULE_ID, "trackerMode") === "native" &&
-        typeof tracker._onToggleHidden === "function") {
-      await tracker._onToggleHidden(combatant);
-    } else if (key === "defeated" && game.settings.get(MODULE_ID, "trackerMode") === "native" &&
-        typeof tracker._onToggleDefeatedStatus === "function") {
-      await tracker._onToggleDefeatedStatus(combatant);
-    } else {
-      await combatant.update({ [key]: nextValue });
-    }
+  const useNativeMirror = combatant && game.settings.get(MODULE_ID, "trackerMode") === "native";
+  if (useNativeMirror && key === "hidden" && typeof tracker._onToggleHidden === "function") {
+    await tracker._onToggleHidden(combatant);
     await saveMirrorCombatantState(scene, combatant);
+  } else if (useNativeMirror && key === "defeated" && typeof tracker._onToggleDefeatedStatus === "function") {
+    await tracker._onToggleDefeatedStatus(combatant);
+    await saveMirrorCombatantState(scene, combatant);
+  } else {
+    const actor = resolveActor(uuid);
+    const current = getParticipantState(scene, uuid, actor);
+    const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
+    states[uuid] = { ...(states[uuid] ?? {}), [key]: !current[key] };
+    await scene.setFlag(MODULE_ID, "participantStates", states);
   }
   scheduleTrackerRender();
 }
@@ -505,8 +501,7 @@ export function registerTracker() {
     `flags.${MODULE_ID}.phaseLayout`, `flags.${MODULE_ID}.participantStates`
   ];
   const mirrorSceneFields = [
-    "name", "system.ativa", "system.tipo", "system.rodada", "system.participantes",
-    `flags.${MODULE_ID}.participantStates`
+    "name", "system.ativa", "system.tipo", "system.rodada", "system.participantes"
   ];
 
   Hooks.on("updateActor", (actor, changes) => {
