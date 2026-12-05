@@ -263,7 +263,8 @@
   opacity: 0.9;
 }
 .pat-combatant-status.has-detail { color: #c5a6a4; }
-/* Current-round scroll: this class is attached only during the Combat tab's active lifecycle. */
+/* The CombatTracker uses three ApplicationV2 PARTS.
+   The tracker PART root is the single scroll container for the current round. */
 #combat.pat-op2-layout {
   display: flex;
   flex-direction: column;
@@ -274,21 +275,31 @@
   overflow: hidden;
 }
 
-#combat.pat-op2-layout > .pat-header,
-#combat.pat-op2-layout > .pat-footer {
+#combat.pat-op2-layout .pat-op2-header-part,
+#combat.pat-op2-layout .pat-op2-footer-part {
   flex: 0 0 auto;
   min-width: 0;
 }
 
-#combat.pat-op2-layout > .pat-round-scroll {
+#combat.pat-op2-layout .pat-op2-round-part {
+  display: block;
   flex: 1 1 0;
   width: 100%;
   min-width: 0;
   min-height: 0;
-  height: auto;
+  height: 0;
   max-height: none;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  scrollbar-gutter: auto;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+
+#combat.pat-op2-layout .pat-op2-round-part > .pat-round-scroll {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+  height: auto;
 }
