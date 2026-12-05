@@ -2,7 +2,7 @@
   "id": "paranormal-action-tracker",
   "title": "Paranormal Action Tracker",
   "description": "Integra a Cena de Ação do Ordem Paranormal 2 ao Combat Tracker nativo do Foundry. Mantém navegação e menus nativos, com visão OP2 ou nativa selecionável por Combat. Alvos: v13 e v14.",
-  "version": "0.3.14",
+  "version": "0.3.13",
   "authors": [
     {
       "name": "LHartKai"
@@ -19,6 +19,6 @@
     "styles/tracker.css"
   ],
   "url": "https://github.com/LHartKai/paranormal-action-tracker",
-  "download": "https://github.com/LHartKai/paranormal-action-tracker/releases/download/v0.3.14/paranormal-action-tracker.zip",
+  "download": "https://github.com/LHartKai/paranormal-action-tracker/releases/download/v0.3.13/paranormal-action-tracker.zip",
   "manifest": "https://github.com/LHartKai/paranormal-action-tracker/releases/latest/download/module.json"
 }
