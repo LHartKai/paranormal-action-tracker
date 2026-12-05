@@ -10,12 +10,38 @@
         <button
           type="button"
           class="pat-mode-button"
-          data-pat-action="switch-mode"
-          title="{{trackerModeTitle}}">
+          data-pat-action="switch-native"
+          title="Alternar para o Combat Tracker padrão"
+          aria-label="Alternar para o Combat Tracker padrão">
           <i class="fa-solid fa-arrow-right-arrow-left"></i>
-          <span>{{trackerModeLabel}}</span>
+          <span>Padrão</span>
+        </button>
+        <button
+          type="button"
+          class="pat-header-control"
+          data-action="createCombat"
+          title="Create Combat"
+          aria-label="Create Combat">
+          <i class="fa-solid fa-plus"></i>
         </button>
       {{/if}}
+
+      {{#if combatTabs.length}}
+        <nav class="pat-combat-tabs" aria-label="Combates disponíveis">
+          {{#each combatTabs as |combat|}}
+            <button
+              type="button"
+              class="pat-combat-tab {{#if combat.isViewed}}is-active{{/if}}"
+              data-pat-action="activate-combat"
+              data-combat-id="{{combat.id}}"
+              title="{{combat.title}}"
+              aria-label="Abrir combate {{combat.label}}">
+              {{combat.label}}
+            </button>
+          {{/each}}
+        </nav>
+      {{/if}}
+
       {{#if canControl}}
         <button
           type="button"
@@ -27,29 +53,15 @@
         </button>
         <button
           type="button"
-          class="pat-header-control"
-          data-action="createCombat"
-          title="Create Combat"
-          aria-label="Create Combat">
-          <i class="fa-solid fa-plus"></i>
+          class="pat-header-control pat-combat-menu-trigger"
+          data-pat-action="combat-menu"
+          title="Opções do combate"
+          aria-label="Opções do combate">
+          <i class="fa-solid fa-ellipsis-vertical"></i>
         </button>
       {{/if}}
-      <button
-        type="button"
-        class="pat-header-control"
-        data-pat-action="combat-menu"
-        data-pat-combat-menu
-        data-combat-id="{{combatId}}"
-        title="Opções do combate"
-        aria-label="Opções do combate">
-        <i class="fa-solid fa-ellipsis-vertical"></i>
-      </button>
     </div>
   </div>
-
-  <nav class="pat-combat-tabs" aria-label="Combates disponíveis"></nav>
-
-  <div class="pat-combat-title" title="{{combatName}}">{{combatName}}</div>
 
   {{#if hasScene}}
     <div class="pat-round-panel">
