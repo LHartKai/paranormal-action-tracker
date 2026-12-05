@@ -276,7 +276,7 @@ async function switchMode(tracker, mode) {
   if (mode === "native") await syncCombatMirror({ force: true });
   if (mode === "op2") await importNativeParticipantStates();
   await game.settings.set(MODULE_ID, "trackerMode", mode);
-  await tracker.render({ force: true });
+  scheduleTrackerRender(0);
 }
 
 async function saveMove(scene, payload, targetPhase, targetIndex) {
@@ -500,10 +500,6 @@ export function registerTracker() {
     "system.participantes", "system.agiram",
     `flags.${MODULE_ID}.phaseLayout`, `flags.${MODULE_ID}.participantStates`
   ];
-  const mirrorSceneFields = [
-    "name", "system.ativa", "system.tipo", "system.rodada", "system.participantes"
-  ];
-
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
       if (hasAnyChange(changes, ["system.ativa", "system.tipo"])) invalidateActiveSceneCache();
@@ -511,7 +507,6 @@ export function registerTracker() {
 
       const scene = activeScene();
       if (scene?.uuid === actor.uuid && hasAnyChange(changes, sceneRenderFields)) scheduleTrackerRender();
-      if (scene?.uuid === actor.uuid && hasAnyChange(changes, mirrorSceneFields)) void syncCombatMirror();
       return;
     }
 
@@ -538,13 +533,11 @@ export function registerTracker() {
     if (actor?.type !== "cena-acao") return;
     invalidateActiveSceneCache();
     scheduleTrackerRender();
-    void syncCombatMirror();
   });
   Hooks.on("deleteActor", actor => {
     if (actor?.type !== "cena-acao") return;
     invalidateActiveSceneCache();
     scheduleTrackerRender();
-    void syncCombatMirror();
   });
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;
