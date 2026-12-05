@@ -15,8 +15,10 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 - Interface OP2 vertical, fina e adequada à sidebar.
 - As três fases ficam **sempre expandidas**, uma abaixo da outra: **Geral**, **Ataques à Distância** e **Corpo a Corpo**.
 - Participantes em linhas compactas, com retrato, nome, estado da ação e ícones de efeitos ativos.
+- Os participantes são ordenados automaticamente por ordem alfabética dentro de cada fase, com comparação pt-BR sem diferenciar maiúsculas/minúsculas e com ordenação numérica natural. A ordenação é recalculada em cada fase após mover participantes.
 - Controles exclusivos do GM em cada participante: marcar/desmarcar **Já agiu**, ocultar/mostrar no tracker para jogadores e marcar/desmarcar como derrotado. O estado de oculto é da lista do Combat Tracker, igual ao Foundry: GM continua vendo o participante; jogadores não o recebem na lista. Isso não esconde o token no mapa.
 - Botão de ping em cada participante. Usa `_onPingCombatant` quando há Combatant nativo espelhado; no modo OP2 sem espelho, usa `canvas.ping()` na posição do token da cena atual.
+- Menu de contexto ao clicar com o botão direito em um participante, criado com a API `ApplicationV2._createContextMenu` do Foundry v14. Inclui abrir ficha, pingar, centralizar a câmera, marcar/desmarcar ação, ocultar/mostrar, marcar como derrotado, mover entre fases e remover da Cena de Ação. As ações administrativas aparecem somente para o GM.
 - Marcar/desmarcar ação escreve no campo oficial `system.agiram` da Cena de Ação; ao marcar, registra a fase atual. Desmarcar remove os registros daquele participante na rodada.
 - Oculto e derrotado são guardados em `flags.paranormal-action-tracker.participantStates`, sem alterar PV ou dados permanentes da ficha. Participantes ocultos não aparecem para jogadores, mas continuam visíveis ao GM.
 - Os estados oculto/derrotado são espelhados para `Combatant.hidden` e `Combatant.defeated`; os controles OP2 atualizam esses documentos e importam os valores de volta às flags da Cena de Ação.
@@ -49,7 +51,7 @@ A Cena de Ação do Ordem Paranormal 2 continua sendo a **fonte de verdade** par
 ### Limitações e testes pendentes
 
 - Teste real no Foundry v14 e v13, incluindo alternância global vista por GM e jogadores, reload do mundo, tokens vinculados e não vinculados, atores sem token e múltiplas instâncias do mesmo NPC.
-- Testar no Foundry v14.365 os controles de ação, ocultar/mostrar para um jogador conectado, derrotado, ping compartilhado, efeitos ativos, rolagem da raiz da parte `tracker` e alternância entre abas da sidebar sem persistência visual; conferir também tokens sem vínculo, atores sem token e NPCs duplicados.
+- Testar no Foundry v14.365 a ordenação alfabética em cada fase, o menu de contexto com botão direito, controles de ação, ocultar/mostrar para um jogador conectado, derrotado, ping compartilhado, efeitos ativos, rolagem da raiz da parte `tracker` e alternância entre abas da sidebar sem persistência visual; conferir também tokens sem vínculo, atores sem token e NPCs duplicados.
 - A integração com módulos de terceiros permanece fora do escopo.
 - Your Turn!, Carousel Combat Tracker e demais integrações externas continuam adiados.
 - Foundry v14 está marcado como verificado para a execução do OP2 Tracker; a v13 continua como alvo não verificado. Os novos controles e a importação de estados do tracker nativo ainda precisam de validação prática.
