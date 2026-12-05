@@ -79,7 +79,7 @@
 .pat-current-phase strong { overflow: hidden; color: var(--color-text-light-1, #eee); font-size: 0.78rem; text-overflow: ellipsis; }
 .pat-empty-state { color: var(--color-text-light-4, #aaa); font-size: 0.72rem; }
 
-.pat-tracker-scroll { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.45rem; overflow: auto; }
+.pat-round-scroll { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.45rem; }
 .pat-scene-name {
   overflow: hidden;
   padding: 0.1rem 0.1rem 0.25rem;
