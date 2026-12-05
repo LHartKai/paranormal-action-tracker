@@ -2,7 +2,7 @@
 
 Módulo para integrar a Cena de Ação do **Ordem Paranormal 2** ao Combat Tracker do Foundry VTT.
 
-## Estado atual — 0.3.3-beta.1 (layout flexível e rolagem revisados)
+## Estado atual — 0.3.4 (layout da aba e rolagem por rodada em revisão)
 
 Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibility.verified: "14"`, com base na execução real do tracker OP2 no Foundry v14.365 e na validação de sintaxe/manifesto do pipeline. O fluxo de espelho para o Combat Tracker nativo continua exigindo teste funcional dedicado.
 
@@ -37,7 +37,7 @@ A Cena de Ação do Ordem Paranormal 2 continua sendo a **fonte de verdade** par
 ### Limitações e testes pendentes
 
 - Teste real no Foundry v14 e v13, incluindo alternância global vista por GM e jogadores, reload do mundo, tokens vinculados e não vinculados, atores sem token e múltiplas instâncias do mesmo NPC.
-- Testar no Foundry v14.365 os controles de ação, ocultar/mostrar, derrotado, efeitos ativos, rolagem com listas grandes e sincronização dos estados ao alternar entre OP2 e o tracker nativo; conferir também tokens sem vínculo, atores sem token e NPCs duplicados.
+- Testar no Foundry v14.365 os controles de ação, ocultar/mostrar, derrotado, efeitos ativos, rolagem do bloco da rodada atual e alternância entre abas da sidebar sem persistência visual; conferir também tokens sem vínculo, atores sem token e NPCs duplicados.
 - A integração com módulos de terceiros permanece fora do escopo.
 - Your Turn!, Carousel Combat Tracker e demais integrações externas continuam adiados.
 - Foundry v14 está marcado como verificado para a execução do OP2 Tracker; a v13 continua como alvo não verificado. Os novos controles e a importação de estados do tracker nativo ainda precisam de validação prática.
@@ -80,4 +80,4 @@ Os estados de oculto/derrotado usam flags da Cena de Ação para permanecer asso
 
 ### Scroll da lista de fases
 
-A área central usa o espaço restante entre cabeçalho e rodapé por layout flexível. Apenas a lista de fases rola; não há limite arbitrário em `vh/dvh` que corte fases ou linhas. A configuração `scrollable` do ApplicationV2 é usada somente para preservar a posição da rolagem ao re-renderizar.
+A rolagem é aplicada ao conteúdo da rodada atual: o cabeçalho com rodada/fase e o rodapé permanecem fixos, enquanto o bloco que contém as três fases rola como uma unidade. Não existe altura máxima arbitrária em `vh/dvh`. O layout flexível só é aplicado à raiz `#combat` enquanto a aba Combat está ativa; ao sair da aba, o módulo remove sua classe e deixa o Foundry controlar a visibilidade. A propriedade `scrollable` do ApplicationV2 preserva a posição de rolagem durante re-renderizações.
