@@ -62,12 +62,16 @@ jobs:
             [tracker.includes("if (!game.user.isGM && state.hidden) return null;"), "hidden participant entries are filtered for players"],
             [tracker.includes('scene.setFlag(MODULE_ID, "participantStates", states)'), "visibility state persists on the Action Scene"],
             [css.includes(".pat-combatant.is-hidden"), "hidden participants have a clear GM visual state"],
+            [tracker.includes('new Intl.Collator("pt-BR"') && tracker.includes("ACTOR_NAME_COLLATOR.compare(a.name, b.name)"), "participants are sorted alphabetically per phase"],
+            [tracker.includes("this._createContextMenu(") && tracker.includes('".pat-combatant"'), "participant rows have a right-click context menu"],
+            [tracker.includes("_getPATEntryContextOptions()") && tracker.includes('label: "Remover da Cena de Ação"'), "OP2 context menu exposes participant actions"],
+            [template.includes('data-pat-participant') && template.includes('data-participant-uuid="{{participant.uuid}}"'), "participant rows expose stable UUIDs to the context menu"],
             [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete layout selectors stay removed"]
           ];
 
           let failures = 0;
           for (const [passed, label] of checks) {
-            console.log(\`\${passed ? "PASS" : "FAIL"}: \${label}\`);
+            console.log((passed ? "PASS" : "FAIL") + ": " + label);
             if (!passed) failures++;
           }
           if (failures) process.exit(1);
