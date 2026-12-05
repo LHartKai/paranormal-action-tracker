@@ -1,3 +1,6 @@
+import {
+  readParticipantState, writeParticipantState
+} from "./participant-states.mjs";
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 let syncing = false;
@@ -49,7 +52,10 @@ function resolveParticipant(uuid) {
 function combatantDataFor(scene, uuid, actor, round) {
   const token = actor?.isToken ? actor.token : null;
   const tokenScene = token?.parent ?? null;
-  const participantState = scene.getFlag(MODULE_ID, "participantStates")?.[uuid] ?? {};
+  const participantState = readParticipantState(
+    scene.getFlag(MODULE_ID, "participantStates"),
+    uuid
+  );
   const data = {
     name: actor?.name ?? "Participante",
     img: actor?.img ?? "icons/svg/mystery-man.svg",
@@ -299,18 +305,18 @@ export async function importNativeParticipantStates() {
   const combat = await findMirror(scene);
   if (!combat) return;
 
-  const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
+  let states = scene.getFlag(MODULE_ID, "participantStates") ?? {};
   let changed = false;
   for (const combatant of combat.combatants) {
     const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
     if (!uuid || !(scene.system.participantes ?? []).includes(uuid)) continue;
+    const current = readParticipantState(states, uuid);
     const next = {
-      ...(states[uuid] ?? {}),
       hidden: Boolean(combatant.hidden),
       defeated: Boolean(combatant.defeated)
     };
-    if (states[uuid]?.hidden !== next.hidden || states[uuid]?.defeated !== next.defeated) {
-      states[uuid] = next;
+    if (current.hidden !== next.hidden || current.defeated !== next.defeated) {
+      states = writeParticipantState(states, uuid, next);
       changed = true;
     }
   }
@@ -338,12 +344,14 @@ export async function saveMirrorCombatantState(scene, combatant) {
   const participantUuid = combatant.getFlag(MODULE_ID, "participantUuid");
   if (!participantUuid || !(scene.system.participantes ?? []).includes(participantUuid)) return;
 
-  const allStates = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
-  allStates[participantUuid] = {
-    ...(allStates[participantUuid] ?? {}),
-    hidden: Boolean(combatant.hidden),
-    defeated: Boolean(combatant.defeated ?? combatant.isDefeated)
-  };
+  const allStates = writeParticipantState(
+    scene.getFlag(MODULE_ID, "participantStates") ?? {},
+    participantUuid,
+    {
+      hidden: Boolean(combatant.hidden),
+      defeated: Boolean(combatant.defeated ?? combatant.isDefeated)
+    }
+  );
   await scene.setFlag(MODULE_ID, "participantStates", allStates);
 }
 
