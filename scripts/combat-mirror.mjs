@@ -3,6 +3,31 @@ const SYSTEM_ID = "ordem-paranormal-2e";
 let syncing = false;
 let pending = false;
 
+const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
+
+function installMirrorTurnEventGuard() {
+  const prototype = globalThis.Combat?.prototype;
+  const original = prototype?._manageTurnEvents;
+  if (typeof original !== "function") {
+    console.warn(MODULE_ID + " | Combat._manageTurnEvents indisponível; não foi possível isolar o ciclo de eventos do espelho OP2.");
+    return false;
+  }
+  if (original[MIRROR_TURN_EVENT_GUARD]) return true;
+
+  const guarded = function (...args) {
+    const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
+    // OP2 resolves actions simultaneously by phase, not by native Combat turns.
+    // Skip lifecycle events only for the compatibility mirror, never for real combats.
+    if (source === "action-scene-mirror") return Promise.resolve();
+    return original.apply(this, args);
+  };
+  Object.defineProperty(guarded, MIRROR_TURN_EVENT_GUARD, { value: true });
+  Object.defineProperty(guarded, "original", { value: original });
+  prototype._manageTurnEvents = guarded;
+  console.info(MODULE_ID + " | eventos de turno nativos isolados para o Combat espelhado OP2.");
+  return true;
+}
+
 function activeActionScene() {
   return game.actors?.find(actor =>
     actor.type === "cena-acao" &&
@@ -77,17 +102,16 @@ async function createMirror(scene, participantData) {
     return null;
   }
 
-  // CombatData v14 includes combatants as embedded data. Supplying them in the
-  // initial creation avoids creating an empty encounter, which makes Foundry's
-  // _onCreate turn-event lifecycle attempt to resolve a missing current combatant.
-  return Combat.create({
+  // The Combat document lifecycle runs before child Combatants can be relied on
+  // during _onCreate. Create the parent first (with turn events disabled only
+  // for this OP2 mirror), then explicitly create its embedded Combatants.
+  const combat = await Combat.create({
     name: scene.name + " — OP2",
     scene: sceneId,
     type: "base",
     active: false,
     round: Math.max(1, Number(scene.system.rodada) || 1),
     turn: 0,
-    combatants: participantData.map(({ data }) => data),
     flags: {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
@@ -95,6 +119,23 @@ async function createMirror(scene, participantData) {
       }
     }
   });
+  if (!combat) return null;
+
+  try {
+    await combat.createEmbeddedDocuments(
+      "Combatant",
+      participantData.map(({ data }) => data)
+    );
+  } catch (error) {
+    try {
+      await combat.delete();
+    } catch (cleanupError) {
+      console.warn(MODULE_ID + " | não foi possível remover o espelho incompleto após falha ao criar Combatants.", cleanupError);
+    }
+    throw error;
+  }
+
+  return combat;
 }
 
 async function findMirror(scene) {
@@ -232,6 +273,7 @@ function hasRelevantSceneChange(changes) {
 }
 
 export function registerCombatMirror() {
+  installMirrorTurnEventGuard();
   // Build/update the native compatibility mirror only when native mode is selected.
   // The Action Scene changes frequently (phase, action log, notes); only fields
   // represented by Combat/Combatant should schedule a native synchronization.
