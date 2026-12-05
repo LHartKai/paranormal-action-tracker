@@ -39,7 +39,7 @@ const checks = [
   [header.includes('data-action="trackerSettings"') && header.includes('data-action="createCombat"'), "native Combat Tracker Settings and Create Combat actions are added to the OP2 header"],
   [header.includes('data-pat-action="switch-native"') && tracker.includes('if (action === "switch-native")'), "original per-Combat Padrão switch remains in the OP2 header"],
   [header.includes('data-pat-action="combat-menu"') && tracker.includes("new ContextMenu(") && tracker.includes("this._getCombatContextOptions()"), "three-dot button opens a Foundry ContextMenu with native Combat actions"],
-  [tracker.includes("fixed: true") && tracker.includes('relative: "target"') && tracker.includes("await this._patCombatHeaderMenu.render(button)"), "combat context menu uses fixed viewport positioning instead of overflowing the tracker"],
+  [tracker.includes('".pat-combat-menu-trigger"') && tracker.includes("fixed: true") && tracker.includes('relative: "target"') && tracker.includes("await this._patCombatHeaderMenu.render(button)"), "combat context menu is bound to the three-dot trigger and uses fixed viewport positioning"],
   [tracker.includes("const combat = this.viewed") && tracker.includes("trackerModeForCombat(combat)"), "combat context options are generated from the currently viewed Combat"],
   [header.includes('class="pat-combat-tabs"') && tracker.includes("(this.combats ?? []).map") && tracker.includes('action === "activate-combat"'), "OP2 header lists every Combat available to the native tracker and can switch encounters"],
   [tracker.includes("await this._onCombatCycle(event, button)") && tracker.includes("this._patCombatForPartsRender = nextCombat"), "combat navigation delegates selection to Foundry's native cycle handler"],
