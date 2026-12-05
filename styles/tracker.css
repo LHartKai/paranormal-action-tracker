@@ -263,8 +263,8 @@
   opacity: 0.9;
 }
 .pat-combatant-status.has-detail { color: #c5a6a4; }
-/* Current-round scroll: only the active Combat tab receives this layout. */
-#combat.active.pat-op2-layout {
+/* Current-round scroll: this class is attached only during the Combat tab's active lifecycle. */
+#combat.pat-op2-layout {
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -274,13 +274,13 @@
   overflow: hidden;
 }
 
-#combat.active.pat-op2-layout > .pat-header,
-#combat.active.pat-op2-layout > .pat-footer {
+#combat.pat-op2-layout > .pat-header,
+#combat.pat-op2-layout > .pat-footer {
   flex: 0 0 auto;
   min-width: 0;
 }
 
-#combat.active.pat-op2-layout > .pat-round-scroll {
+#combat.pat-op2-layout > .pat-round-scroll {
   flex: 1 1 0;
   width: 100%;
   min-width: 0;
