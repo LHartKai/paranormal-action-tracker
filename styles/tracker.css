@@ -303,3 +303,21 @@
   min-height: 100%;
   height: auto;
 }
+
+/* Native-style hidden combatant presentation and ping action. */
+.pat-combatant.is-hidden {
+  opacity: 0.52;
+  border-style: dashed;
+}
+.pat-combatant.is-hidden .pat-combatant-name {
+  color: var(--color-text-light-5, #999);
+}
+.pat-combatant-control.pat-ping-control {
+  color: #8baac4;
+}
+.pat-combatant-control.pat-ping-control:hover {
+  color: #d3e6f7;
+  border-color: rgba(139, 170, 196, 0.55);
+  background: rgba(80, 120, 160, 0.16);
+}
+
