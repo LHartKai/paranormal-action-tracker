@@ -58,13 +58,25 @@ jobs:
 
           CURRENT=$(node -p "require('./module.json').version")
           LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
-          if [ -n "$LATEST_TAG" ]; then
-            CURRENT="${LATEST_TAG#v}"
-          fi
+          TAG_VERSION="${LATEST_TAG#v}"
 
-          node - "$CURRENT" "$BUMP" "$PRERELEASE" "$REPOSITORY" <<'NODE'
+          node - "$CURRENT" "$TAG_VERSION" "$BUMP" "$PRERELEASE" "$REPOSITORY" <<'NODE'
           const fs = require("fs");
-          const [current, bump, prerelease, repository] = process.argv.slice(2);
+          let [current, tagVersion, bump, prerelease, repository] = process.argv.slice(2);
+          const parse = version => {
+            const match = version.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/);
+            if (!match) throw new Error(`Invalid semantic version: ${version}`);
+            return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), suffix: match[4] ?? "" };
+          };
+          if (tagVersion) {
+            const a = parse(current);
+            const b = parse(tagVersion);
+            const coreOrder = (b.major - a.major) || (b.minor - a.minor) || (b.patch - a.patch);
+            const tagIsNewer = coreOrder > 0 ||
+              (coreOrder === 0 && a.suffix && !b.suffix) ||
+              (coreOrder === 0 && a.suffix && b.suffix && b.suffix.localeCompare(a.suffix, undefined, { numeric: true }) > 0);
+            if (tagIsNewer) current = tagVersion;
+          }
           const match = current.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/);
           if (!match) throw new Error(`Invalid semantic version: ${current}`);
 
