@@ -167,21 +167,28 @@ export async function syncCombatMirror({ force = false, activate = true } = {}) 
       const update = [];
       for (const { uuid, data } of participantData) {
         const current = byUuid.get(uuid);
-        if (!current) create.push(data);
-        else update.push({
-          _id: current.id,
-          name: data.name,
-          img: data.img,
-          initiative: 0,
-          hidden: data.hidden,
-          defeated: data.defeated,
-          roundJoined: current.roundJoined || round,
-          type: "base",
-          actorId: data.actorId ?? null,
-          tokenId: data.tokenId ?? null,
-          sceneId: data.sceneId ?? null,
-          flags: data.flags
-        });
+        if (!current) {
+          create.push(data);
+          continue;
+        }
+
+        // Build a sparse update only for fields that actually changed. Rewriting
+        // every Combatant on each Scene update causes unnecessary database work,
+        // hook cascades, and tracker refreshes.
+        const changes = { _id: current.id };
+        const compare = (field, value) => {
+          if (current[field] !== value) changes[field] = value;
+        };
+        compare("name", data.name);
+        compare("img", data.img);
+        compare("initiative", 0);
+        compare("hidden", data.hidden);
+        compare("defeated", data.defeated);
+        compare("type", "base");
+        compare("actorId", data.actorId ?? null);
+        compare("tokenId", data.tokenId ?? null);
+        compare("sceneId", data.sceneId ?? null);
+        if (Object.keys(changes).length > 1) update.push(changes);
       }
 
       if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
@@ -258,7 +265,8 @@ export async function importNativeParticipantStates() {
  */
 export async function getMirrorCombatant(scene, participantUuid) {
   if (!scene || !participantUuid) return null;
-  await syncCombatMirror({ force: true, activate: false });
+  // Lookup only. Never build or synchronize an entire Combat just to service
+  // one participant button while the OP2 tracker is active.
   const combat = await findMirror(scene);
   return combat?.combatants.find(combatant =>
     combatant.getFlag(MODULE_ID, "participantUuid") === participantUuid
