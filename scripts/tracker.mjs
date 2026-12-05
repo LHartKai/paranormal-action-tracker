@@ -359,25 +359,27 @@ export function registerTracker() {
       const root = this.element;
       if (!root) return;
 
-      // Remove classes left behind by earlier builds which styled the tab's
-      // parent instead of the Combat tab. These legacy classes could override
-      // Foundry's inactive-tab visibility rules.
-      root.classList.remove(
-        "pat-tracker-layout",
-        "pat-tracker-header-part",
-        "pat-tracker-body-part",
-        "pat-tracker-footer-part"
-      );
-      root.parentElement?.classList.remove("pat-tracker-layout");
-      root.querySelectorAll(".pat-tracker-layout, .pat-tracker-header-part, .pat-tracker-body-part, .pat-tracker-footer-part")
-        .forEach(part => {
-          part.classList.remove(
-            "pat-tracker-layout",
-            "pat-tracker-header-part",
-            "pat-tracker-body-part",
-            "pat-tracker-footer-part"
-          );
-        });
+      // Clean legacy classes once per root. Repeating a descendant query on
+      // every render adds DOM work without providing an ongoing benefit.
+      if (!CLEANED_LAYOUT.has(root)) {
+        CLEANED_LAYOUT.add(root);
+        root.classList.remove(
+          "pat-tracker-layout",
+          "pat-tracker-header-part",
+          "pat-tracker-body-part",
+          "pat-tracker-footer-part"
+        );
+        root.parentElement?.classList.remove("pat-tracker-layout");
+        root.querySelectorAll(".pat-tracker-layout, .pat-tracker-header-part, .pat-tracker-body-part, .pat-tracker-footer-part")
+          .forEach(part => {
+            part.classList.remove(
+              "pat-tracker-layout",
+              "pat-tracker-header-part",
+              "pat-tracker-body-part",
+              "pat-tracker-footer-part"
+            );
+          });
+      }
 
       // Only the active Combat sidebar tab receives the flex layout. Inactive
       // tabs retain Foundry's native display/visibility behavior.
