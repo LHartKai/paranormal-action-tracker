@@ -52,26 +52,53 @@ function combatantDataFor(uuid, actor, round) {
   return data;
 }
 
-async function findOrCreateMirror(scene) {
-  let combat = game.combats?.find(candidate =>
+function combatSceneId(participants) {
+  return canvas.scene?.id
+    ?? game.scenes?.current?.id
+    ?? participants.map(({ actor }) => actor?.token?.parent?.id).find(Boolean)
+    ?? null;
+}
+
+async function deactivateMirrors() {
+  const mirrors = [...(game.combats ?? [])].filter(candidate =>
+    candidate.getFlag(MODULE_ID, "source") === "action-scene-mirror"
+  );
+  for (const combat of mirrors) {
+    if (combat.active) await combat.update({ active: false });
+  }
+}
+
+async function createMirror(scene, participantData) {
+  const sceneId = combatSceneId(participantData);
+  if (!sceneId) {
+    console.warn(MODULE_ID + " | não foi possível criar o espelho: nenhuma Scene do Foundry está disponível.");
+    return null;
+  }
+
+  // CombatData v14 includes combatants as embedded data. Supplying them in the
+  // initial creation avoids creating an empty encounter, which makes Foundry's
+  // _onCreate turn-event lifecycle attempt to resolve a missing current combatant.
+  return Combat.create({
+    name: scene.name + " — OP2",
+    scene: sceneId,
+    type: "base",
+    active: false,
+    round: Math.max(1, Number(scene.system.rodada) || 1),
+    turn: 0,
+    combatants: participantData.map(({ data }) => data),
+    flags: {
+      [MODULE_ID]: {
+        sourceSceneUuid: scene.uuid,
+        source: "action-scene-mirror"
+      }
+    }
+  });
+}
+
+async function findMirror(scene) {
+  return game.combats?.find(candidate =>
     candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
   ) ?? null;
-
-  if (!combat) {
-    combat = await Combat.create({
-      name: scene.name + " — OP2",
-      active: true,
-      round: Math.max(1, Number(scene.system.rodada) || 1),
-      turn: 0,
-      flags: {
-        [MODULE_ID]: {
-          sourceSceneUuid: scene.uuid,
-          source: "action-scene-mirror"
-        }
-      }
-    });
-  }
-  return combat;
 }
 
 /**
@@ -90,67 +117,81 @@ export async function syncCombatMirror() {
   try {
     const scene = activeActionScene();
     if (!scene) {
-      const mirrors = [...(game.combats ?? [])].filter(candidate =>
-        candidate.getFlag(MODULE_ID, "source") === "action-scene-mirror"
-      );
-      for (const combat of mirrors) {
-        if (combat.active) await combat.update({ active: false });
-      }
+      await deactivateMirrors();
       return;
     }
 
-    const combat = await findOrCreateMirror(scene);
     const round = Math.max(1, Number(scene.system.rodada) || 1);
-    const existing = [...combat.combatants];
-    const byUuid = new Map();
-
-    for (const combatant of existing) {
-      const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-      if (uuid) byUuid.set(uuid, combatant);
-    }
-
     const participantUuids = [...new Set(scene.system.participantes ?? [])];
-    const wanted = new Set(participantUuids);
-    const stale = existing.filter(combatant => {
-      const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-      return uuid && !wanted.has(uuid);
-    });
-    if (stale.length) {
-      await combat.deleteEmbeddedDocuments("Combatant", stale.map(combatant => combatant.id));
+    const participants = participantUuids
+      .map(uuid => ({ uuid, actor: resolveParticipant(uuid) }))
+      .filter(entry => entry.actor);
+    const participantData = participants.map(({ uuid, actor }) => ({
+      uuid,
+      actor,
+      data: combatantDataFor(uuid, actor, round)
+    }));
+
+    // Do not create an empty Combat. Empty encounters are not meaningful to
+    // OP2 and can trigger Foundry's turn lifecycle with no current Combatant.
+    if (!participantData.length) {
+      await deactivateMirrors();
+      return;
     }
 
-    const create = [];
-    const update = [];
-    for (const uuid of participantUuids) {
-      const actor = resolveParticipant(uuid);
-      if (!actor) continue;
-      const data = combatantDataFor(uuid, actor, round);
-      const current = byUuid.get(uuid);
-      if (!current) create.push(data);
-      else update.push({
-        _id: current.id,
-        name: data.name,
-        img: data.img,
-        initiative: 0,
-        hidden: data.hidden,
-        roundJoined: current.roundJoined || round,
-        type: "base",
-        actorId: data.actorId ?? null,
-        tokenId: data.tokenId ?? null,
-        sceneId: data.sceneId ?? null,
-        flags: data.flags
+    let combat = await findMirror(scene);
+    if (!combat) {
+      combat = await createMirror(scene, participantData);
+      if (!combat) return;
+    } else {
+      const existing = [...combat.combatants];
+      const byUuid = new Map();
+      for (const combatant of existing) {
+        const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+        if (uuid) byUuid.set(uuid, combatant);
+      }
+
+      const wanted = new Set(participantUuids);
+      const stale = existing.filter(combatant => {
+        const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+        return uuid && !wanted.has(uuid);
       });
+      if (stale.length) {
+        await combat.deleteEmbeddedDocuments("Combatant", stale.map(combatant => combatant.id));
+      }
+
+      const create = [];
+      const update = [];
+      for (const { uuid, data } of participantData) {
+        const current = byUuid.get(uuid);
+        if (!current) create.push(data);
+        else update.push({
+          _id: current.id,
+          name: data.name,
+          img: data.img,
+          initiative: 0,
+          hidden: data.hidden,
+          roundJoined: current.roundJoined || round,
+          type: "base",
+          actorId: data.actorId ?? null,
+          tokenId: data.tokenId ?? null,
+          sceneId: data.sceneId ?? null,
+          flags: data.flags
+        });
+      }
+
+      if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
+      if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
+
+      const combatUpdate = {};
+      if (combat.name !== scene.name + " — OP2") combatUpdate.name = scene.name + " — OP2";
+      if (combat.round !== round) combatUpdate.round = round;
+      if (combat.turn !== 0) combatUpdate.turn = 0;
+      if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
     }
 
-    if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
-    if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
-
-    const combatUpdate = {};
-    if (combat.name !== scene.name + " — OP2") combatUpdate.name = scene.name + " — OP2";
-    if (combat.round !== round) combatUpdate.round = round;
-    if (combat.turn !== 0) combatUpdate.turn = 0;
-    if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
-    if (!combat.active) await combat.activate();
+    // Activate only after the encounter has at least one embedded Combatant.
+    if (!combat.active && combat.combatants.size > 0) await combat.activate();
   } catch (error) {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
     ui.notifications?.error("Paranormal Action Tracker: não foi possível atualizar o espelho do combate nativo. Consulte o console.");
