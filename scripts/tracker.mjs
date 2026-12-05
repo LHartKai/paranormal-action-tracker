@@ -226,12 +226,21 @@ export function registerTracker() {
   }
 
   const parts = {
-    header: { template: "modules/" + MODULE_ID + "/templates/header.hbs" },
+    header: {
+      template: "modules/" + MODULE_ID + "/templates/header.hbs",
+      classes: ["pat-op2-header-part"]
+    },
     tracker: {
       template: "modules/" + MODULE_ID + "/templates/tracker.hbs",
-      scrollable: [".pat-round-scroll"]
+      classes: ["pat-op2-round-part"],
+      // A blank selector means the PART root itself is the scroll container.
+      // ApplicationV2 owns and preserves this element's scroll position.
+      scrollable: [""]
     },
-    footer: { template: "modules/" + MODULE_ID + "/templates/footer.hbs" }
+    footer: {
+      template: "modules/" + MODULE_ID + "/templates/footer.hbs",
+      classes: ["pat-op2-footer-part"]
+    }
   };
 
   class ParanormalActionCombatTracker extends NativeTracker {
