@@ -533,9 +533,9 @@ export function registerTracker() {
     if (!tracker) return;
 
     // The old v0.3.13 renderer swaps the three ApplicationV2 PARTS. Set the
-    // viewed Combat before requesting a render so the static PARTS getter
-    // selects the correct layout for this specific encounter.
-    combatForPartsRender = combat;
+    // target Combat on the instance before requesting a render so the static
+    // PARTS getter selects the correct layout even during a combat-cycle event.
+    tracker._patCombatForPartsRender = combat;
     await tracker.render({ force: true });
   }
 
@@ -566,7 +566,9 @@ export function registerTracker() {
     }
 
     render(options, legacyOptions) {
-      combatForPartsRender = this.viewed ?? combatForCurrentParts();
+      combatForPartsRender =
+        this._patCombatForPartsRender ?? this.viewed ?? combatForCurrentParts();
+      this._patCombatForPartsRender = null;
       return super.render(options, legacyOptions);
     }
 
@@ -808,7 +810,7 @@ export function registerTracker() {
           const nextCombat = this.combats?.find(entry => entry.id === button.dataset.combatId);
           if (nextCombat && nextCombat.id !== combat?.id) {
             await nextCombat.activate();
-            combatForPartsRender = nextCombat;
+            this._patCombatForPartsRender = nextCombat;
             await this.render({ force: true });
           }
           return;
