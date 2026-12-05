@@ -1,6 +1,4 @@
 import fs from "node:fs";
-import assert from "node:assert/strict";
-
 const read = path => fs.readFileSync(path, "utf8");
 const tracker = read("scripts/tracker.mjs");
 const mirror = read("scripts/combat-mirror.mjs");
@@ -42,10 +40,10 @@ const checks = [
   [template.includes("data-pat-participant") && template.includes('data-participant-uuid="{{participant.uuid}}"'), "participant rows expose stable UUIDs to the context menu"],
   [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete layout selectors stay removed"],
   [manifest.id === "paranormal-action-tracker", "manifest module ID is correct"],
-  [/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version), "manifest version is valid semantic version"],
+  [/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version), "manifest version is valid semantic version"],
   [manifest.esmodules?.includes("scripts/main.mjs") && manifest.styles?.includes("styles/tracker.css"), "manifest references existing entry points"],
   [Boolean(manifest.manifest && manifest.download), "manifest and download URLs are configured"],
-  [!/(Tabbed Foundry|tabbed-foundry|_tabbedApps|trackerInstances)/i.test([tracker, mirror, main, readme].join("\\n")), "tracker has no Tabbed Foundry integration or references"]
+  [!/(Tabbed Foundry|tabbed-foundry|_tabbedApps|trackerInstances)/i.test([tracker, mirror, main, readme].join("\n")), "tracker has no Tabbed Foundry integration or references"]
 ];
 
 let failures = 0;
