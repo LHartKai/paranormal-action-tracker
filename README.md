@@ -2,9 +2,9 @@
 
 Módulo para integrar a Cena de Ação do **Ordem Paranormal 2** ao Combat Tracker do Foundry VTT.
 
-## Estado atual — 0.2.1
+## Estado atual — 0.2.5 (alvo Foundry v14 verificado; espelho nativo em validação)
 
-Alvos de compatibilidade: Foundry VTT v13 e v14. A compatibilidade funcional ainda precisa ser confirmada em execução real; o manifesto não declara `verified`.
+Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibility.verified: "14"`, com base na execução real do tracker OP2 no Foundry v14.365 e na validação de sintaxe/manifesto do pipeline. O fluxo de espelho para o Combat Tracker nativo continua exigindo teste funcional dedicado.
 
 ### Implementado
 
@@ -32,9 +32,10 @@ A Cena de Ação do Ordem Paranormal 2 continua sendo a **fonte de verdade** par
 ### Limitações e testes pendentes
 
 - Teste real no Foundry v14 e v13, incluindo alternância global vista por GM e jogadores, reload do mundo, tokens vinculados e não vinculados, atores sem token e múltiplas instâncias do mesmo NPC.
-- Verificar o comportamento de Combatants sem token em cada versão e o efeito do espelho em módulos de terceiros.
+- Validar a alternância para o tracker nativo após a correção da criação do Combat com participantes incorporados; conferir tokens sem vínculo, atores sem token e múltiplas instâncias do mesmo NPC.
+- A integração com módulos de terceiros permanece fora do escopo.
 - Your Turn!, Carousel Combat Tracker e demais integrações externas continuam adiados.
-- Não declarar `compatibility.verified` até concluir os testes em uma instalação real.
+- Foundry v14 está marcado como verificado para a execução do OP2 Tracker; a v13 continua como alvo não verificado.
 
 ## Instalação para desenvolvimento
 
@@ -51,3 +52,11 @@ Ative o módulo em um mundo que use `ordem-paranormal-2e` e abra a aba Combate. 
 - A preferência de tracker usa uma configuração de mundo, compartilhada por todos os jogadores.
 - O layout visual usa flags próprias do módulo.
 - Um Combat/Combatants nativo espelha os participantes para a interface padrão, sem converter as fases simultâneas em turnos convencionais.
+
+
+## Manifesto e releases
+
+- Manifest URL estável: `https://github.com/LHartKai/paranormal-action-tracker/releases/latest/download/module.json`
+- O workflow publica o manifesto com o nome real `module.json` (não apenas um rótulo de asset).
+- Para disparar uma release estável por push, use o marcador `[release-paranormal-action-tracker-stable]` na mensagem do commit.
+- O marcador `[release-paranormal-action-tracker]` sem o sufixo `-stable` continua publicando uma prerelease Beta.
