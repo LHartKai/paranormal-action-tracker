@@ -188,7 +188,7 @@ async function pingParticipant(tracker, uuid) {
   const combatant = await getMirrorCombatant(activeScene(), uuid);
   if (combatant && typeof tracker._onPingCombatant === "function") {
     const pinged = await tracker._onPingCombatant(combatant);
-    if (pinged !== false) return;
+    if (pinged === true) return;
   }
 
   const token = getParticipantCanvasToken(uuid);
@@ -253,9 +253,14 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
   } else {
     const actor = resolveActor(uuid);
     const current = getParticipantState(scene, uuid, actor);
+    const nextValue = !current[key];
     const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
-    states[uuid] = { ...(states[uuid] ?? {}), [key]: !current[key] };
+    states[uuid] = { ...(states[uuid] ?? {}), [key]: nextValue };
     await scene.setFlag(MODULE_ID, "participantStates", states);
+    const persisted = scene.getFlag(MODULE_ID, "participantStates")?.[uuid]?.[key];
+    if (persisted !== nextValue) {
+      throw new Error("O estado do participante não foi persistido na Cena de Ação.");
+    }
   }
   scheduleTrackerRender();
 }
