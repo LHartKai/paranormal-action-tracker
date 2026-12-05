@@ -282,24 +282,13 @@
 }
 
 #combat.pat-op2-layout .pat-op2-round-part {
-  display: flex;
+  display: block;
   flex: 1 1 0;
-  flex-direction: column;
   width: 100%;
   min-width: 0;
   min-height: 0;
   height: 0;
   max-height: none;
-  overflow: hidden;
-}
-
-#combat.pat-op2-layout .pat-op2-injected-view {
-  display: block;
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
@@ -307,17 +296,12 @@
   -webkit-overflow-scrolling: touch;
 }
 
-#combat.pat-op2-layout .pat-op2-injected-view > .pat-round-scroll {
+#combat.pat-op2-layout .pat-op2-round-part > .pat-round-scroll {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 100%;
   height: auto;
-}
-
-#combat.pat-op2-layout .pat-op2-injected-footer {
-  flex: 0 0 auto;
-  min-width: 0;
 }
 
 /* Native-style hidden combatant presentation and ping action. */
@@ -337,94 +321,116 @@
   background: rgba(80, 120, 160, 0.16);
 }
 
-/* Original OP2 header retained, with the native Combat Tracker actions added. */
-.pat-header {
-  gap: 0.38rem;
+/* Keep the original v0.3.13 proportions and only compact the added controls. */
+.pat-header-top {
+  min-width: 0;
+  flex-wrap: wrap;
+  row-gap: 0.28rem;
 }
-
+.pat-brand {
+  flex: 1 1 6.8rem;
+  min-width: 0;
+}
+.pat-brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .pat-header-controls {
   display: inline-flex;
-  flex: 0 0 auto;
+  max-width: 100%;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 0.16rem;
+  justify-content: flex-end;
+  gap: 0.12rem;
 }
-
 .pat-header-control {
   display: inline-grid;
-  width: 1.7rem;
-  height: 1.7rem;
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: 0 0 auto;
   place-items: center;
   padding: 0;
   border: 1px solid var(--color-border-light-2, #655456);
   border-radius: 3px;
-  background: rgba(0, 0, 0, 0.2);
-  color: var(--color-text-light-3, #ccc);
-  font-size: 0.72rem;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.68rem;
   cursor: pointer;
 }
-
 .pat-header-control:hover {
   border-color: #b04a4f;
   background: rgba(117, 26, 33, 0.3);
   color: var(--color-text-light-1, #eee);
 }
-
+.pat-header-controls .pat-mode-button {
+  min-height: 1.55rem;
+  padding: 0.12rem 0.3rem;
+  font-size: 0.62rem;
+}
 .pat-combat-tabs {
-  display: flex;
-  max-width: 100%;
+  display: inline-flex;
+  min-width: 0;
+  max-width: min(7rem, 34vw);
+  flex: 0 1 auto;
   align-items: center;
-  gap: 0.22rem;
+  gap: 0.1rem;
   overflow-x: auto;
-  padding: 0.05rem 0 0.12rem;
   scrollbar-width: thin;
 }
-
 .pat-combat-tab {
-  display: inline-flex;
-  min-width: 1.65rem;
+  display: inline-grid;
+  min-width: 1.4rem;
   height: 1.55rem;
   flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 0.22rem;
-  padding: 0 0.38rem;
+  place-items: center;
+  padding: 0 0.28rem;
   border: 1px solid var(--color-border-light-2, #655456);
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.18);
   color: var(--color-text-light-3, #ccc);
-  font-size: 0.64rem;
+  font-size: 0.62rem;
   font-weight: 700;
   cursor: pointer;
 }
-
-.pat-combat-tab > i {
-  font-size: 0.58rem;
-  opacity: 0.72;
-}
-
 .pat-combat-tab:hover {
   border-color: #a9474d;
   color: var(--color-text-light-1, #eee);
 }
-
 .pat-combat-tab.is-active {
   border-color: #b84c53;
   background: rgba(117, 26, 33, 0.26);
   color: #f4dedd;
   box-shadow: inset 0 -2px #a83c45;
 }
-
-.pat-combat-title {
-  overflow: hidden;
-  padding: 0.1rem 0.1rem 0.02rem;
-  color: var(--color-text-light-1, #eee);
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#combat.pat-op2-layout .pat-op2-header-part > .pat-op2-injected-header {
+.pat-combat-menu-trigger {
   flex: 0 0 auto;
+}
+.pat-native-mode-switch {
+  display: flex;
   min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pat-native-mode-switch > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 300px) {
+  .pat-header-top {
+    align-items: flex-start;
+  }
+  .pat-brand {
+    flex-basis: 100%;
+  }
+  .pat-header-controls {
+    flex: 1 1 auto;
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .pat-combat-tabs {
+    flex: 1 1 auto;
+    max-width: none;
+    justify-content: flex-end;
+  }
 }
