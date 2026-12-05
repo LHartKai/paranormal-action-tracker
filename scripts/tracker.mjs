@@ -1,6 +1,9 @@
 import {
   syncCombatMirror, importNativeParticipantStates, getMirrorCombatant
 } from "./combat-mirror.mjs";
+import {
+  readParticipantState, writeParticipantState, deleteParticipantState
+} from "./participant-states.mjs";
 
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
@@ -135,7 +138,7 @@ function resolveActor(uuid) {
 
 function getParticipantState(scene, uuid, actor, allStates = null) {
   allStates ??= scene.getFlag(MODULE_ID, "participantStates") ?? {};
-  const saved = allStates[uuid] ?? {};
+  const saved = readParticipantState(allStates, uuid);
   const statuses = actor?.statuses;
   const hasDeadStatus = Boolean(statuses?.has?.("dead") || statuses?.includes?.("dead"));
   return {
@@ -251,8 +254,10 @@ async function removeParticipantFromScene(scene, uuid) {
     layout.phases[phase.key] = layout.phases[phase.key].filter(value => value !== uuid);
   }
   await scene.setFlag(MODULE_ID, "phaseLayout", layout);
-  const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
-  delete states[uuid];
+  const states = deleteParticipantState(
+    scene.getFlag(MODULE_ID, "participantStates") ?? {},
+    uuid
+  );
   if (Object.keys(states).length) await scene.setFlag(MODULE_ID, "participantStates", states);
   else await scene.unsetFlag(MODULE_ID, "participantStates");
   scheduleTrackerRender();
@@ -302,15 +307,18 @@ async function toggleParticipantState(_tracker, scene, uuid, key) {
   const actor = resolveActor(uuid);
   const current = getParticipantState(scene, uuid, actor);
   const nextValue = !current[key];
-  const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
-  states[uuid] = { ...(states[uuid] ?? {}), [key]: nextValue };
+  const states = writeParticipantState(
+    scene.getFlag(MODULE_ID, "participantStates") ?? {},
+    uuid,
+    { [key]: nextValue }
+  );
 
   const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states);
   const persistedStates =
     updatedScene?.getFlag?.(MODULE_ID, "participantStates")
     ?? updatedScene?.flags?.[MODULE_ID]?.participantStates
     ?? scene.getFlag(MODULE_ID, "participantStates");
-  const persisted = persistedStates?.[uuid]?.[key];
+  const persisted = readParticipantState(persistedStates, uuid)?.[key];
   if (persisted !== nextValue) {
     throw new Error(
       "O estado do participante não foi confirmado na Cena de Ação " +
