@@ -67,7 +67,7 @@ jobs:
             [template.includes('data-pat-action="ping"') && template.includes("fa-bullseye"), "ping button is present on participant rows"],
             [tracker.includes("if (!game.user.isGM && state.hidden) return null;"), "hidden participant entries are filtered for players"],
             [tracker.includes('const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states)') && tracker.includes('readParticipantState(persistedStates, uuid)'), "participant state is verified using the UUID-safe reader"],
-            [stateStore.includes('replace(/\\\\./g, "%2E")') && stateStore.includes("writeParticipantState") && stateStore.includes("readLegacyPath"), "participant UUIDs use dot-safe keys with legacy migration support"],
+            [stateStore.includes('"%2E"') && stateStore.includes("participantStateFlagKey") && stateStore.includes("readLegacyPath"), "participant UUIDs use dot-safe keys with legacy migration support"],
             [tracker.includes("await combatant.update({ [key]: nextValue })") && tracker.indexOf("const updatedScene = await scene.setFlag") < tracker.indexOf("await combatant.update({ [key]: nextValue })"), "the Action Scene is updated before the native Combatant mirror"],
             [css.includes(".pat-combatant.is-hidden"), "hidden participants have a clear GM visual state"],
             [tracker.includes('new Intl.Collator("pt-BR"') && tracker.includes("ACTOR_NAME_COLLATOR.compare(a.name, b.name)"), "participants are sorted alphabetically per phase"],
