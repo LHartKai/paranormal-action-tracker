@@ -1,0 +1,74 @@
+name: Validate Module
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Syntax, manifest and regression checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate JavaScript syntax
+        run: |
+          node --check scripts/main.mjs
+          node --check scripts/tracker.mjs
+          node --check scripts/combat-mirror.mjs
+
+      - name: Validate manifest and required files
+        run: |
+          node -e "const m = JSON.parse(require('fs').readFileSync('module.json', 'utf8')); if (m.id !== 'paranormal-action-tracker' || !m.esmodules?.includes('scripts/main.mjs') || !m.manifest || !m.download) process.exit(1);"
+          test -f styles/tracker.css
+          test -f templates/header.hbs
+          test -f templates/tracker.hbs
+          test -f templates/footer.hbs
+
+      - name: Check tracker performance and controls
+        run: |
+          node <<'NODE'
+          const fs = require("fs");
+          const tracker = fs.readFileSync("scripts/tracker.mjs", "utf8");
+          const mirror = fs.readFileSync("scripts/combat-mirror.mjs", "utf8");
+          const css = fs.readFileSync("styles/tracker.css", "utf8");
+          const template = fs.readFileSync("templates/tracker.hbs", "utf8");
+
+          const checks = [
+            [tracker.includes("scheduleTrackerRender") && tracker.includes("clearTimeout"), "tracker refreshes are coalesced"],
+            [tracker.includes("if (!relevantTokenUpdate(changes)) return;"), "irrelevant token updates are ignored"],
+            [tracker.includes("isParticipantDocument(effect, activeScene())"), "effect hooks are scoped to participants"],
+            [tracker.includes("participantReferences(scene)"), "participant document lookups are cached"],
+            [tracker.includes("CLEANED_LAYOUT.has(root)"), "legacy DOM cleanup runs once per root"],
+            [mirror.includes("if (Object.keys(changes).length > 1) update.push(changes)"), "Combatant updates are sparse"],
+            [mirror.includes("hasRelevantSceneChange(changes)"), "mirror sync ignores unrelated Action Scene updates"],
+            [!mirror.slice(mirror.indexOf("export async function getMirrorCombatant"), mirror.indexOf("export async function saveMirrorCombatantState")).includes("syncCombatMirror"), "participant state lookup does not trigger full mirror sync"],
+            [tracker.includes('action === "ping"') && tracker.includes("canvas.ping(token.center)"), "combatant ping uses native Canvas ping"],
+            [template.includes('data-pat-action="ping"') && template.includes("fa-bullseye"), "ping button is present on participant rows"],
+            [tracker.includes("if (!game.user.isGM && state.hidden) return null;"), "hidden participant entries are filtered for players"],
+            [tracker.includes('scene.setFlag(MODULE_ID, "participantStates", states)'), "visibility state persists on the Action Scene"],
+            [css.includes(".pat-combatant.is-hidden"), "hidden participants have a clear GM visual state"],
+            [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete layout selectors stay removed"]
+          ];
+
+          let failures = 0;
+          for (const [passed, label] of checks) {
+            console.log(\`\${passed ? "PASS" : "FAIL"}: \${label}\`);
+            if (!passed) failures++;
+          }
+          if (failures) process.exit(1);
+          NODE
