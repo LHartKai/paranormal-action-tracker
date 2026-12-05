@@ -314,10 +314,20 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
     const nextValue = !current[key];
     const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
     states[uuid] = { ...(states[uuid] ?? {}), [key]: nextValue };
-    await scene.setFlag(MODULE_ID, "participantStates", states);
-    const persisted = scene.getFlag(MODULE_ID, "participantStates")?.[uuid]?.[key];
+    // setFlag resolves with the updated Document. Read the value from that
+    // returned instance instead of assuming the caller's cached Actor reference
+    // already reflects the update (notably for synthetic Token Actor UUIDs).
+    const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states);
+    const persistedStates =
+      updatedScene?.getFlag?.(MODULE_ID, "participantStates")
+      ?? updatedScene?.flags?.[MODULE_ID]?.participantStates
+      ?? scene.getFlag(MODULE_ID, "participantStates");
+    const persisted = persistedStates?.[uuid]?.[key];
     if (persisted !== nextValue) {
-      throw new Error("O estado do participante não foi persistido na Cena de Ação.");
+      throw new Error(
+        "O estado do participante não foi confirmado na Cena de Ação " +
+        "(esperado: " + nextValue + "; recebido: " + String(persisted) + ")."
+      );
     }
   }
   scheduleTrackerRender();
