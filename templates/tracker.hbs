@@ -13,7 +13,7 @@
 
         <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
           {{#each phase.participants as |participant|}}
-            <div class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}" data-pat-participant data-participant-uuid="{{participant.uuid}}" {{#if participant.canDrag}}draggable="true"{{/if}}>
+            <div class="pat-combatant combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}" data-pat-participant data-participant-uuid="{{participant.uuid}}" data-combatant-id="{{participant.combatantId}}" {{#if participant.canDrag}}draggable="true"{{/if}}>
               {{#if participant.canDrag}}
                 <span class="pat-drag-handle" title="Arrastar participante"><i class="fa-solid fa-grip-vertical"></i></span>
               {{else}}
