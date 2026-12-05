@@ -262,11 +262,21 @@ export function registerTracker() {
       // Remove classes left behind by earlier builds which styled the tab's
       // parent instead of the Combat tab. These legacy classes could override
       // Foundry's inactive-tab visibility rules.
-      root.classList.remove("pat-tracker-layout");
+      root.classList.remove(
+        "pat-tracker-layout",
+        "pat-tracker-header-part",
+        "pat-tracker-body-part",
+        "pat-tracker-footer-part"
+      );
       root.parentElement?.classList.remove("pat-tracker-layout");
-      root.querySelectorAll(".pat-tracker-header-part, .pat-tracker-body-part, .pat-tracker-footer-part")
+      root.querySelectorAll(".pat-tracker-layout, .pat-tracker-header-part, .pat-tracker-body-part, .pat-tracker-footer-part")
         .forEach(part => {
-          part.classList.remove("pat-tracker-header-part", "pat-tracker-body-part", "pat-tracker-footer-part");
+          part.classList.remove(
+            "pat-tracker-layout",
+            "pat-tracker-header-part",
+            "pat-tracker-body-part",
+            "pat-tracker-footer-part"
+          );
         });
 
       // Only the active Combat sidebar tab receives the flex layout. Inactive
