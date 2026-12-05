@@ -9,7 +9,8 @@
     }
   ],
   "compatibility": {
-    "minimum": "13"
+    "minimum": "13",
+    "verified": "14"
   },
   "esmodules": [
     "scripts/main.mjs"
@@ -18,5 +19,6 @@
     "styles/tracker.css"
   ],
   "url": "https://github.com/LHartKai/paranormal-action-tracker",
-  "download": "https://github.com/LHartKai/paranormal-action-tracker/releases/download/v0.2.3/paranormal-action-tracker.zip"
+  "download": "https://github.com/LHartKai/paranormal-action-tracker/releases/download/v0.2.3/paranormal-action-tracker.zip",
+  "manifest": "https://github.com/LHartKai/paranormal-action-tracker/releases/latest/download/module.json"
 }
