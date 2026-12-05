@@ -18,6 +18,8 @@ const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
   numeric: true
 });
 const BOUND = new WeakSet();
+const CLEANED_LAYOUT = new WeakSet();
+let combatForPartsRender = null;
 let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
 let participantReferenceCache = null;
@@ -525,46 +527,76 @@ export function registerTracker() {
   async function setCombatTrackerMode(combat, mode, sourceTracker = null) {
     if (!game.user?.isGM || !isMirrorCombat(combat)) return;
     if (!["op2", "native"].includes(mode)) return;
-    await combat.setFlag(MODULE_ID, "trackerMode", mode);
 
-    // Refresh the tracker instance that received the action as well as the
-    // sidebar singleton, without touching any other viewed Combat.
-    const candidates = new Set([ui?.combat, sourceTracker].filter(Boolean));
-    const renders = [];
-    for (const tracker of candidates) {
-      if (tracker?.rendered && tracker.viewed?.id === combat.id) {
-        renders.push(Promise.resolve(tracker.render({ force: true })));
-      }
+    await combat.setFlag(MODULE_ID, "trackerMode", mode);
+    const tracker = sourceTracker ?? ui?.combat;
+    if (!tracker) return;
+
+    // The old v0.3.13 renderer swaps the three ApplicationV2 PARTS. Set the
+    // viewed Combat before requesting a render so the static PARTS getter
+    // selects the correct layout for this specific encounter.
+    combatForPartsRender = combat;
+    await tracker.render({ force: true });
+  }
+
+  const op2Parts = {
+    header: {
+      template: "modules/" + MODULE_ID + "/templates/header.hbs",
+      classes: ["pat-op2-header-part"]
+    },
+    tracker: {
+      template: "modules/" + MODULE_ID + "/templates/tracker.hbs",
+      classes: ["pat-op2-round-part"],
+      // The PART root itself is the scroll container, as in v0.3.13.
+      scrollable: [""]
+    },
+    footer: {
+      template: "modules/" + MODULE_ID + "/templates/footer.hbs",
+      classes: ["pat-op2-footer-part"]
     }
-    await Promise.allSettled(renders);
+  };
+
+  function combatForCurrentParts() {
+    return ui?.combat?.viewed ?? combatForPartsRender ?? game.combat ?? null;
   }
 
   class ParanormalActionCombatTracker extends NativeTracker {
     static get PARTS() {
-      // Keep Foundry's own header, tracker shell, footer, navigation, and controls.
-      // The OP2 view is injected only into the tracker part of an OP2 mirror Combat.
-      return NativeTracker.PARTS;
+      return isOP2Combat(combatForCurrentParts()) ? op2Parts : NativeTracker.PARTS;
+    }
+
+    render(options, legacyOptions) {
+      combatForPartsRender = this.viewed ?? combatForCurrentParts();
+      return super.render(options, legacyOptions);
     }
 
     async _prepareContext(options) {
-      return super._prepareContext(options);
+      if (!isOP2Combat(this.viewed)) return super._prepareContext(options);
+      const context = prepareContext(actionSceneForCombat(this.viewed), this.viewed);
+      context.combatTabs = (this.combats ?? []).map((combat, index) => ({
+        id: combat.id,
+        label: String(index + 1),
+        isViewed: combat.id === this.viewed?.id,
+        title: combat.name ?? ("Combate " + (index + 1)),
+        mode: trackerModeForCombat(combat)
+      }));
+      return context;
     }
 
     async _preparePartContext(partId, context, options) {
+      if (isOP2Combat(this.viewed)) return context;
       return super._preparePartContext(partId, context, options);
     }
 
     async _onFirstRender(context, options) {
-      // Keep Foundry's native combat context entries, but expose them from the
-      // OP2 header's three-dot button as well as from native combat rows.
       await super._onFirstRender(context, options);
-      if (!this._patCombatHeaderMenu) {
-        this._patCombatHeaderMenu = this._createContextMenu(
-          () => this._getCombatContextOptions(),
-          "[data-pat-combat-menu]",
+      if (!this._patCombatantContextMenu) {
+        this._patCombatantContextMenu = this._createContextMenu(
+          () => this._getEntryContextOptions(),
+          ".pat-combatant",
           {
             container: this.element,
-            hookName: "getPATCombatHeaderContextOptions",
+            hookName: "getPATCombatantContextOptions",
             parentClassHooks: false
           }
         );
@@ -699,140 +731,56 @@ export function registerTracker() {
     async _onRender(context, options) {
       await super._onRender(context, options);
       this._syncOP2TabLayout();
-      this._bindPATEvents();
-      await this._renderViewedCombat();
+
+      if (isOP2Combat(this.viewed)) {
+        this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
+        if (this._patCombatantContextMenu) {
+          this._patCombatantContextMenu.menuItems = this._getEntryContextOptions();
+        }
+        this._bindPATEvents();
+      } else if (isMirrorCombat(this.viewed)) {
+        this._addModeButton();
+      } else {
+        this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
+      }
     }
 
     _syncOP2TabLayout() {
       const root = this.element;
       if (!root) return;
-      const enabled = isOP2Combat(this.viewed);
-      root.classList.toggle("pat-op2-layout", enabled);
-      for (const partId of ["header", "tracker", "footer"]) {
-        const part = applicationPart(this, partId);
-        part?.classList.toggle(
-          partId === "header" ? "pat-op2-header-part"
-            : partId === "footer" ? "pat-op2-footer-part"
-              : "pat-op2-round-part",
-          enabled
+
+      if (!CLEANED_LAYOUT.has(root)) {
+        CLEANED_LAYOUT.add(root);
+        root.classList.remove(
+          "pat-tracker-layout",
+          "pat-tracker-header-part",
+          "pat-tracker-body-part",
+          "pat-tracker-footer-part"
         );
+        root.parentElement?.classList.remove("pat-tracker-layout");
+        root.querySelectorAll(".pat-tracker-layout, .pat-tracker-header-part, .pat-tracker-body-part, .pat-tracker-footer-part")
+          .forEach(part => part.classList.remove(
+            "pat-tracker-layout",
+            "pat-tracker-header-part",
+            "pat-tracker-body-part",
+            "pat-tracker-footer-part"
+          ));
       }
+
+      // Restore the precise v0.3.13 flex layout only while the OP2 tracker is
+      // the active sidebar tab. The inactive tab and popout remain native.
+      const enabled = isOP2Combat(this.viewed) && this.active && !this.isPopout;
+      root.classList.toggle("pat-op2-layout", enabled);
     }
 
-    async _renderViewedCombat() {
-      const combat = this.viewed;
-      const op2 = isOP2Combat(combat);
-      const headerPart = applicationPart(this, "header");
-      const trackerPart = applicationPart(this, "tracker");
-      const footerPart = applicationPart(this, "footer");
-      if (!trackerPart) {
-        console.warn(MODULE_ID + " | não foi possível localizar a parte tracker do CombatTracker nativo.");
-        return;
-      }
+    _onActivate() {
+      super._onActivate();
+      this._syncOP2TabLayout();
+    }
 
-      const restoreNativePart = part => {
-        if (!part) return;
-        for (const child of [...part.children]) {
-          if (
-            child.classList.contains("pat-op2-injected-header") ||
-            child.classList.contains("pat-op2-injected-view") ||
-            child.classList.contains("pat-op2-injected-footer")
-          ) {
-            child.remove();
-            continue;
-          }
-          if (child.dataset.patNativeHidden === "true") {
-            child.hidden = false;
-            delete child.dataset.patNativeHidden;
-          }
-        }
-      };
-
-      if (!op2) {
-        restoreNativePart(headerPart);
-        restoreNativePart(trackerPart);
-        restoreNativePart(footerPart);
-        return;
-      }
-
-      const scene = actionSceneForCombat(combat);
-      // Reuse the actual native CombatTracker navigation controls. These
-      // buttons change the viewed encounter without calling Combat.activate(),
-      // which would start the encounter instead of merely selecting it.
-      const nativeCombatNavigation = headerPart
-        ? [...headerPart.querySelectorAll('[data-action="cycleCombat"]')]
-        : [];
-      const currentTrackerMode = trackerModeForCombat(combat);
-      const context = {
-        ...prepareContext(scene, combat),
-        combatId: combat?.id ?? "",
-        combatName: combat?.name ?? scene?.name ?? "Cena de Ação",
-        trackerModeLabel: currentTrackerMode === "op2" ? "Padrão" : "OP2",
-        trackerModeTitle: currentTrackerMode === "op2"
-          ? "Alternar este combate para o Combat Tracker padrão"
-          : "Alternar este combate para o Combat Tracker OP2"
-      };
-      const doc = trackerPart.ownerDocument;
-
-      if (headerPart) {
-        const header = doc.createElement("div");
-        header.className = "pat-op2-injected-header";
-        header.innerHTML = await renderTemplate(
-          "modules/" + MODULE_ID + "/templates/header.hbs",
-          context
-        );
-        for (const child of [...headerPart.children]) {
-          if (child.classList.contains("pat-op2-injected-header")) child.remove();
-          else {
-            child.hidden = true;
-            child.dataset.patNativeHidden = "true";
-          }
-        }
-        const navigation = header.querySelector(".pat-combat-tabs");
-        if (navigation) {
-          for (const nativeButton of nativeCombatNavigation) {
-            const button = nativeButton.cloneNode(true);
-            button.classList.add("pat-combat-tab");
-            button.removeAttribute("id");
-            navigation.append(button);
-          }
-          navigation.hidden = navigation.childElementCount === 0;
-        }
-        headerPart.append(header);
-      }
-
-      const view = doc.createElement("div");
-      view.className = "pat-op2-injected-view pat-op2-round-part";
-      view.innerHTML = await renderTemplate(
-        "modules/" + MODULE_ID + "/templates/tracker.hbs",
-        context
-      );
-
-      for (const child of [...trackerPart.children]) {
-        if (child.classList.contains("pat-op2-injected-view")) child.remove();
-        else {
-          child.hidden = true;
-          child.dataset.patNativeHidden = "true";
-        }
-      }
-      trackerPart.append(view);
-
-      if (footerPart) {
-        const footer = doc.createElement("div");
-        footer.className = "pat-op2-injected-footer";
-        footer.innerHTML = await renderTemplate(
-          "modules/" + MODULE_ID + "/templates/footer.hbs",
-          context
-        );
-        for (const child of [...footerPart.children]) {
-          if (child.classList.contains("pat-op2-injected-footer")) child.remove();
-          else {
-            child.hidden = true;
-            child.dataset.patNativeHidden = "true";
-          }
-        }
-        footerPart.append(footer);
-      }
+    _onDeactivate() {
+      super._onDeactivate();
+      this._syncOP2TabLayout();
     }
 
     _bindPATEvents() {
@@ -845,31 +793,54 @@ export function registerTracker() {
         if (!button) return;
         event.preventDefault();
         const action = button.dataset.patAction;
-        const scene = actionSceneForCombat(this.viewed);
+        const combat = this.viewed;
+        const scene = actionSceneForCombat(combat);
         const uuid = button.dataset.participantUuid;
 
-        if (action === "switch-mode") {
-          const combat = this.viewed;
-          if (!combat || !game.user?.isGM) return;
-          const nextMode = trackerModeForCombat(combat) === "op2" ? "native" : "op2";
-          await setCombatTrackerMode(combat, nextMode, this);
+        if (action === "switch-native") {
+          if (game.user.isGM && isMirrorCombat(combat)) {
+            await setCombatTrackerMode(combat, "native", this);
+          }
+          return;
+        }
+
+        if (action === "activate-combat") {
+          const nextCombat = this.combats?.find(entry => entry.id === button.dataset.combatId);
+          if (nextCombat && nextCombat.id !== combat?.id) {
+            await nextCombat.activate();
+            combatForPartsRender = nextCombat;
+            await this.render({ force: true });
+          }
           return;
         }
 
         if (action === "combat-menu") {
-          const menu = this._patCombatHeaderMenu;
-          if (menu) {
-            menu.menuItems = this._getCombatContextOptions();
-            await menu.render(button);
-          } else {
-            console.warn(MODULE_ID + " | o menu contextual nativo do Combat Tracker não foi inicializado.");
+          const ContextMenu = foundry.applications?.ux?.ContextMenu;
+          if (!ContextMenu) {
+            console.error(MODULE_ID + " | ContextMenu nativo do Foundry indisponível.");
+            return;
+          }
+          try {
+            await this._patCombatHeaderMenu?.close({ animate: false });
+            this._patCombatHeaderMenu = new ContextMenu(
+              document.body,
+              ".pat-combat-header-menu",
+              this._getCombatContextOptions(),
+              {
+                fixed: true,
+                relative: "target",
+                closeOnSelect: true
+              }
+            );
+            await this._patCombatHeaderMenu.render(button);
+          } catch (error) {
+            console.error(MODULE_ID + " | não foi possível abrir o menu contextual do combate.", error);
           }
           return;
         }
 
         if (action === "advance") {
-          if (!game.user.isGM) return;
-          if (!scene) return;
+          if (!game.user.isGM || !scene) return;
           if (typeof game.op2?.avancarCena !== "function") {
             ui.notifications.error("A função de avanço da Cena de Ação não está disponível. Verifique se o sistema Ordem Paranormal 2 está carregado.");
             return;
@@ -944,6 +915,30 @@ export function registerTracker() {
         }
         const scene = actionSceneForCombat(this.viewed);
         if (scene) await saveMove(scene, payload, targetPhase, index);
+      });
+    }
+
+    _addModeButton() {
+      const root = this.element;
+      const combat = this.viewed;
+      if (!root || !game.user?.isGM || !isMirrorCombat(combat)) return;
+
+      const host = root.querySelector(".window-content") ?? root;
+      let wrapper = host.querySelector(":scope > .pat-native-mode-switch");
+      if (wrapper) return;
+
+      wrapper = document.createElement("div");
+      wrapper.className = "pat-native-mode-switch";
+      wrapper.innerHTML =
+        "<span>Espelho da Cena de Ação OP2 · edite participantes no tracker OP2</span>" +
+        "<button type='button' class='pat-switch-button'>Abrir OP2 Tracker</button>";
+      host.prepend(wrapper);
+
+      wrapper.querySelector("button")?.addEventListener("click", async event => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!game.user?.isGM || !isMirrorCombat(this.viewed)) return;
+        await setCombatTrackerMode(this.viewed, "op2", this);
       });
     }
   }
