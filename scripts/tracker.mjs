@@ -11,6 +11,94 @@ const PHASES = [
 ];
 const PHASE_LABELS = Object.fromEntries(PHASES.map(p => [p.key, p.label]));
 const BOUND = new WeakSet();
+const CLEANED_LAYOUT = new WeakSet();
+let cachedActiveScene = null;
+let activeSceneCacheDirty = true;
+let participantReferenceCache = null;
+let trackerRenderTimer = null;
+
+function hasChangePath(changes, path) {
+  if (!changes || typeof changes !== "object") return false;
+  if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
+  let value = changes;
+  for (const part of path.split(".")) {
+    if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) return false;
+    value = value[part];
+  }
+  return true;
+}
+
+function hasAnyChange(changes, paths) {
+  return paths.some(path => hasChangePath(changes, path));
+}
+
+function scheduleTrackerRender(delay = 90) {
+  if (trackerRenderTimer) clearTimeout(trackerRenderTimer);
+  trackerRenderTimer = setTimeout(() => {
+    trackerRenderTimer = null;
+    const tracker = ui.combat;
+    const active = tracker?.active || tracker?.element?.classList.contains("active");
+    if (!tracker?.element || !active) return;
+    tracker.render({ force: true });
+  }, delay);
+}
+
+function invalidateActiveSceneCache() {
+  activeSceneCacheDirty = true;
+  participantReferenceCache = null;
+}
+
+function actorForDocument(document) {
+  if (!document) return null;
+  if (document.documentName === "Actor") return document;
+  if (document.actor?.documentName === "Actor") return document.actor;
+  let parent = document.parent;
+  while (parent) {
+    if (parent.documentName === "Actor") return parent;
+    parent = parent.parent;
+  }
+  return null;
+}
+
+function participantReferences(scene) {
+  if (!scene) return { uuids: new Set(), actorUuids: new Set() };
+  const participants = scene.system.participantes ?? [];
+  if (participantReferenceCache?.scene === scene && participantReferenceCache.participants === participants) {
+    return participantReferenceCache;
+  }
+  const uuids = new Set(participants);
+  const actorUuids = new Set();
+  for (const uuid of participants) {
+    try {
+      const document = fromUuidSync(uuid);
+      if (!document) continue;
+      uuids.add(document.uuid);
+      const actor = actorForDocument(document);
+      if (actor?.uuid) actorUuids.add(actor.uuid);
+    } catch (_) {
+      // Missing participant UUIDs are skipped here and handled by the row renderer.
+    }
+  }
+  participantReferenceCache = { scene, participants, uuids, actorUuids };
+  return participantReferenceCache;
+}
+
+function isParticipantDocument(document, scene = activeScene()) {
+  if (!document || !scene) return false;
+  const references = participantReferences(scene);
+  if (references.uuids.has(document.uuid)) return true;
+  const actor = actorForDocument(document);
+  return Boolean(actor?.uuid && references.actorUuids.has(actor.uuid));
+}
+
+function relevantParticipantActorUpdate(changes) {
+  return hasAnyChange(changes, ["name", "img", "prototypeToken.name", "prototypeToken.texture", "prototypeToken.texture.src"]);
+}
+
+function relevantTokenUpdate(changes) {
+  // Ignore movement, rotation, elevation, and high-frequency canvas updates.
+  return hasAnyChange(changes, ["hidden", "name", "texture", "actorId", "overlayEffect"]);
+}
 
 function op2Mode() {
   if (game.system?.id !== SYSTEM_ID) return false;
@@ -19,7 +107,12 @@ function op2Mode() {
 }
 
 function activeScene() {
-  return game.actors?.find(a => a.type === "cena-acao" && a.system?.ativa && a.system?.tipo === "combate") ?? null;
+  if (!activeSceneCacheDirty) return cachedActiveScene;
+  cachedActiveScene = game.actors?.find(a =>
+    a.type === "cena-acao" && a.system?.ativa && a.system?.tipo === "combate"
+  ) ?? null;
+  activeSceneCacheDirty = false;
+  return cachedActiveScene;
 }
 
 function resolveActor(uuid) {
@@ -71,37 +164,36 @@ async function toggleActed(scene, uuid) {
     ? current.filter(entry => entry.ator !== uuid)
     : [...current, { ator: uuid, fase: scene.system.fase ?? "" }];
   await scene.update({ "system.agiram": next });
-  ui.combat?.render({ force: true });
+  scheduleTrackerRender();
 }
 
 async function toggleParticipantState(tracker, scene, uuid, key) {
   if (!game.user?.isGM || !["hidden", "defeated"].includes(key)) return;
   if (!(scene.system.participantes ?? []).includes(uuid)) return;
 
+  const actor = resolveActor(uuid);
+  const current = getParticipantState(scene, uuid, actor);
+  const nextValue = !current[key];
+  const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
+  states[uuid] = { ...(states[uuid] ?? {}), [key]: nextValue };
+  await scene.setFlag(MODULE_ID, "participantStates", states);
+
+  // Reuse an existing native mirror when present. Never create/sync a whole
+  // Combat encounter just because one participant status button was clicked.
   const combatant = await getMirrorCombatant(scene, uuid);
-  if (!combatant) {
-    throw new Error("Não foi possível localizar o Combatant espelhado deste participante.");
-  }
-
-  if (key === "hidden") {
-    if (typeof tracker._onToggleHidden === "function") {
+  if (combatant) {
+    if (key === "hidden" && game.settings.get(MODULE_ID, "trackerMode") === "native" &&
+        typeof tracker._onToggleHidden === "function") {
       await tracker._onToggleHidden(combatant);
-    } else {
-      await combatant.update({ hidden: !combatant.hidden });
-    }
-  } else {
-    const previous = Boolean(combatant.defeated ?? combatant.isDefeated);
-    if (typeof tracker._onToggleDefeatedStatus === "function") {
+    } else if (key === "defeated" && game.settings.get(MODULE_ID, "trackerMode") === "native" &&
+        typeof tracker._onToggleDefeatedStatus === "function") {
       await tracker._onToggleDefeatedStatus(combatant);
+    } else {
+      await combatant.update({ [key]: nextValue });
     }
-    // Some system/token combinations have no canvas Token object. Preserve the
-    // native Combatant defeated state even when the core token effect is absent.
-    const current = Boolean(combatant.defeated ?? combatant.isDefeated);
-    if (current === previous) await combatant.update({ defeated: !previous });
+    await saveMirrorCombatantState(scene, combatant);
   }
-
-  await saveMirrorCombatantState(scene, combatant);
-  ui.combat?.render({ force: true });
+  scheduleTrackerRender();
 }
 
 function blankPhases() { return { geral: [], distancia: [], corpo: [] }; }
@@ -207,8 +299,7 @@ async function saveMove(scene, payload, targetPhase, targetIndex) {
   const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
   destination.splice(index, 0, payload.uuid);
   await scene.setFlag(MODULE_ID, "phaseLayout", { round: Number(scene.system.rodada) || 0, phases: layout.phases });
-  await syncCombatMirror();
-  ui.combat?.render({ force: true });
+  scheduleTrackerRender();
 }
 
 function parsePayload(event) {
@@ -325,8 +416,7 @@ export function registerTracker() {
             return;
           }
           await game.op2.avancarCena(scene);
-          await syncCombatMirror();
-          await this.render({ force: true });
+          scheduleTrackerRender(0);
           return;
         }
         const uuid = button.dataset.participantUuid;
