@@ -215,12 +215,29 @@ export async function syncCombatMirror({ force = false, activate = true } = {}) 
   }
 }
 
+function hasRelevantSceneChange(changes) {
+  const paths = [
+    "name", "system.ativa", "system.tipo", "system.rodada", "system.participantes"
+  ];
+  return paths.some(path => {
+    if (!changes || typeof changes !== "object") return false;
+    if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
+    let value = changes;
+    for (const part of path.split(".")) {
+      if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) return false;
+      value = value[part];
+    }
+    return true;
+  });
+}
+
 export function registerCombatMirror() {
-  // Do not create native Combat documents while the world is using the OP2
-  // tracker. Build the compatibility mirror only when the GM selects native mode.
+  // Build/update the native compatibility mirror only when native mode is selected.
+  // The Action Scene changes frequently (phase, action log, notes); only fields
+  // represented by Combat/Combatant should schedule a native synchronization.
   Hooks.once("ready", () => void syncCombatMirror());
-  Hooks.on("updateActor", actor => {
-    if (actor?.type === "cena-acao") void syncCombatMirror();
+  Hooks.on("updateActor", (actor, changes) => {
+    if (actor?.type === "cena-acao" && hasRelevantSceneChange(changes)) void syncCombatMirror();
   });
   Hooks.on("createActor", actor => {
     if (actor?.type === "cena-acao") void syncCombatMirror();
