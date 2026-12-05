@@ -810,8 +810,12 @@ export function registerTracker() {
         if (action === "activate-combat") {
           const nextCombat = this.combats?.find(entry => entry.id === button.dataset.combatId);
           if (nextCombat && nextCombat.id !== combat?.id) {
-            await nextCombat.activate();
+            // Let Foundry handle the encounter cycle. The native handler keeps
+            // its own viewed-Combat state; only the OP2 PARTS selection is
+            // prepared here so the next render uses the correct layout.
             this._patCombatForPartsRender = nextCombat;
+            const viewedCombat = await this._onCombatCycle(event, button);
+            this._patCombatForPartsRender = viewedCombat ?? nextCombat;
             await this.render({ force: true });
           }
           return;
@@ -824,7 +828,7 @@ export function registerTracker() {
             return;
           }
           try {
-            await this._patCombatHeaderMenu?.close({ animate: false });
+            await this._patCombatHeaderMenu?.close();
             this._patCombatHeaderMenu = new ContextMenu(
               document.body,
               ".pat-combat-header-menu",
@@ -832,11 +836,13 @@ export function registerTracker() {
               {
                 fixed: true,
                 relative: "target",
-                closeOnSelect: true,
-                classes: ["pat-combat-header-menu"]
+                closeOnSelect: true
               }
             );
             await this._patCombatHeaderMenu.render(button);
+            // ContextMenu's fixed mode positions the element against the
+            // viewport. Apply our size constraints to the actual menu element.
+            this._patCombatHeaderMenu.element?.classList.add("pat-combat-header-menu");
           } catch (error) {
             console.error(MODULE_ID + " | não foi possível abrir o menu contextual do combate.", error);
           }
