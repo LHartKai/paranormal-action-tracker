@@ -36,24 +36,7 @@
     </div>
   </div>
 
-  {{#if combatTabs.length}}
-    <nav class="pat-combat-tabs" aria-label="Combates disponíveis">
-      {{#each combatTabs as |combat|}}
-        <button
-          type="button"
-          class="pat-combat-tab {{#if combat.isViewed}}is-active{{/if}}"
-          data-pat-action="activate-combat"
-          data-combat-id="{{combat.id}}"
-          title="{{combat.title}} · {{#if combat.trackerMode}}{{combat.trackerMode}}{{/if}}"
-          aria-label="Abrir combate {{combat.label}}">
-          <span>{{combat.label}}</span>
-          {{#if combat.trackerMode}}
-            <i class="fa-solid {{combat.trackerModeIcon}}" aria-hidden="true"></i>
-          {{/if}}
-        </button>
-      {{/each}}
-    </nav>
-  {{/if}}
+  <nav class="pat-combat-tabs" aria-label="Combates disponíveis"></nav>
 
   <div class="pat-combat-title" title="{{combatName}}">{{combatName}}</div>
 
