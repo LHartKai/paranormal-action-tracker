@@ -108,7 +108,7 @@ async function findMirror(scene) {
  * The Action Scene remains authoritative; this is a compatibility mirror only.
  * Only the GM writes world-level Combat documents.
  */
-export async function syncCombatMirror({ force = false } = {}) {
+export async function syncCombatMirror({ force = false, activate = true } = {}) {
   if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return;
   if (!force && game.settings.get(MODULE_ID, "trackerMode") !== "native") return;
   if (syncing) {
@@ -195,7 +195,7 @@ export async function syncCombatMirror({ force = false } = {}) {
     }
 
     // Activate only after the encounter has at least one embedded Combatant.
-    if (!combat.active && combat.combatants.size > 0) await combat.activate();
+    if (activate && !combat.active && combat.combatants.size > 0) await combat.activate();
   } catch (error) {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
     ui.notifications?.error("Paranormal Action Tracker: não foi possível atualizar o espelho do combate nativo. Consulte o console.");
@@ -250,3 +250,33 @@ export async function importNativeParticipantStates() {
   }
   if (changed) await scene.setFlag(MODULE_ID, "participantStates", states);
 }
+
+/**
+ * Resolve the native mirror Combatant for an OP2 participant. In OP2 mode the
+ * mirror is created inactive; it is only activated when the GM switches to the
+ * regular Foundry Combat Tracker.
+ */
+export async function getMirrorCombatant(scene, participantUuid) {
+  if (!scene || !participantUuid) return null;
+  await syncCombatMirror({ force: true, activate: false });
+  const combat = await findMirror(scene);
+  return combat?.combatants.find(combatant =>
+    combatant.getFlag(MODULE_ID, "participantUuid") === participantUuid
+  ) ?? null;
+}
+
+/** Persist the native Combatant visibility/defeated state alongside the Action Scene. */
+export async function saveMirrorCombatantState(scene, combatant) {
+  if (!scene || !combatant) return;
+  const participantUuid = combatant.getFlag(MODULE_ID, "participantUuid");
+  if (!participantUuid || !(scene.system.participantes ?? []).includes(participantUuid)) return;
+
+  const allStates = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
+  allStates[participantUuid] = {
+    ...(allStates[participantUuid] ?? {}),
+    hidden: Boolean(combatant.hidden),
+    defeated: Boolean(combatant.defeated ?? combatant.isDefeated)
+  };
+  await scene.setFlag(MODULE_ID, "participantStates", allStates);
+}
+
