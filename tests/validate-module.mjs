@@ -1,0 +1,60 @@
+import fs from "node:fs";
+import assert from "node:assert/strict";
+
+const read = path => fs.readFileSync(path, "utf8");
+const tracker = read("scripts/tracker.mjs");
+const mirror = read("scripts/combat-mirror.mjs");
+const css = read("styles/tracker.css");
+const template = read("templates/tracker.hbs");
+const stateStore = read("scripts/participant-states.mjs");
+const main = read("scripts/main.mjs");
+const readme = read("README.md");
+const manifest = JSON.parse(read("module.json"));
+
+const checks = [
+  [tracker.includes("scheduleTrackerRender") && tracker.includes("clearTimeout"), "tracker refreshes are coalesced"],
+  [tracker.includes("if (!relevantTokenUpdate(changes)) return;"), "irrelevant token updates are ignored"],
+  [tracker.includes("isParticipantDocument(effect, activeScene())"), "effect hooks are scoped to participants"],
+  [tracker.includes("participantReferences(scene)"), "participant document lookups are cached"],
+  [mirror.includes("if (Object.keys(changes).length > 1) update.push(changes)"), "Combatant updates are sparse"],
+  [mirror.includes("installMirrorTurnEventGuard") && mirror.includes('source === "action-scene-mirror"') && mirror.includes("prototype._manageTurnEvents = guarded"), "native turn lifecycle is bypassed only for OP2 mirror combats"],
+  [mirror.includes('await combat.createEmbeddedDocuments(') && mirror.includes('"Combatant"') && !mirror.slice(mirror.indexOf("async function createMirror"), mirror.indexOf("async function findMirror")).includes("combatants:"), "mirror Combatants are created after the parent Combat"],
+  [mirror.includes("hasRelevantSceneChange(changes)"), "mirror sync ignores unrelated Action Scene updates"],
+  [!mirror.slice(mirror.indexOf("export async function getMirrorCombatant"), mirror.indexOf("export async function saveMirrorCombatantState")).includes("syncCombatMirror"), "participant state lookup does not trigger full mirror sync"],
+  [tracker.includes('action === "ping"') && tracker.includes("canvas.ping(token.center)"), "combatant ping uses native Canvas ping"],
+  [template.includes('data-pat-action="ping"') && template.includes("fa-bullseye"), "ping button is present on participant rows"],
+  [tracker.includes("if (!game.user.isGM && state.hidden) return null;"), "hidden participant entries are filtered for players"],
+  [tracker.includes('const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states)') && tracker.includes("readParticipantState(persistedStates, uuid)"), "participant state is verified using the UUID-safe reader"],
+  [stateStore.includes('"%2E"') && stateStore.includes("participantStateFlagKey") && stateStore.includes("readLegacyPath"), "participant UUIDs use dot-safe keys with legacy migration support"],
+  [tracker.includes("await combatant.update({ [key]: nextValue })") && tracker.indexOf("const updatedScene = await scene.setFlag") < tracker.indexOf("await combatant.update({ [key]: nextValue })"), "the Action Scene is updated before the native Combatant mirror"],
+  [css.includes(".pat-combatant.is-hidden"), "hidden participants have a clear GM visual state"],
+  [tracker.includes('new Intl.Collator("pt-BR"') && tracker.includes("ACTOR_NAME_COLLATOR.compare(a.name, b.name)"), "participants are sorted alphabetically per phase"],
+  [tracker.includes("super._getEntryContextOptions?.()") && tracker.includes("super._getCombatContextOptions?.()"), "Foundry native combatant and combat context menus are retained"],
+  [template.includes('class="pat-combatant combatant') && template.includes('data-combatant-id="{{participant.combatantId}}"'), "OP2 rows expose native Combatant identity to Foundry context menus"],
+  [tracker.includes("return NativeTracker.PARTS") && tracker.includes("_renderViewedCombat()"), "native header, navigation and controls remain in the tracker shell"],
+  [tracker.includes('combat.setFlag(MODULE_ID, "trackerMode", mode)') && mirror.includes('trackerMode: "op2"'), "tracker choice is stored per mirrored Combat"],
+  [!mirror.slice(mirror.indexOf("async function createMirror"), mirror.indexOf("async function findMirror")).includes("scene:") && mirror.includes("sceneLinkChoiceMade"), "OP2 mirrors are unlinked by default and allow native scene linking"],
+  [mirror.includes("await combat.update({ scene: null })") && mirror.includes('combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true)'), "legacy auto-linked mirrors are migrated once to unlinked Combats"],
+  [!mirror.includes('compare("initiative", 0)') && !mirror.includes('combat.name !== scene.name'), "native Reset Initiative and Edit Name are not overwritten by mirror sync"],
+  [!mirror.includes('await combat.setFlag(MODULE_ID, "trackerMode", "native")'), "ending another Action Scene does not rewrite each Combat's tracker preference"],
+  [!main.includes('game.settings.register(MODULE_ID, "trackerMode"') && !mirror.includes('game.settings.get(MODULE_ID, "trackerMode")'), "tracker choice is no longer a world-wide setting"],
+  [mirror.includes('Hooks.on("deleteCombat"') && mirror.includes("game.op2?.encerrarCenaAcao"), "native End Combat closes the linked OP2 Action Scene"],
+  [template.includes("data-pat-participant") && template.includes('data-participant-uuid="{{participant.uuid}}"'), "participant rows expose stable UUIDs to the context menu"],
+  [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete layout selectors stay removed"],
+  [manifest.id === "paranormal-action-tracker", "manifest module ID is correct"],
+  [/^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version), "manifest version is valid semantic version"],
+  [manifest.esmodules?.includes("scripts/main.mjs") && manifest.styles?.includes("styles/tracker.css"), "manifest references existing entry points"],
+  [Boolean(manifest.manifest && manifest.download), "manifest and download URLs are configured"],
+  [!/(Tabbed Foundry|tabbed-foundry|_tabbedApps|trackerInstances)/i.test([tracker, mirror, main, readme].join("\\n")), "tracker has no Tabbed Foundry integration or references"]
+];
+
+let failures = 0;
+for (const [passed, label] of checks) {
+  console.log((passed ? "PASS" : "FAIL") + ": " + label);
+  if (!passed) failures++;
+}
+if (failures) {
+  console.error(failures + " validation check(s) failed.");
+  process.exit(1);
+}
+console.log("All " + checks.length + " module validation checks passed.");
