@@ -5,6 +5,7 @@ const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 let syncing = false;
 let pending = false;
+const intentionalMirrorDeletes = new WeakSet();
 
 const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
 
@@ -98,6 +99,42 @@ async function deactivateMirrors() {
   );
   for (const combat of mirrors) {
     if (combat.active) await combat.update({ active: false });
+    if (combat.getFlag(MODULE_ID, "trackerMode") !== "native") {
+      await combat.setFlag(MODULE_ID, "trackerMode", "native");
+    }
+  }
+}
+
+async function deleteMirrorWithoutEndingScene(combat) {
+  intentionalMirrorDeletes.add(combat);
+  await combat.delete();
+}
+
+async function endActionSceneForDeletedMirror(combat) {
+  if (!game.user?.isGM || combat?.getFlag?.(MODULE_ID, "source") !== "action-scene-mirror") return;
+  if (intentionalMirrorDeletes.has(combat)) {
+    intentionalMirrorDeletes.delete(combat);
+    return;
+  }
+
+  const sceneUuid = combat.getFlag(MODULE_ID, "sourceSceneUuid");
+  if (!sceneUuid) return;
+  let scene;
+  try { scene = fromUuidSync(sceneUuid); }
+  catch (error) {
+    console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação ao encerrar o espelho.", error);
+    return;
+  }
+  if (!scene?.system?.ativa) return;
+
+  if (typeof game.op2?.encerrarCenaAcao === "function") {
+    await game.op2.encerrarCenaAcao(scene);
+  } else {
+    await scene.update({
+      "system.ativa": false,
+      "system.agiram": [],
+      "system.vistas": []
+    });
   }
 }
 
@@ -135,7 +172,7 @@ async function createMirror(scene, participantData) {
     );
   } catch (error) {
     try {
-      await combat.delete();
+      await deleteMirrorWithoutEndingScene(combat);
     } catch (cleanupError) {
       console.warn(MODULE_ID + " | não foi possível remover o espelho incompleto após falha ao criar Combatants.", cleanupError);
     }
@@ -228,7 +265,6 @@ export async function syncCombatMirror() {
         };
         compare("name", data.name);
         compare("img", data.img);
-        compare("initiative", 0);
         compare("hidden", data.hidden);
         compare("defeated", data.defeated);
         compare("type", "base");
@@ -242,7 +278,8 @@ export async function syncCombatMirror() {
       if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
 
       const combatUpdate = {};
-      if (combat.name !== scene.name + " — OP2") combatUpdate.name = scene.name + " — OP2";
+      // Keep the native Edit Name action persistent: the name is presentation
+      // metadata owned by Combat after mirror creation, not a source field.
       if (combat.round !== round) combatUpdate.round = round;
       if (combat.turn !== 0) combatUpdate.turn = 0;
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
@@ -293,6 +330,11 @@ export function registerCombatMirror() {
   });
   Hooks.on("deleteActor", actor => {
     if (actor?.type === "cena-acao") void syncCombatMirror();
+  });
+  Hooks.on("deleteCombat", combat => {
+    void endActionSceneForDeletedMirror(combat).catch(error => {
+      console.error(MODULE_ID + " | falha ao encerrar a Cena de Ação pelo menu nativo do Combat Tracker.", error);
+    });
   });
 }
 /**
