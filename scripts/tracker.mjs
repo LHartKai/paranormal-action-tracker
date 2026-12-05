@@ -1,5 +1,5 @@
 import {
-  syncCombatMirror, importNativeParticipantStates, getMirrorCombatant, saveMirrorCombatantState
+  syncCombatMirror, importNativeParticipantStates, getMirrorCombatant
 } from "./combat-mirror.mjs";
 
 const MODULE_ID = "paranormal-action-tracker";
@@ -293,43 +293,42 @@ async function toggleActed(scene, uuid) {
   scheduleTrackerRender();
 }
 
-async function toggleParticipantState(tracker, scene, uuid, key) {
+async function toggleParticipantState(_tracker, scene, uuid, key) {
   if (!game.user?.isGM || !["hidden", "defeated"].includes(key)) return;
   if (!(scene.system.participantes ?? []).includes(uuid)) return;
 
-  // In native mode, let Foundry update the existing Combatant first, then copy
-  // that final state into the Action Scene flags. In OP2 mode the flags are the
-  // source of truth; do not manufacture or update a native Combat just for this.
+  // The Action Scene is always authoritative. Persist the state there first,
+  // regardless of tracker mode, and only then mirror it into a native Combatant.
+  const actor = resolveActor(uuid);
+  const current = getParticipantState(scene, uuid, actor);
+  const nextValue = !current[key];
+  const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
+  states[uuid] = { ...(states[uuid] ?? {}), [key]: nextValue };
+
+  const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states);
+  const persistedStates =
+    updatedScene?.getFlag?.(MODULE_ID, "participantStates")
+    ?? updatedScene?.flags?.[MODULE_ID]?.participantStates
+    ?? scene.getFlag(MODULE_ID, "participantStates");
+  const persisted = persistedStates?.[uuid]?.[key];
+  if (persisted !== nextValue) {
+    throw new Error(
+      "O estado do participante não foi confirmado na Cena de Ação " +
+      "(esperado: " + nextValue + "; recebido: " + String(persisted) + ")."
+    );
+  }
+
+  // Keep a pre-existing native mirror in sync without delegating the state
+  // change back to CombatTracker handlers that may consult native turn state.
   const combatant = await getMirrorCombatant(scene, uuid);
-  const useNativeMirror = combatant && game.settings.get(MODULE_ID, "trackerMode") === "native";
-  if (useNativeMirror && key === "hidden" && typeof tracker._onToggleHidden === "function") {
-    await tracker._onToggleHidden(combatant);
-    await saveMirrorCombatantState(scene, combatant);
-  } else if (useNativeMirror && key === "defeated" && typeof tracker._onToggleDefeatedStatus === "function") {
-    await tracker._onToggleDefeatedStatus(combatant);
-    await saveMirrorCombatantState(scene, combatant);
-  } else {
-    const actor = resolveActor(uuid);
-    const current = getParticipantState(scene, uuid, actor);
-    const nextValue = !current[key];
-    const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
-    states[uuid] = { ...(states[uuid] ?? {}), [key]: nextValue };
-    // setFlag resolves with the updated Document. Read the value from that
-    // returned instance instead of assuming the caller's cached Actor reference
-    // already reflects the update (notably for synthetic Token Actor UUIDs).
-    const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states);
-    const persistedStates =
-      updatedScene?.getFlag?.(MODULE_ID, "participantStates")
-      ?? updatedScene?.flags?.[MODULE_ID]?.participantStates
-      ?? scene.getFlag(MODULE_ID, "participantStates");
-    const persisted = persistedStates?.[uuid]?.[key];
-    if (persisted !== nextValue) {
-      throw new Error(
-        "O estado do participante não foi confirmado na Cena de Ação " +
-        "(esperado: " + nextValue + "; recebido: " + String(persisted) + ")."
-      );
+  if (combatant && game.settings.get(MODULE_ID, "trackerMode") === "native") {
+    try {
+      await combatant.update({ [key]: nextValue });
+    } catch (error) {
+      console.warn(MODULE_ID + " | estado salvo na Cena de Ação, mas não foi possível atualizar o Combatant espelhado.", error);
     }
   }
+
   scheduleTrackerRender();
 }
 
