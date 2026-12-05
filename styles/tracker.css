@@ -263,4 +263,13 @@
   opacity: 0.9;
 }
 .pat-combatant-status.has-detail { color: #c5a6a4; }
-
+/* The participant lists can exceed the sidebar height; keep header/footer fixed. */
+.pat-tracker-scroll {
+  min-height: 0;
+  max-height: min(62vh, calc(100vh - 15rem));
+  max-height: min(62dvh, calc(100dvh - 15rem));
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
