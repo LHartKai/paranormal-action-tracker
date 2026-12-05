@@ -10,6 +10,10 @@ const PHASES = [
   { key: "corpo", label: "Corpo a Corpo" }
 ];
 const PHASE_LABELS = Object.fromEntries(PHASES.map(p => [p.key, p.label]));
+const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
+  sensitivity: "base",
+  numeric: true
+});
 const BOUND = new WeakSet();
 const CLEANED_LAYOUT = new WeakSet();
 let cachedActiveScene = null;
@@ -388,7 +392,9 @@ function prepareContext() {
           : "Ocultar no Combat Tracker dos jogadores",
         defeatedTitle: state.defeated ? "Desmarcar como derrotado" : "Marcar como derrotado"
       };
-    }).filter(Boolean);
+    }).filter(Boolean).sort((a, b) =>
+      ACTOR_NAME_COLLATOR.compare(a.name, b.name) || a.uuid.localeCompare(b.uuid)
+    );
     return {
       key: phase.key, label: phase.label, isCurrent: scene.system.fase === phase.key,
       count: participants.length, participants
