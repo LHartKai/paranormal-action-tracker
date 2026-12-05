@@ -1,0 +1,157 @@
+name: Create Stable Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version increment (use promote to remove a beta suffix)"
+        required: true
+        type: choice
+        default: patch
+        options:
+          - promote
+          - patch
+          - minor
+          - major
+      prerelease:
+        description: "Publish the next version as a beta prerelease"
+        required: true
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-paranormal-action-tracker]')
+    name: Validate, bump and publish
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source branch
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Configure Git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Calculate next version
+        id: version
+        env:
+          BUMP: \${{ inputs.bump || 'patch' }}
+          PRERELEASE: \${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') || inputs.prerelease || false }}
+          REPOSITORY: \${{ github.repository }}
+        run: |
+          git fetch --tags --force
+
+          CURRENT=$(node -p "require('./module.json').version")
+          LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          if [ -n "$LATEST_TAG" ]; then
+            CURRENT="\${LATEST_TAG#v}"
+          fi
+
+          node - "$CURRENT" "$BUMP" "$PRERELEASE" "$REPOSITORY" <<'NODE'
+          const fs = require("fs");
+          const [current, bump, prerelease, repository] = process.argv.slice(2);
+          const match = current.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/);
+          if (!match) throw new Error(\`Invalid semantic version: \${current}\`);
+
+          let [, major, minor, patch, suffix] = match;
+          major = Number(major);
+          minor = Number(minor);
+          patch = Number(patch);
+
+          let next;
+          if (bump === "promote") {
+            if (!suffix) throw new Error("The current version is not a prerelease; there is no beta suffix to promote.");
+            if (prerelease === "true") throw new Error("Promotion creates a stable release; prerelease must be false.");
+            next = \`\${major}.\${minor}.\${patch}\`;
+          } else {
+            if (bump === "major") { major++; minor = 0; patch = 0; }
+            else if (bump === "minor") { minor++; patch = 0; }
+            else if (bump === "patch") { patch++; }
+            else throw new Error(\`Unknown bump type: \${bump}\`);
+
+            next = \`\${major}.\${minor}.\${patch}\`;
+            if (prerelease === "true") next += "-beta.1";
+          }
+
+          const manifest = JSON.parse(fs.readFileSync("module.json", "utf8"));
+          if (manifest.id !== "paranormal-action-tracker") {
+            throw new Error(\`Unexpected module id: \${manifest.id}\`);
+          }
+          manifest.version = next;
+          manifest.download = \`https://github.com/\${repository}/releases/download/v\${next}/paranormal-action-tracker.zip\`;
+          fs.writeFileSync("module.json", JSON.stringify(manifest, null, 2) + "\n");
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, \`version=\${next}\ntag=v\${next}\n\`);
+          NODE
+
+      - name: Commit version update when needed
+        run: |
+          git add module.json
+          if git diff --cached --quiet; then
+            echo "module.json already has version \${{ steps.version.outputs.version }}; skipping commit."
+          else
+            git commit -m "chore(release): v\${{ steps.version.outputs.version }}"
+            git push origin "HEAD:\${{ github.ref_name }}"
+          fi
+
+      - name: Validate module and smoke checks
+        run: |
+          node --check scripts/main.mjs
+          node --check scripts/tracker.mjs
+          node --check scripts/combat-mirror.mjs
+          node -e "const m = JSON.parse(require('fs').readFileSync('module.json', 'utf8')); if (m.id !== 'paranormal-action-tracker' || !m.esmodules?.includes('scripts/main.mjs')) process.exit(1);"
+          test -f styles/tracker.css
+          test -f templates/header.hbs
+          test -f templates/tracker.hbs
+          test -f templates/footer.hbs
+
+      - name: Package Foundry module
+        run: |
+          mkdir -p dist/paranormal-action-tracker
+          rsync -a --exclude='.git' --exclude='.github' --exclude='dist' --exclude='tests' --exclude='.gitignore' ./ dist/paranormal-action-tracker/
+          cd dist
+          zip -r "../paranormal-action-tracker.zip" paranormal-action-tracker
+          cd ..
+          cp module.json release-module.json
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          TAG: \${{ steps.version.outputs.tag }}
+          VERSION: \${{ steps.version.outputs.version }}
+          PRERELEASE: \${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') || inputs.prerelease || false }}
+        run: |
+          NOTES_ARGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            NOTES_ARGS+=(--prerelease)
+          fi
+
+          TARGET=$(git rev-parse HEAD)
+          gh release create "$TAG" \
+            "paranormal-action-tracker.zip" \
+            "release-module.json#module.json" \
+            --title "Paranormal Action Tracker $TAG" \
+            --target "$TARGET" \
+            --generate-notes \
+            "\${NOTES_ARGS[@]}"
+
+      - name: Report release
+        run: |
+          echo "Published Paranormal Action Tracker \${{ steps.version.outputs.version }}"
+          echo "Manifest: https://github.com/\${{ github.repository }}/releases/latest/download/module.json"
+          echo "Download: https://github.com/\${{ github.repository }}/releases/download/\${{ steps.version.outputs.tag }}/paranormal-action-tracker.zip"
