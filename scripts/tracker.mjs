@@ -522,12 +522,21 @@ export function registerTracker() {
     return contextRow(target)?.dataset.participantUuid ?? null;
   }
 
-  async function setCombatTrackerMode(combat, mode) {
+  async function setCombatTrackerMode(combat, mode, sourceTracker = null) {
     if (!game.user?.isGM || !isMirrorCombat(combat)) return;
     if (!["op2", "native"].includes(mode)) return;
     await combat.setFlag(MODULE_ID, "trackerMode", mode);
-    const tracker = ui.combat;
-    if (tracker?.viewed?.id === combat.id) await tracker.render({ force: true });
+
+    // Refresh the tracker instance that received the action as well as the
+    // sidebar singleton, without touching any other viewed Combat.
+    const candidates = new Set([ui?.combat, sourceTracker].filter(Boolean));
+    const renders = [];
+    for (const tracker of candidates) {
+      if (tracker?.rendered && tracker.viewed?.id === combat.id) {
+        renders.push(Promise.resolve(tracker.render({ force: true })));
+      }
+    }
+    await Promise.allSettled(renders);
   }
 
   class ParanormalActionCombatTracker extends NativeTracker {
@@ -574,7 +583,7 @@ export function registerTracker() {
           icon: op2 ? "fa-solid fa-list-ol" : "fa-solid fa-layer-group",
           group: "paranormal-action-tracker",
           visible: () => Boolean(game.user?.isGM && isMirrorCombat(this.viewed)),
-          onClick: async () => setCombatTrackerMode(combat, op2 ? "native" : "op2")
+          onClick: async () => setCombatTrackerMode(combat, op2 ? "native" : "op2", this)
         }
       ];
     }
@@ -753,10 +762,15 @@ export function registerTracker() {
       const nativeCombatNavigation = headerPart
         ? [...headerPart.querySelectorAll('[data-action="cycleCombat"]')]
         : [];
+      const currentTrackerMode = trackerModeForCombat(combat);
       const context = {
         ...prepareContext(scene, combat),
         combatId: combat?.id ?? "",
-        combatName: combat?.name ?? scene?.name ?? "Cena de Ação"
+        combatName: combat?.name ?? scene?.name ?? "Cena de Ação",
+        trackerModeLabel: currentTrackerMode === "op2" ? "Padrão" : "OP2",
+        trackerModeTitle: currentTrackerMode === "op2"
+          ? "Alternar este combate para o Combat Tracker padrão"
+          : "Alternar este combate para o Combat Tracker OP2"
       };
       const doc = trackerPart.ownerDocument;
 
@@ -833,6 +847,14 @@ export function registerTracker() {
         const action = button.dataset.patAction;
         const scene = actionSceneForCombat(this.viewed);
         const uuid = button.dataset.participantUuid;
+
+        if (action === "switch-mode") {
+          const combat = this.viewed;
+          if (!combat || !game.user?.isGM) return;
+          const nextMode = trackerModeForCombat(combat) === "op2" ? "native" : "op2";
+          await setCombatTrackerMode(combat, nextMode, this);
+          return;
+        }
 
         if (action === "combat-menu") {
           const menu = this._patCombatHeaderMenu;
