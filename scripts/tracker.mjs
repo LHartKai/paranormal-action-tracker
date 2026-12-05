@@ -200,6 +200,60 @@ async function pingParticipant(tracker, uuid) {
   await canvas.ping(token.center);
 }
 
+
+async function panParticipant(tracker, uuid) {
+  if (!canvas?.ready || !canvas.scene) {
+    ui.notifications.warn("Não há uma cena ativa para localizar este combatente.");
+    return;
+  }
+
+  const combatant = await getMirrorCombatant(activeScene(), uuid);
+  if (combatant && typeof tracker._onPanToCombatant === "function") {
+    const panned = await tracker._onPanToCombatant(combatant);
+    if (panned === true) return;
+  }
+
+  const token = getParticipantCanvasToken(uuid);
+  if (!token?.center) {
+    ui.notifications.warn("Não foi encontrado um token deste participante na cena atual.");
+    return;
+  }
+  await canvas.animatePan({ x: token.center.x, y: token.center.y });
+}
+
+function contextRow(target) {
+  if (target instanceof HTMLElement) return target.closest(".pat-combatant");
+  if (target?.[0] instanceof HTMLElement) return target[0].closest(".pat-combatant");
+  return null;
+}
+
+function participantUuidFromContext(target) {
+  return contextRow(target)?.dataset.participantUuid ?? null;
+}
+
+async function removeParticipantFromScene(scene, uuid) {
+  if (!game.user?.isGM || !scene || !(scene.system.participantes ?? []).includes(uuid)) return;
+  if (typeof game.op2?.tirarDaCena === "function") {
+    await game.op2.tirarDaCena(scene, uuid);
+  } else {
+    await scene.update({
+      "system.participantes": (scene.system.participantes ?? []).filter(value => value !== uuid),
+      "system.agiram": (scene.system.agiram ?? []).filter(entry => entry.ator !== uuid)
+    });
+  }
+
+  const layout = phaseLayout(scene);
+  for (const phase of PHASES) {
+    layout.phases[phase.key] = layout.phases[phase.key].filter(value => value !== uuid);
+  }
+  await scene.setFlag(MODULE_ID, "phaseLayout", layout);
+  const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
+  delete states[uuid];
+  if (Object.keys(states).length) await scene.setFlag(MODULE_ID, "participantStates", states);
+  else await scene.unsetFlag(MODULE_ID, "participantStates");
+  scheduleTrackerRender();
+}
+
 function getStatusIcons(actor) {
   const icons = new Map();
   const seenImages = new Set();
@@ -424,6 +478,141 @@ export function registerTracker() {
       // through unchanged and avoid invoking the native per-part preparation.
       if (op2Mode()) return context;
       return super._preparePartContext(partId, context, options);
+    }
+    async _onFirstRender(context, options) {
+      await super._onFirstRender(context, options);
+      // The ApplicationV2 context menu is delegated to participant rows, so it
+      // also works after switching away from and back to the OP2 template.
+      if (!this._patCombatantContextMenu) {
+        this._patCombatantContextMenu = this._createContextMenu(
+          () => op2Mode() ? this._getPATEntryContextOptions() : [],
+          ".pat-combatant",
+          { container: this.element, hookName: "getPATCombatantContextOptions", parentClassHooks: false }
+        );
+      }
+    }
+    _getPATEntryContextOptions() {
+      const tracker = this;
+      const isGM = () => Boolean(game.user?.isGM);
+      const currentUuid = target => participantUuidFromContext(target);
+      const currentScene = () => activeScene();
+      const moveTo = (target, phaseKey) => {
+        const row = contextRow(target);
+        const uuid = currentUuid(target);
+        const scene = currentScene();
+        if (!row || !uuid || !scene) return;
+        const sourcePhase = row.closest("[data-pat-phase]")?.dataset.patPhase;
+        if (!PHASE_LABELS[sourcePhase] || !PHASE_LABELS[phaseKey]) return;
+        const layout = phaseLayout(scene);
+        const destination = layout.phases[phaseKey];
+        void saveMove(scene, { uuid, sourcePhase, copy: false }, phaseKey, destination.length);
+      };
+
+      return [
+        {
+          label: "Abrir ficha",
+          icon: "fa-solid fa-address-card",
+          visible: target => Boolean(resolveActor(currentUuid(target))?.sheet),
+          onClick: (_event, target) => resolveActor(currentUuid(target))?.sheet?.render(true)
+        },
+        {
+          label: "Pingar combatente",
+          icon: "fa-solid fa-bullseye",
+          visible: target => Boolean(currentUuid(target)),
+          onClick: async (_event, target) => {
+            const uuid = currentUuid(target);
+            if (uuid) await pingParticipant(tracker, uuid);
+          }
+        },
+        {
+          label: "Ir até o combatente",
+          icon: "fa-solid fa-crosshairs",
+          visible: target => Boolean(currentUuid(target)),
+          onClick: async (_event, target) => {
+            const uuid = currentUuid(target);
+            if (uuid) await panParticipant(tracker, uuid);
+          }
+        },
+        {
+          label: "Marcar / desmarcar como já agiu",
+          icon: "fa-solid fa-check",
+          group: "op2-actions",
+          visible: target => isGM() && Boolean(currentUuid(target)),
+          onClick: (_event, target) => {
+            const scene = currentScene();
+            const uuid = currentUuid(target);
+            if (scene && uuid) return toggleActed(scene, uuid);
+          }
+        },
+        {
+          label: "Ocultar / mostrar para os jogadores",
+          icon: "fa-solid fa-eye-slash",
+          group: "op2-actions",
+          visible: target => isGM() && Boolean(currentUuid(target)),
+          onClick: async (_event, target) => {
+            const scene = currentScene();
+            const uuid = currentUuid(target);
+            if (scene && uuid) return toggleParticipantState(tracker, scene, uuid, "hidden");
+          }
+        },
+        {
+          label: "Marcar / desmarcar como derrotado",
+          icon: "fa-solid fa-skull",
+          group: "op2-actions",
+          visible: target => isGM() && Boolean(currentUuid(target)),
+          onClick: async (_event, target) => {
+            const scene = currentScene();
+            const uuid = currentUuid(target);
+            if (scene && uuid) return toggleParticipantState(tracker, scene, uuid, "defeated");
+          }
+        },
+        {
+          label: "Mover para Geral",
+          icon: "fa-solid fa-list",
+          group: "op2-phases",
+          visible: target => isGM() && Boolean(currentUuid(target)) &&
+            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "geral",
+          onClick: (_event, target) => moveTo(target, "geral")
+        },
+        {
+          label: "Mover para Ataques à Distância",
+          icon: "fa-solid fa-crosshairs",
+          group: "op2-phases",
+          visible: target => isGM() && Boolean(currentUuid(target)) &&
+            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "distancia",
+          onClick: (_event, target) => moveTo(target, "distancia")
+        },
+        {
+          label: "Mover para Corpo a Corpo",
+          icon: "fa-solid fa-hand-fist",
+          group: "op2-phases",
+          visible: target => isGM() && Boolean(currentUuid(target)) &&
+            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "corpo",
+          onClick: (_event, target) => moveTo(target, "corpo")
+        },
+        {
+          label: "Remover da Cena de Ação",
+          icon: "fa-solid fa-user-minus",
+          group: "op2-danger",
+          visible: target => isGM() && Boolean(currentUuid(target)),
+          onClick: async (_event, target) => {
+            const scene = currentScene();
+            const uuid = currentUuid(target);
+            if (!scene || !uuid) return;
+            const actor = resolveActor(uuid);
+            const content = "<p>Remover <strong>" +
+              foundry.utils.escapeHTML(actor?.name ?? "este participante") +
+              "</strong> da Cena de Ação?</p>";
+            const confirmed = await foundry.applications.api.DialogV2.confirm({
+              window: { title: "Remover participante" },
+              content,
+              rejectClose: false,
+              modal: true
+            });
+            if (confirmed) await removeParticipantFromScene(scene, uuid);
+          }
+        }
+      ];
     }
     async _onRender(context, options) {
       await super._onRender(context, options);
