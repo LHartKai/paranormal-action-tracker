@@ -60,7 +60,7 @@ jobs:
             [tracker.includes('action === "ping"') && tracker.includes("canvas.ping(token.center)"), "combatant ping uses native Canvas ping"],
             [template.includes('data-pat-action="ping"') && template.includes("fa-bullseye"), "ping button is present on participant rows"],
             [tracker.includes("if (!game.user.isGM && state.hidden) return null;"), "hidden participant entries are filtered for players"],
-            [tracker.includes('scene.setFlag(MODULE_ID, "participantStates", states)'), "visibility state persists on the Action Scene"],
+            [tracker.includes('const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states)') && tracker.includes('updatedScene?.getFlag?.(MODULE_ID, "participantStates")'), "participant state is verified against the updated Action Scene document"],
             [css.includes(".pat-combatant.is-hidden"), "hidden participants have a clear GM visual state"],
             [tracker.includes('new Intl.Collator("pt-BR"') && tracker.includes("ACTOR_NAME_COLLATOR.compare(a.name, b.name)"), "participants are sorted alphabetically per phase"],
             [tracker.includes("this._createContextMenu(") && tracker.includes('".pat-combatant"'), "participant rows have a right-click context menu"],
