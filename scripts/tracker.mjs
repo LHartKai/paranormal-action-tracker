@@ -95,6 +95,10 @@ function prepareContext() {
 }
 
 async function switchMode(tracker, mode) {
+  if (!game.user?.isGM) {
+    ui.notifications.warn("Somente o Mestre pode alternar o Combat Tracker.");
+    return;
+  }
   if (mode === "native") await syncCombatMirror();
   await game.settings.set(MODULE_ID, "trackerMode", mode);
   await tracker.render({ force: true });
@@ -169,7 +173,10 @@ export function registerTracker() {
         const button = event.target instanceof Element ? event.target.closest("[data-pat-action]") : null;
         if (!button) return;
         event.preventDefault();
-        if (button.dataset.patAction === "switch-native") return switchMode(this, "native");
+        if (button.dataset.patAction === "switch-native") {
+          if (!game.user.isGM) return;
+          return switchMode(this, "native");
+        }
         if (button.dataset.patAction === "advance") {
           if (!game.user.isGM) return;
           const scene = activeScene();
@@ -229,6 +236,7 @@ export function registerTracker() {
     _addModeButton() {
       const root = this.element;
       if (!root) return;
+      if (!game.user?.isGM) return;
       const host = root.querySelector(".window-content") ?? root;
       if (host.querySelector(":scope > .pat-native-mode-switch")) return;
       const wrapper = document.createElement("div");
@@ -237,6 +245,7 @@ export function registerTracker() {
       host.prepend(wrapper);
       wrapper.querySelector("button")?.addEventListener("click", async event => {
         event.preventDefault();
+        if (!game.user?.isGM) return;
         await switchMode(this, "op2");
       });
     }
@@ -247,5 +256,9 @@ export function registerTracker() {
   Hooks.on("updateActor", refresh);
   Hooks.on("createActor", refresh);
   Hooks.on("deleteActor", refresh);
+  Hooks.on("updateSetting", setting => {
+    const key = setting?.key ?? setting?.id;
+    if (key === `${MODULE_ID}.trackerMode`) ui.combat?.render({ force: true });
+  });
   console.log(MODULE_ID + " | Combat Tracker alternativo registrado");
 }
