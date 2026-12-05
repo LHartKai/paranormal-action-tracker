@@ -59,14 +59,14 @@ jobs:
           CURRENT=$(node -p "require('./module.json').version")
           LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
           if [ -n "$LATEST_TAG" ]; then
-            CURRENT="\${LATEST_TAG#v}"
+            CURRENT="${LATEST_TAG#v}"
           fi
 
           node - "$CURRENT" "$BUMP" "$PRERELEASE" "$REPOSITORY" <<'NODE'
           const fs = require("fs");
           const [current, bump, prerelease, repository] = process.argv.slice(2);
           const match = current.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/);
-          if (!match) throw new Error(\`Invalid semantic version: \${current}\`);
+          if (!match) throw new Error(`Invalid semantic version: ${current}`);
 
           let [, major, minor, patch, suffix] = match;
           major = Number(major);
@@ -77,26 +77,26 @@ jobs:
           if (bump === "promote") {
             if (!suffix) throw new Error("The current version is not a prerelease; there is no beta suffix to promote.");
             if (prerelease === "true") throw new Error("Promotion creates a stable release; prerelease must be false.");
-            next = \`\${major}.\${minor}.\${patch}\`;
+            next = `${major}.${minor}.${patch}`;
           } else {
             if (bump === "major") { major++; minor = 0; patch = 0; }
             else if (bump === "minor") { minor++; patch = 0; }
             else if (bump === "patch") { patch++; }
-            else throw new Error(\`Unknown bump type: \${bump}\`);
+            else throw new Error(`Unknown bump type: ${bump}`);
 
-            next = \`\${major}.\${minor}.\${patch}\`;
+            next = `${major}.${minor}.${patch}`;
             if (prerelease === "true") next += "-beta.1";
           }
 
           const manifest = JSON.parse(fs.readFileSync("module.json", "utf8"));
           if (manifest.id !== "paranormal-action-tracker") {
-            throw new Error(\`Unexpected module id: \${manifest.id}\`);
+            throw new Error(`Unexpected module id: ${manifest.id}`);
           }
           manifest.version = next;
-          manifest.download = \`https://github.com/\${repository}/releases/download/v\${next}/paranormal-action-tracker.zip\`;
+          manifest.download = `https://github.com/${repository}/releases/download/v${next}/paranormal-action-tracker.zip`;
           fs.writeFileSync("module.json", JSON.stringify(manifest, null, 2) + "\n");
 
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, \`version=\${next}\ntag=v\${next}\n\`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${next}\ntag=v${next}\n`);
           NODE
 
       - name: Commit version update when needed
@@ -148,7 +148,7 @@ jobs:
             --title "Paranormal Action Tracker $TAG" \
             --target "$TARGET" \
             --generate-notes \
-            "\${NOTES_ARGS[@]}"
+            "${NOTES_ARGS[@]}"
 
       - name: Report release
         run: |
