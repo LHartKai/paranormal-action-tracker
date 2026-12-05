@@ -22,7 +22,7 @@
               <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
               <span class="pat-combatant-info">
                 <span class="pat-combatant-name">{{participant.name}}</span>
-                <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}</span>
+                <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}{{#if participant.isHidden}} · Oculto para jogadores{{/if}}</span>
                 {{#if participant.effects.length}}
                   <span class="pat-combatant-effects" aria-label="Efeitos ativos">
                     {{#each participant.effects as |effect|}}
@@ -43,12 +43,18 @@
                   <button type="button" class="pat-combatant-control {{#if participant.isDefeated}}is-active is-defeated{{/if}}" data-pat-action="toggle-defeated" data-participant-uuid="{{participant.uuid}}" title="{{participant.defeatedTitle}}" aria-label="{{participant.defeatedTitle}}">
                     <i class="fa-solid fa-skull"></i>
                   </button>
+                  <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" data-participant-uuid="{{participant.uuid}}" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                    <i class="fa-solid fa-bullseye"></i>
+                  </button>
                 </span>
               {{else}}
                 <span class="pat-combatant-controls pat-combatant-controls--readonly">
                   {{#if participant.isActed}}<i class="fa-solid fa-check pat-readonly-acted" title="Já agiu"></i>{{/if}}
-                  {{#if participant.isHidden}}<i class="fa-solid fa-eye-slash pat-readonly-hidden" title="Oculto"></i>{{/if}}
+                  {{#if participant.isHidden}}<i class="fa-solid fa-eye-slash pat-readonly-hidden" title="Oculto para jogadores"></i>{{/if}}
                   {{#if participant.isDefeated}}<i class="fa-solid fa-skull pat-readonly-defeated" title="Derrotado"></i>{{/if}}
+                  <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" data-participant-uuid="{{participant.uuid}}" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                    <i class="fa-solid fa-bullseye"></i>
+                  </button>
                 </span>
               {{/if}}
             </div>
