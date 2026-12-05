@@ -191,3 +191,76 @@
   color: var(--color-text-light-3, #ccc);
   font-size: 0.67rem;
 }
+
+/* Compact action, visibility and defeated controls inspired by the native tracker. */
+.pat-combatant {
+  gap: 0.3rem;
+  min-height: 2.9rem;
+}
+.pat-combatant.is-defeated {
+  opacity: 0.48;
+  filter: grayscale(0.8);
+}
+.pat-combatant.is-hidden {
+  border-style: dashed;
+}
+.pat-combatant-info {
+  gap: 0.06rem;
+}
+.pat-combatant-controls {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.08rem;
+  margin-left: auto;
+}
+.pat-combatant-control {
+  display: inline-grid;
+  width: 1.25rem;
+  height: 1.45rem;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--color-text-light-5, #888);
+  font-size: 0.67rem;
+  cursor: pointer;
+}
+.pat-combatant-control:hover {
+  border-color: var(--color-border-light-2, #65585a);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--color-text-light-1, #eee);
+}
+.pat-combatant-control.is-acted { color: #76bd8d; }
+.pat-combatant-control.is-hidden { color: #d6ad72; }
+.pat-combatant-control.is-defeated { color: #dc7777; }
+.pat-combatant-controls--readonly {
+  gap: 0.25rem;
+  padding: 0 0.15rem;
+  font-size: 0.62rem;
+}
+.pat-readonly-acted { color: #76bd8d; }
+.pat-readonly-hidden { color: #d6ad72; }
+.pat-readonly-defeated { color: #dc7777; }
+.pat-combatant-effects {
+  display: flex;
+  min-height: 0.85rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-top: 1px;
+}
+.pat-effect-icon {
+  display: block;
+  width: 0.78rem;
+  height: 0.78rem;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 1px;
+  object-fit: contain;
+  opacity: 0.9;
+}
+.pat-combatant-status.has-detail { color: #c5a6a4; }
+
