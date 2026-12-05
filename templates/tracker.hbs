@@ -3,13 +3,13 @@
     <div class="pat-scene-name" title="{{sceneName}}">{{sceneName}}</div>
 
     {{#each phases as |phase|}}
-      <details class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}" {{#if phase.isCurrent}}open{{/if}}>
-        <summary class="pat-phase-heading">
-          <span class="pat-phase-chevron"><i class="fa-solid fa-chevron-right"></i></span>
+      <section class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}">
+        <div class="pat-phase-heading">
+          <span class="pat-phase-indicator"><i class="fa-solid fa-grip-lines"></i></span>
           <span class="pat-phase-title">{{phase.label}}</span>
           <span class="pat-phase-count">{{phase.count}}</span>
           {{#if phase.isCurrent}}<span class="pat-current-badge">Atual</span>{{/if}}
-        </summary>
+        </div>
 
         <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
           {{#each phase.participants as |participant|}}
@@ -32,7 +32,7 @@
             <div class="pat-drop-hint"><i class="fa-solid fa-arrow-down"></i> Soltar nesta fase</div>
           {{/if}}
         </div>
-      </details>
+      </section>
     {{/each}}
 
     {{#if dragHint}}
