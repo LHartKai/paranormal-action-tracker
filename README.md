@@ -2,7 +2,7 @@
 
 Módulo para integrar a Cena de Ação do **Ordem Paranormal 2** ao Combat Tracker do Foundry VTT.
 
-## Estado atual — 0.3.0 (controles por participante; correção em andamento)
+## Estado atual — 0.3.3-beta.1 (layout flexível e rolagem revisados)
 
 Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibility.verified: "14"`, com base na execução real do tracker OP2 no Foundry v14.365 e na validação de sintaxe/manifesto do pipeline. O fluxo de espelho para o Combat Tracker nativo continua exigindo teste funcional dedicado.
 
@@ -37,7 +37,7 @@ A Cena de Ação do Ordem Paranormal 2 continua sendo a **fonte de verdade** par
 ### Limitações e testes pendentes
 
 - Teste real no Foundry v14 e v13, incluindo alternância global vista por GM e jogadores, reload do mundo, tokens vinculados e não vinculados, atores sem token e múltiplas instâncias do mesmo NPC.
-- Testar no Foundry v14.365 os controles de ação, ocultar/mostrar, derrotado, efeitos ativos, scroll com listas grandes e sincronização dos estados ao alternar entre OP2 e o tracker nativo; conferir também tokens sem vínculo, atores sem token e NPCs duplicados.
+- Testar no Foundry v14.365 os controles de ação, ocultar/mostrar, derrotado, efeitos ativos, rolagem com listas grandes e sincronização dos estados ao alternar entre OP2 e o tracker nativo; conferir também tokens sem vínculo, atores sem token e NPCs duplicados.
 - A integração com módulos de terceiros permanece fora do escopo.
 - Your Turn!, Carousel Combat Tracker e demais integrações externas continuam adiados.
 - Foundry v14 está marcado como verificado para a execução do OP2 Tracker; a v13 continua como alvo não verificado. Os novos controles e a importação de estados do tracker nativo ainda precisam de validação prática.
@@ -79,4 +79,4 @@ Os estados de oculto/derrotado usam flags da Cena de Ação para permanecer asso
 
 ### Scroll da lista de fases
 
-A área central do tracker tem altura máxima responsiva e rolagem vertical própria; cabeçalho e controle de avanço permanecem disponíveis enquanto listas grandes são percorridas.
+A área central usa o espaço restante entre cabeçalho e rodapé por layout flexível. Apenas a lista de fases rola; não há limite arbitrário em `vh/dvh` que corte fases ou linhas. A configuração `scrollable` do ApplicationV2 é usada somente para preservar a posição da rolagem ao re-renderizar.
