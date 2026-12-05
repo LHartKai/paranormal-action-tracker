@@ -337,3 +337,94 @@
   background: rgba(80, 120, 160, 0.16);
 }
 
+/* Original OP2 header retained, with the native Combat Tracker actions added. */
+.pat-header {
+  gap: 0.38rem;
+}
+
+.pat-header-controls {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.16rem;
+}
+
+.pat-header-control {
+  display: inline-grid;
+  width: 1.7rem;
+  height: 1.7rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--color-text-light-3, #ccc);
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.pat-header-control:hover {
+  border-color: #b04a4f;
+  background: rgba(117, 26, 33, 0.3);
+  color: var(--color-text-light-1, #eee);
+}
+
+.pat-combat-tabs {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.22rem;
+  overflow-x: auto;
+  padding: 0.05rem 0 0.12rem;
+  scrollbar-width: thin;
+}
+
+.pat-combat-tab {
+  display: inline-flex;
+  min-width: 1.65rem;
+  height: 1.55rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.22rem;
+  padding: 0 0.38rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--color-text-light-3, #ccc);
+  font-size: 0.64rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pat-combat-tab > i {
+  font-size: 0.58rem;
+  opacity: 0.72;
+}
+
+.pat-combat-tab:hover {
+  border-color: #a9474d;
+  color: var(--color-text-light-1, #eee);
+}
+
+.pat-combat-tab.is-active {
+  border-color: #b84c53;
+  background: rgba(117, 26, 33, 0.26);
+  color: #f4dedd;
+  box-shadow: inset 0 -2px #a83c45;
+}
+
+.pat-combat-title {
+  overflow: hidden;
+  padding: 0.1rem 0.1rem 0.02rem;
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#combat.pat-op2-layout .pat-op2-header-part > .pat-op2-injected-header {
+  flex: 0 0 auto;
+  min-width: 0;
+}
