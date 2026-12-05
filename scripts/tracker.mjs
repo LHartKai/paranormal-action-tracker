@@ -30,6 +30,60 @@ function resolveActor(uuid) {
   }
 }
 
+function getParticipantState(scene, uuid, actor) {
+  const allStates = scene.getFlag(MODULE_ID, "participantStates") ?? {};
+  const saved = allStates[uuid] ?? {};
+  const statuses = new Set(actor?.statuses ?? []);
+  return {
+    hidden: saved.hidden ?? Boolean(actor?.token?.hidden),
+    defeated: saved.defeated ?? statuses.has("dead")
+  };
+}
+
+function getStatusIcons(actor) {
+  const icons = new Map();
+  for (const effect of actor?.effects ?? []) {
+    if (effect.disabled || effect.isSuppressed || Number(effect.showIcon) === 0) continue;
+    const img = effect.img;
+    if (!img) continue;
+    const key = effect.id ?? img;
+    icons.set(key, { img, name: effect.name ?? "Efeito" });
+  }
+
+  for (const statusId of actor?.statuses ?? []) {
+    const status = CONFIG.statusEffects?.[statusId];
+    const img = status?.img ?? status?.icon;
+    if (!img) continue;
+    if ([...icons.values()].some(icon => icon.img === img)) continue;
+    const label = status.name ?? status.label ?? statusId;
+    icons.set(statusId, { img, name: game.i18n.localize(label) });
+  }
+  return [...icons.values()].slice(0, 8);
+}
+
+async function toggleActed(scene, uuid) {
+  if (!game.user?.isGM || !(scene.system.participantes ?? []).includes(uuid)) return;
+  const current = scene.system.agiram ?? [];
+  const hasActed = current.some(entry => entry.ator === uuid);
+  const next = hasActed
+    ? current.filter(entry => entry.ator !== uuid)
+    : [...current, { ator: uuid, fase: scene.system.fase ?? "" }];
+  await scene.update({ "system.agiram": next });
+  ui.combat?.render({ force: true });
+}
+
+async function toggleParticipantState(scene, uuid, key) {
+  if (!game.user?.isGM || !["hidden", "defeated"].includes(key)) return;
+  if (!(scene.system.participantes ?? []).includes(uuid)) return;
+
+  const actor = resolveActor(uuid);
+  const current = getParticipantState(scene, uuid, actor);
+  const allStates = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
+  allStates[uuid] = { ...(allStates[uuid] ?? {}), [key]: !current[key] };
+  await scene.setFlag(MODULE_ID, "participantStates", allStates);
+  ui.combat?.render({ force: true });
+}
+
 function blankPhases() { return { geral: [], distancia: [], corpo: [] }; }
 
 function phaseLayout(scene) {
@@ -69,14 +123,26 @@ function prepareContext() {
   const phases = PHASES.map(phase => {
     const participants = layout.phases[phase.key].map(uuid => {
       const actor = resolveActor(uuid);
-      if (!actor || (!game.user.isGM && actor.token?.hidden)) return null;
+      if (!actor) return null;
+      const state = getParticipantState(scene, uuid, actor);
+      if (!game.user.isGM && state.hidden) return null;
       const actions = acted.filter(entry => entry.ator === uuid);
       const actionPhases = [...new Set(actions.map(entry => PHASE_LABELS[entry.fase]).filter(Boolean))];
       return {
-        uuid, name: actor.name ?? "Participante",
+        uuid,
+        name: actor.name ?? "Participante",
         img: actor.img || "icons/svg/mystery-man.svg",
-        status: actions.length ? "Já agiu" : "Aguardando",
-        statusDetail: actionPhases.join(", "), canDrag: game.user.isGM
+        status: state.defeated ? "Derrotado" : actions.length ? "Já agiu" : "Aguardando",
+        statusDetail: actionPhases.join(", "),
+        isActed: actions.length > 0,
+        isHidden: state.hidden,
+        isDefeated: state.defeated,
+        effects: getStatusIcons(actor),
+        canDrag: game.user.isGM,
+        canControl: game.user.isGM,
+        actedTitle: actions.length ? "Desmarcar como já agiu" : "Marcar como já agiu",
+        hiddenTitle: state.hidden ? "Mostrar participante aos jogadores" : "Ocultar participante dos jogadores",
+        defeatedTitle: state.defeated ? "Desmarcar como derrotado" : "Marcar como derrotado"
       };
     }).filter(Boolean);
     return {
@@ -90,7 +156,7 @@ function prepareContext() {
     round: scene.system.rodada,
     currentPhaseLabel: PHASE_LABELS[scene.system.fase] ?? "Fase não identificada",
     isLastPhase: scene.system.fase === "corpo", phases,
-    dragHint: game.user.isGM ? "Arraste para mudar de fase. Segure Ctrl para manter também na fase original." : ""
+    dragHint: game.user.isGM ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar ou derrotar participantes." : ""
   };
 }
 
@@ -100,6 +166,7 @@ async function switchMode(tracker, mode) {
     return;
   }
   if (mode === "native") await syncCombatMirror({ force: true });
+  if (mode === "op2") await importNativeParticipantStates();
   await game.settings.set(MODULE_ID, "trackerMode", mode);
   await tracker.render({ force: true });
 }
@@ -173,11 +240,12 @@ export function registerTracker() {
         const button = event.target instanceof Element ? event.target.closest("[data-pat-action]") : null;
         if (!button) return;
         event.preventDefault();
-        if (button.dataset.patAction === "switch-native") {
+        const action = button.dataset.patAction;
+        if (action === "switch-native") {
           if (!game.user.isGM) return;
           return switchMode(this, "native");
         }
-        if (button.dataset.patAction === "advance") {
+        if (action === "advance") {
           if (!game.user.isGM) return;
           const scene = activeScene();
           if (!scene) return;
@@ -188,12 +256,20 @@ export function registerTracker() {
           await game.op2.avancarCena(scene);
           await syncCombatMirror();
           await this.render({ force: true });
+          return;
         }
+        const uuid = button.dataset.participantUuid;
+        const scene = activeScene();
+        if (!game.user.isGM || !scene || !uuid) return;
+        if (action === "toggle-acted") return toggleActed(scene, uuid);
+        if (action === "toggle-hidden") return toggleParticipantState(scene, uuid, "hidden");
+        if (action === "toggle-defeated") return toggleParticipantState(scene, uuid, "defeated");
       });
 
       root.addEventListener("dragstart", event => {
         const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
-        if (!row || !game.user.isGM || !event.dataTransfer) return;
+        if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
+        if (!game.user.isGM || !event.dataTransfer) return;
         event.dataTransfer.setData("text/plain", JSON.stringify({
           uuid: row.dataset.participantUuid,
           sourcePhase: row.closest("[data-pat-phase]")?.dataset.patPhase,
@@ -252,10 +328,19 @@ export function registerTracker() {
   }
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
-  const refresh = actor => { if (actor?.type === "cena-acao") ui.combat?.render({ force: true }); };
-  Hooks.on("updateActor", refresh);
-  Hooks.on("createActor", refresh);
-  Hooks.on("deleteActor", refresh);
+  const refreshActor = actor => {
+    const scene = activeScene();
+    const isParticipant = (scene?.system.participantes ?? []).includes(actor?.uuid);
+    if (actor?.type === "cena-acao" || isParticipant) ui.combat?.render({ force: true });
+  };
+  const refreshEffects = () => { if (op2Mode()) ui.combat?.render({ force: true }); };
+  Hooks.on("updateActor", refreshActor);
+  Hooks.on("createActor", refreshActor);
+  Hooks.on("deleteActor", refreshActor);
+  Hooks.on("createActiveEffect", refreshEffects);
+  Hooks.on("updateActiveEffect", refreshEffects);
+  Hooks.on("deleteActiveEffect", refreshEffects);
+  Hooks.on("updateToken", refreshEffects);
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;
     if (key === `${MODULE_ID}.trackerMode`) ui.combat?.render({ force: true });
