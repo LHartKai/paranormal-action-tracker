@@ -226,9 +226,19 @@ export function registerTracker() {
   }
 
   const parts = {
-    header: { template: "modules/" + MODULE_ID + "/templates/header.hbs" },
-    tracker: { template: "modules/" + MODULE_ID + "/templates/tracker.hbs", scrollable: [".pat-tracker-scroll"] },
-    footer: { template: "modules/" + MODULE_ID + "/templates/footer.hbs" }
+    header: {
+      template: "modules/" + MODULE_ID + "/templates/header.hbs",
+      classes: ["pat-tracker-header-part"]
+    },
+    tracker: {
+      template: "modules/" + MODULE_ID + "/templates/tracker.hbs",
+      classes: ["pat-tracker-body-part"],
+      scrollable: [".pat-tracker-scroll"]
+    },
+    footer: {
+      template: "modules/" + MODULE_ID + "/templates/footer.hbs",
+      classes: ["pat-tracker-footer-part"]
+    }
   };
 
   class ParanormalActionCombatTracker extends NativeTracker {
@@ -248,8 +258,19 @@ export function registerTracker() {
       await super._onRender(context, options);
       if (op2Mode()) {
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
+        this._applyOP2Layout();
         this._bindPATEvents();
       } else this._addModeButton();
+    }
+    _applyOP2Layout() {
+      const root = this.element;
+      const trackerPart = root?.querySelector(".pat-tracker-body-part");
+      const layoutHost = trackerPart?.parentElement;
+      if (!trackerPart || !layoutHost) return;
+
+      // The sidebar tab owns the available height. Keep header/footer intrinsic
+      // and let the tracker part consume the remaining space as the only scroller.
+      layoutHost.classList.add("pat-tracker-layout");
     }
     _bindPATEvents() {
       const root = this.element;
