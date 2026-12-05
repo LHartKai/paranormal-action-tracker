@@ -4,10 +4,12 @@
       <span class="pat-brand-mark">OP2</span>
       <span class="pat-brand-name">ACTION TRACKER</span>
     </div>
-    <button type="button" class="pat-mode-button" data-pat-action="switch-native" title="Alternar para o Combat Tracker padrão">
-      <i class="fa-solid fa-arrow-right-arrow-left"></i>
-      <span>Padrão</span>
-    </button>
+    {{#if canControl}}
+      <button type="button" class="pat-mode-button" data-pat-action="switch-native" title="Alternar para o Combat Tracker padrão">
+        <i class="fa-solid fa-arrow-right-arrow-left"></i>
+        <span>Padrão</span>
+      </button>
+    {{/if}}
   </div>
 
   {{#if hasScene}}
