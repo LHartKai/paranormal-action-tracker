@@ -134,6 +134,26 @@ jobs:
           test -f templates/tracker.hbs
           test -f templates/footer.hbs
 
+          node <<'NODE'
+          const fs = require("fs");
+          const css = fs.readFileSync("styles/tracker.css", "utf8");
+          const tracker = fs.readFileSync("scripts/tracker.mjs", "utf8");
+          const template = fs.readFileSync("templates/tracker.hbs", "utf8");
+
+          const checks = [
+            [tracker.includes('scrollable: [".pat-round-scroll"]'), "PARTS must preserve the current-round scroll container"],
+            [tracker.includes("this.active && !this.isPopout"), "OP2 layout must only be enabled for the active sidebar tab"],
+            [tracker.includes("_onActivate()") && tracker.includes("_onDeactivate()"), "OP2 layout must follow sidebar activation/deactivation"],
+            [template.startsWith('<div class="pat-round-scroll">'), "tracker template must have one round-scoped scroll root"],
+            [css.includes("#combat.pat-op2-layout"), "active Combat tab flex layout is missing"],
+            [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete parent/generic scroll selectors must be removed"],
+            [!/\\b(?:62|60)d?vh\\b/.test(css), "fixed viewport-height scroll limits must not return"]
+          ];
+          const failures = checks.filter(([passed]) => !passed);
+          for (const [passed, message] of checks) console.log(`${passed ? "PASS" : "FAIL"}: ${message}`);
+          if (failures.length) process.exit(1);
+          NODE
+
       - name: Package Foundry module
         run: |
           mkdir -p dist/paranormal-action-tracker
