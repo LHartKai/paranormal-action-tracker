@@ -141,11 +141,14 @@ jobs:
           const template = fs.readFileSync("templates/tracker.hbs", "utf8");
 
           const checks = [
-            [tracker.includes('scrollable: [".pat-round-scroll"]'), "PARTS must preserve the current-round scroll container"],
+            [tracker.includes('classes: ["pat-op2-round-part"]'), "tracker PART must have its own layout class"],
+            [tracker.includes('scrollable: [""]'), "ApplicationV2 must persist scrolling on the tracker PART root"],
+            [tracker.includes('classes: ["pat-op2-header-part"]') && tracker.includes('classes: ["pat-op2-footer-part"]'), "header and footer PART classes are missing"],
             [tracker.includes("this.active && !this.isPopout"), "OP2 layout must only be enabled for the active sidebar tab"],
             [tracker.includes("_onActivate()") && tracker.includes("_onDeactivate()"), "OP2 layout must follow sidebar activation/deactivation"],
-            [template.startsWith('<div class="pat-round-scroll">'), "tracker template must have one round-scoped scroll root"],
-            [css.includes("#combat.pat-op2-layout"), "active Combat tab flex layout is missing"],
+            [template.startsWith('<div class="pat-round-scroll">'), "tracker template must have one round-scoped root"],
+            [css.includes("#combat.pat-op2-layout .pat-op2-round-part") && css.includes("overflow-y: auto"), "round PART must be the actual vertical scroll container"],
+            [css.includes("#combat.pat-op2-layout .pat-op2-header-part") && css.includes("#combat.pat-op2-layout .pat-op2-footer-part"), "header/footer must stay outside the scroll container"],
             [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete parent/generic scroll selectors must be removed"],
             [!/\b(?:62|60)d?vh\b/.test(css), "fixed viewport-height scroll limits must not return"]
           ];
