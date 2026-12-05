@@ -121,7 +121,8 @@ async function createMirror(scene, participantData) {
     flags: {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
-        source: "action-scene-mirror"
+        source: "action-scene-mirror",
+        trackerMode: "op2"
       }
     }
   });
@@ -155,9 +156,8 @@ async function findMirror(scene) {
  * The Action Scene remains authoritative; this is a compatibility mirror only.
  * Only the GM writes world-level Combat documents.
  */
-export async function syncCombatMirror({ force = false, activate = true } = {}) {
+export async function syncCombatMirror() {
   if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return;
-  if (!force && game.settings.get(MODULE_ID, "trackerMode") !== "native") return;
   if (syncing) {
     pending = true;
     return;
@@ -248,8 +248,8 @@ export async function syncCombatMirror({ force = false, activate = true } = {}) 
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
     }
 
-    // Activate only after the encounter has at least one embedded Combatant.
-    if (activate && !combat.active && combat.combatants.size > 0) await combat.activate();
+    // Do not activate the mirror automatically. The native CombatTracker owns
+    // viewed-combat navigation, while OP2 phase resolution remains in the Action Scene.
   } catch (error) {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
     ui.notifications?.error("Paranormal Action Tracker: não foi possível atualizar o espelho do combate nativo. Consulte o console.");
@@ -280,9 +280,10 @@ function hasRelevantSceneChange(changes) {
 
 export function registerCombatMirror() {
   installMirrorTurnEventGuard();
-  // Build/update the native compatibility mirror only when native mode is selected.
-  // The Action Scene changes frequently (phase, action log, notes); only fields
-  // represented by Combat/Combatant should schedule a native synchronization.
+  // Keep one native Combat entry for every active Action Scene, regardless of
+  // which tracker view is selected for that Combat. Native CombatTracker then
+  // lists OP2 mirrors beside ordinary native encounters.
+  // The Action Scene changes frequently; only represented fields schedule a sync.
   Hooks.once("ready", () => void syncCombatMirror());
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao" && hasRelevantSceneChange(changes)) void syncCombatMirror();
