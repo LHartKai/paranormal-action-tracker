@@ -48,7 +48,7 @@ A Cena de Ação do Ordem Paranormal 2 continua sendo a **fonte de verdade** par
 
 O cabeçalho, a navegação entre encontros, **Combat Tracker Settings**, **Create Combat** e os menus contextuais dos Combats/Combatants são os componentes nativos do Foundry. O menu contextual nativo do Combat espelhado inclui uma opção para alternar apenas aquele encontro entre a visão OP2 e a visão nativa. Combats convencionais continuam usando a visão nativa; espelhos OP2 começam na visão OP2.
 
-Combats vinculados a uma cena seguem a regra nativa do Foundry: aparecem quando aquela cena está sendo visualizada. Combats sem vínculo continuam disponíveis em todas as cenas. O menu nativo permite vincular/desvincular o Combat da cena visualizada.
+Espelhos OP2 são criados sem vínculo de cena para permanecerem disponíveis em qualquer cena, como os Combats nativos novos. Espelhos antigos que o módulo vinculava automaticamente são migrados uma vez para esse padrão. O menu nativo permite vincular/desvincular cada Combat de uma cena específica.
 
 **Importante:** adicionar/remover participantes de um espelho OP2 deve ser feito no tracker OP2 ou na ficha da Cena de Ação. Alterações de iniciativa no espelho não alteram a Cena de Ação; o modelo OP2 continua sendo simultâneo por fase, não por turnos individuais.
 
