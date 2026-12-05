@@ -40,7 +40,7 @@ const checks = [
   [header.includes('data-pat-action="switch-native"') && tracker.includes('if (action === "switch-native")'), "original per-Combat Padrão switch remains in the OP2 header"],
   [header.includes('data-pat-action="combat-menu"') && tracker.includes("new ContextMenu(") && tracker.includes("this._getCombatContextOptions()"), "three-dot button opens a Foundry ContextMenu with native Combat actions"],
   [tracker.includes("fixed: true") && tracker.includes('relative: "target"') && tracker.includes("await this._patCombatHeaderMenu.render(button)"), "combat context menu uses fixed viewport positioning instead of overflowing the tracker"],
-  [tracker.includes('combatId: combat?.id') && header.includes('data-combat-id="{{combatId}}"'), "native combat context menu button identifies the viewed encounter"],
+  [tracker.includes("const combat = this.viewed") && tracker.includes("trackerModeForCombat(combat)"), "combat context options are generated from the currently viewed Combat"],
   [header.includes('class="pat-combat-tabs"') && tracker.includes("(this.combats ?? []).map") && tracker.includes('action === "activate-combat"'), "OP2 header lists every Combat available to the native tracker and can switch encounters"],
   [tracker.includes("await nextCombat.activate()") && tracker.includes("this._patCombatForPartsRender = nextCombat"), "combat navigation updates the viewed Combat before selecting its matching tracker layout"],
   [tracker.includes('combat.setFlag(MODULE_ID, "trackerMode", mode)') && mirror.includes('trackerMode: "op2"'), "tracker choice is stored per mirrored Combat"],
