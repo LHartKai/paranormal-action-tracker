@@ -831,7 +831,8 @@ export function registerTracker() {
               {
                 fixed: true,
                 relative: "target",
-                closeOnSelect: true
+                closeOnSelect: true,
+                classes: ["pat-combat-header-menu"]
               }
             );
             await this._patCombatHeaderMenu.render(button);
