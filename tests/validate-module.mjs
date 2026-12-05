@@ -33,6 +33,7 @@ const checks = [
   [tracker.includes("return NativeTracker.PARTS") && tracker.includes('pat-op2-injected-header') && tracker.includes('templates/header.hbs'), "original OP2 header is rendered for OP2 combats without replacing native combat rendering"],
   [header.includes('class="pat-header"') && header.includes("pat-brand-mark") && header.includes("pat-round-panel"), "original OP2 header branding, round and phase layout are retained"],
   [header.includes('data-action="trackerSettings"') && header.includes('data-action="createCombat"'), "native Combat Tracker Settings and Create Combat actions are added to the OP2 header"],
+  [header.includes('data-pat-action="switch-mode"') && tracker.includes('if (action === "switch-mode")'), "original per-Combat Padrão/OP2 switch remains in the OP2 header"],
   [tracker.includes('data-pat-combat-menu') && tracker.includes("menu.render(button)") && tracker.includes("this._getCombatContextOptions()"), "three-dot button opens the native Combat context menu"],
   [tracker.includes('combatId: combat?.id') && header.includes('data-combat-id="{{combatId}}"'), "native combat context menu button identifies the viewed encounter"],
   [header.includes('class="pat-combat-tabs"') && tracker.includes('querySelectorAll(\'[data-action="cycleCombat"]\')') && tracker.includes('button.classList.add("pat-combat-tab")'), "OP2 header reuses native combat navigation controls"],
