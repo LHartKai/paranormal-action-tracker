@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-\${{ github.ref }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
       - name: Checkout source branch
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.ref_name }}
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
 
       - name: Configure Git identity
@@ -50,9 +50,9 @@ jobs:
       - name: Calculate next version
         id: version
         env:
-          BUMP: \${{ inputs.bump || 'patch' }}
-          PRERELEASE: \${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') || inputs.prerelease || false }}
-          REPOSITORY: \${{ github.repository }}
+          BUMP: ${{ inputs.bump || 'patch' }}
+          PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') || inputs.prerelease || false }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           git fetch --tags --force
 
@@ -103,10 +103,10 @@ jobs:
         run: |
           git add module.json
           if git diff --cached --quiet; then
-            echo "module.json already has version \${{ steps.version.outputs.version }}; skipping commit."
+            echo "module.json already has version ${{ steps.version.outputs.version }}; skipping commit."
           else
-            git commit -m "chore(release): v\${{ steps.version.outputs.version }}"
-            git push origin "HEAD:\${{ github.ref_name }}"
+            git commit -m "chore(release): v${{ steps.version.outputs.version }}"
+            git push origin "HEAD:${{ github.ref_name }}"
           fi
 
       - name: Validate module and smoke checks
@@ -131,10 +131,10 @@ jobs:
 
       - name: Publish GitHub Release
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-          TAG: \${{ steps.version.outputs.tag }}
-          VERSION: \${{ steps.version.outputs.version }}
-          PRERELEASE: \${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') || inputs.prerelease || false }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') || inputs.prerelease || false }}
         run: |
           NOTES_ARGS=()
           if [ "$PRERELEASE" = "true" ]; then
@@ -152,6 +152,6 @@ jobs:
 
       - name: Report release
         run: |
-          echo "Published Paranormal Action Tracker \${{ steps.version.outputs.version }}"
-          echo "Manifest: https://github.com/\${{ github.repository }}/releases/latest/download/module.json"
-          echo "Download: https://github.com/\${{ github.repository }}/releases/download/\${{ steps.version.outputs.tag }}/paranormal-action-tracker.zip"
+          echo "Published Paranormal Action Tracker ${{ steps.version.outputs.version }}"
+          echo "Manifest: https://github.com/${{ github.repository }}/releases/latest/download/module.json"
+          echo "Download: https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.tag }}/paranormal-action-tracker.zip"
