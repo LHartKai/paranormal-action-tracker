@@ -2,7 +2,7 @@
 
 Módulo para integrar a Cena de Ação do **Ordem Paranormal 2** ao Combat Tracker do Foundry VTT.
 
-## Estado atual — 0.3.4 (layout da aba e rolagem por rodada em revisão)
+## Estado do código em `main` — correção pós-0.3.4 (aguardando release)
 
 Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibility.verified: "14"`, com base na execução real do tracker OP2 no Foundry v14.365 e na validação de sintaxe/manifesto do pipeline. O fluxo de espelho para o Combat Tracker nativo continua exigindo teste funcional dedicado.
 
