@@ -519,12 +519,7 @@ export function registerTracker() {
   }
 
   function participantUuid(target) {
-    const row = target instanceof HTMLElement
-      ? target.closest(".pat-combatant")
-      : target?.[0] instanceof HTMLElement
-        ? target[0].closest(".pat-combatant")
-        : null;
-    return row?.dataset.participantUuid ?? null;
+    return contextRow(target)?.dataset.participantUuid ?? null;
   }
 
   async function setCombatTrackerMode(combat, mode) {
@@ -580,7 +575,7 @@ export function registerTracker() {
       const currentUuid = target => participantUuid(target);
       const isGM = () => Boolean(game.user?.isGM);
       const moveTo = (target, phaseKey) => {
-        const row = target instanceof HTMLElement ? target.closest(".pat-combatant") : null;
+        const row = contextRow(target);
         const uuid = currentUuid(target);
         const scene = currentScene();
         if (!row || !uuid || !scene || !PHASE_LABELS[phaseKey]) return;
@@ -637,7 +632,7 @@ export function registerTracker() {
           icon: "fa-solid fa-list",
           group: "op2-phases",
           visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
-            target.closest?.("[data-pat-phase]")?.dataset.patPhase !== "geral",
+            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "geral",
           onClick: (_event, target) => moveTo(target, "geral")
         },
         {
@@ -645,7 +640,7 @@ export function registerTracker() {
           icon: "fa-solid fa-crosshairs",
           group: "op2-phases",
           visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
-            target.closest?.("[data-pat-phase]")?.dataset.patPhase !== "distancia",
+            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "distancia",
           onClick: (_event, target) => moveTo(target, "distancia")
         },
         {
@@ -653,7 +648,7 @@ export function registerTracker() {
           icon: "fa-solid fa-hand-fist",
           group: "op2-phases",
           visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
-            target.closest?.("[data-pat-phase]")?.dataset.patPhase !== "corpo",
+            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "corpo",
           onClick: (_event, target) => moveTo(target, "corpo")
         },
         {
