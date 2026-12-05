@@ -19,7 +19,8 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. A compatibilidade funcional ain
 - Avanço de fase/rodada por meio de `game.op2.avancarCena(cena)`, chamando a função real exposta pelo sistema.
 - Layout visual salvo em `flags.paranormal-action-tracker.phaseLayout`, sem alterar `system.agiram`.
 - Espelho de combate nativo: cria/atualiza um documento `Combat` por Cena de Ação ativa e mantém documentos `Combatant` para os UUIDs de participantes. Usa referências de Actor e Token/Scene quando disponíveis.
-- O espelho é atualizado ao iniciar/alterar a Cena de Ação, ao mover participantes entre fases e antes de alternar para o tracker nativo.
+- O espelho nativo só é criado quando o GM seleciona o tracker padrão. A criação já inclui os Combatants incorporados e só ativa o encontro depois de confirmar que há participantes.
+- Quando o modo nativo está selecionado, o espelho é atualizado ao iniciar/alterar a Cena de Ação e antes da alternância.
 - Apenas o GM escreve no espelho, reorganiza participantes e controla o avanço.
 
 ### Como funciona a alternância
