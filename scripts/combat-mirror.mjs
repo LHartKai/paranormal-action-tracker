@@ -21,14 +21,16 @@ function resolveParticipant(uuid) {
   }
 }
 
-function combatantDataFor(uuid, actor, round) {
+function combatantDataFor(scene, uuid, actor, round) {
   const token = actor?.isToken ? actor.token : null;
   const tokenScene = token?.parent ?? null;
+  const participantState = scene.getFlag(MODULE_ID, "participantStates")?.[uuid] ?? {};
   const data = {
     name: actor?.name ?? "Participante",
     img: actor?.img ?? "icons/svg/mystery-man.svg",
     initiative: 0,
-    hidden: Boolean(token?.hidden),
+    hidden: participantState.hidden ?? Boolean(token?.hidden),
+    defeated: participantState.defeated ?? Boolean(actor?.statuses?.has?.("dead")),
     roundJoined: Math.max(1, Number(round) || 1),
     type: "base",
     flags: {
@@ -130,7 +132,7 @@ export async function syncCombatMirror({ force = false } = {}) {
     const participantData = participants.map(({ uuid, actor }) => ({
       uuid,
       actor,
-      data: combatantDataFor(uuid, actor, round)
+      data: combatantDataFor(scene, uuid, actor, round)
     }));
 
     // Do not create an empty Combat. Empty encounters are not meaningful to
@@ -172,6 +174,7 @@ export async function syncCombatMirror({ force = false } = {}) {
           img: data.img,
           initiative: 0,
           hidden: data.hidden,
+          defeated: data.defeated,
           roundJoined: current.roundJoined || round,
           type: "base",
           actorId: data.actorId ?? null,
@@ -218,4 +221,32 @@ export function registerCombatMirror() {
   Hooks.on("deleteActor", actor => {
     if (actor?.type === "cena-acao") void syncCombatMirror();
   });
+}
+/**
+ * Pull visibility/defeated toggles made from the native Combat Tracker back into
+ * the Action Scene flags before returning to OP2 mode.
+ */
+export async function importNativeParticipantStates() {
+  if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return;
+  const scene = activeActionScene();
+  if (!scene) return;
+  const combat = await findMirror(scene);
+  if (!combat) return;
+
+  const states = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
+  let changed = false;
+  for (const combatant of combat.combatants) {
+    const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+    if (!uuid || !(scene.system.participantes ?? []).includes(uuid)) continue;
+    const next = {
+      ...(states[uuid] ?? {}),
+      hidden: Boolean(combatant.hidden),
+      defeated: Boolean(combatant.defeated)
+    };
+    if (states[uuid]?.hidden !== next.hidden || states[uuid]?.defeated !== next.defeated) {
+      states[uuid] = next;
+      changed = true;
+    }
+  }
+  if (changed) await scene.setFlag(MODULE_ID, "participantStates", states);
 }
