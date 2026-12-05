@@ -51,13 +51,13 @@ jobs:
           const css = fs.readFileSync("styles/tracker.css", "utf8");
           const template = fs.readFileSync("templates/tracker.hbs", "utf8");
           const stateStore = fs.readFileSync("scripts/participant-states.mjs", "utf8");
+          const main = fs.readFileSync("scripts/main.mjs", "utf8");
 
           const checks = [
             [tracker.includes("scheduleTrackerRender") && tracker.includes("clearTimeout"), "tracker refreshes are coalesced"],
             [tracker.includes("if (!relevantTokenUpdate(changes)) return;"), "irrelevant token updates are ignored"],
             [tracker.includes("isParticipantDocument(effect, activeScene())"), "effect hooks are scoped to participants"],
             [tracker.includes("participantReferences(scene)"), "participant document lookups are cached"],
-            [tracker.includes("CLEANED_LAYOUT.has(root)"), "legacy DOM cleanup runs once per root"],
             [mirror.includes("if (Object.keys(changes).length > 1) update.push(changes)"), "Combatant updates are sparse"],
             [mirror.includes("installMirrorTurnEventGuard") && mirror.includes('source === "action-scene-mirror"') && mirror.includes("prototype._manageTurnEvents = guarded"), "native turn lifecycle is bypassed only for OP2 mirror combats"],
             [mirror.includes('await combat.createEmbeddedDocuments(') && mirror.includes('"Combatant"') && !mirror.slice(mirror.indexOf("async function createMirror"), mirror.indexOf("async function findMirror")).includes("combatants:"), "mirror Combatants are created after the parent Combat"],
@@ -71,8 +71,12 @@ jobs:
             [tracker.includes("await combatant.update({ [key]: nextValue })") && tracker.indexOf("const updatedScene = await scene.setFlag") < tracker.indexOf("await combatant.update({ [key]: nextValue })"), "the Action Scene is updated before the native Combatant mirror"],
             [css.includes(".pat-combatant.is-hidden"), "hidden participants have a clear GM visual state"],
             [tracker.includes('new Intl.Collator("pt-BR"') && tracker.includes("ACTOR_NAME_COLLATOR.compare(a.name, b.name)"), "participants are sorted alphabetically per phase"],
-            [tracker.includes("this._createContextMenu(") && tracker.includes('".pat-combatant"'), "participant rows have a right-click context menu"],
-            [tracker.includes("_getPATEntryContextOptions()") && tracker.includes('label: "Remover da Cena de Ação"'), "OP2 context menu exposes participant actions"],
+            [tracker.includes("super._getEntryContextOptions?.()") && tracker.includes("super._getCombatContextOptions?.()"), "Foundry native combatant and combat context menus are retained"],
+            [template.includes('class="pat-combatant combatant') && template.includes('data-combatant-id="{{participant.combatantId}}"'), "OP2 rows expose native Combatant identity to Foundry context menus"],
+            [tracker.includes("return NativeTracker.PARTS") && tracker.includes("_renderViewedCombat()"), "native header, navigation and controls remain in the tracker shell"],
+            [tracker.includes('combat.setFlag(MODULE_ID, "trackerMode", mode)') && mirror.includes('trackerMode: "op2"'), "tracker choice is stored per mirrored Combat"],
+            [!main.includes('game.settings.register(MODULE_ID, "trackerMode"') && !mirror.includes('game.settings.get(MODULE_ID, "trackerMode")'), "tracker choice is no longer a world-wide setting"],
+            [mirror.includes("Hooks.on(\"deleteCombat\"") && mirror.includes("game.op2?.encerrarCenaAcao"), "native End Combat closes the linked OP2 Action Scene"],
             [template.includes('data-pat-participant') && template.includes('data-participant-uuid="{{participant.uuid}}"'), "participant rows expose stable UUIDs to the context menu"],
             [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete layout selectors stay removed"]
           ];
