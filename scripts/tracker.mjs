@@ -135,9 +135,69 @@ function getParticipantState(scene, uuid, actor, allStates = null) {
   const statuses = actor?.statuses;
   const hasDeadStatus = Boolean(statuses?.has?.("dead") || statuses?.includes?.("dead"));
   return {
+    // Tracker visibility is independent from TokenDocument.hidden.
+    // Like the native Combat Tracker, this flag hides the row from players,
+    // while the GM continues to see and manage the hidden combatant.
     hidden: saved.hidden ?? Boolean(actor?.token?.hidden),
     defeated: saved.defeated ?? hasDeadStatus
   };
+}
+
+function getParticipantCanvasToken(uuid) {
+  let document;
+  try { document = fromUuidSync(uuid); }
+  catch (error) {
+    console.warn(MODULE_ID + " | não foi possível localizar o token para ping", error);
+    return null;
+  }
+
+  // A TokenDocument UUID identifies the exact token instance, including
+  // unlinked/synthetic actors. Prefer its rendered placeable on the active Scene.
+  const tokenDocument = document?.documentName === "Token"
+    ? document
+    : document?.actor?.token ?? document?.token ?? null;
+  if (tokenDocument) {
+    if (tokenDocument.parent?.id !== canvas.scene?.id) return null;
+    const placeable = tokenDocument.object ?? canvas.tokens?.get(tokenDocument.id);
+    if (placeable?.center) return placeable;
+    const gridSize = canvas.grid?.size ?? 1;
+    return {
+      center: {
+        x: tokenDocument.x + (tokenDocument.width * gridSize) / 2,
+        y: tokenDocument.y + (tokenDocument.height * gridSize) / 2
+      },
+      document: tokenDocument
+    };
+  }
+
+  // An Actor UUID may correspond to a linked token on the viewed Scene.
+  // The tracker participant is the Actor, so choose one matching placeable.
+  const actor = document?.documentName === "Actor" ? document : document?.actor;
+  if (!actor) return null;
+  return canvas.tokens?.placeables?.find(token =>
+    token.actor?.uuid === actor.uuid || token.document?.actorId === actor.id
+  ) ?? null;
+}
+
+async function pingParticipant(tracker, uuid) {
+  if (!canvas?.ready || !canvas.scene) {
+    ui.notifications.warn("Não há uma cena ativa para pingar este combatente.");
+    return;
+  }
+
+  const combatant = await getMirrorCombatant(activeScene(), uuid);
+  if (combatant && typeof tracker._onPingCombatant === "function") {
+    const pinged = await tracker._onPingCombatant(combatant);
+    if (pinged !== false) return;
+  }
+
+  const token = getParticipantCanvasToken(uuid);
+  if (!token?.center) {
+    ui.notifications.warn("Não foi encontrado um token deste participante na cena atual.");
+    return;
+  }
+  if (!game.user.isGM && token.document?.hidden) return;
+  await canvas.ping(token.center);
 }
 
 function getStatusIcons(actor) {
@@ -433,6 +493,17 @@ export function registerTracker() {
           return;
         }
         const uuid = button.dataset.participantUuid;
+        if (action === "ping") {
+          if (uuid) {
+            try {
+              await pingParticipant(this, uuid);
+            } catch (error) {
+              console.error(MODULE_ID + " | falha ao pingar combatente", { uuid, error });
+              ui.notifications.error("Paranormal Action Tracker: não foi possível pingar este combatente.");
+            }
+          }
+          return;
+        }
         const scene = activeScene();
         if (!game.user.isGM || !scene || !uuid) return;
         if (action === "toggle-acted") return toggleActed(scene, uuid);
