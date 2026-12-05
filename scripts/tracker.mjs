@@ -1,4 +1,4 @@
-import { syncCombatMirror } from "./combat-mirror.mjs";
+import { syncCombatMirror, importNativeParticipantStates } from "./combat-mirror.mjs";
 
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
