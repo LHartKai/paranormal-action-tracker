@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${ { github.ref } }
   cancel-in-progress: false
 
 jobs:
@@ -36,10 +36,16 @@ jobs:
 
     steps:
       - name: Checkout source branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
 
       - name: Configure Git identity
         run: |
@@ -54,66 +60,98 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           git fetch --tags --force
-
-          CURRENT=$(node -p "require('./module.json').version")
+          CURRENT=$(node -p "JSON.parse(require('fs').readFileSync('module.json', 'utf8')).version")
           LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
           TAG_VERSION="${LATEST_TAG#v}"
 
           node - "$CURRENT" "$TAG_VERSION" "$BUMP" "$PRERELEASE" "$REPOSITORY" <<'NODE'
           const fs = require("fs");
           let [current, tagVersion, bump, prerelease, repository] = process.argv.slice(2);
+
           const parse = version => {
             const match = version.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/);
-            if (!match) throw new Error(`Invalid semantic version: ${version}`);
-            return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), suffix: match[4] ?? "" };
+            if (!match) throw new Error("Invalid semantic version: " + version);
+            return {
+              major: Number(match[1]),
+              minor: Number(match[2]),
+              patch: Number(match[3]),
+              suffix: match[4] ?? ""
+            };
           };
+
           if (tagVersion) {
             const a = parse(current);
             const b = parse(tagVersion);
             const coreOrder = (b.major - a.major) || (b.minor - a.minor) || (b.patch - a.patch);
             const tagIsNewer = coreOrder > 0 ||
               (coreOrder === 0 && a.suffix && !b.suffix) ||
-              (coreOrder === 0 && a.suffix && b.suffix && b.suffix.localeCompare(a.suffix, undefined, { numeric: true }) > 0);
+              (coreOrder === 0 && a.suffix && b.suffix &&
+                b.suffix.localeCompare(a.suffix, undefined, { numeric: true }) > 0);
             if (tagIsNewer) current = tagVersion;
           }
-          const match = current.match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/);
-          if (!match) throw new Error(`Invalid semantic version: ${current}`);
 
-          let [, major, minor, patch, suffix] = match;
-          major = Number(major);
-          minor = Number(minor);
-          patch = Number(patch);
-
+          const parsed = parse(current);
+          let { major, minor, patch, suffix } = parsed;
           let next;
+
           if (bump === "promote") {
             if (!suffix) throw new Error("The current version is not a prerelease; there is no beta suffix to promote.");
             if (prerelease === "true") throw new Error("Promotion is a stable release. Select channel 'stable'.");
-            next = `${major}.${minor}.${patch}`;
+            next = major + "." + minor + "." + patch;
           } else {
             if (bump === "major") { major++; minor = 0; patch = 0; }
             else if (bump === "minor") { minor++; patch = 0; }
             else if (bump === "patch") { patch++; }
-            else throw new Error(`Unknown bump type: ${bump}`);
+            else throw new Error("Unknown bump type: " + bump);
 
-            next = `${major}.${minor}.${patch}`;
+            next = major + "." + minor + "." + patch;
             if (prerelease === "true") next += "-beta.1";
           }
 
           const manifest = JSON.parse(fs.readFileSync("module.json", "utf8"));
           if (manifest.id !== "paranormal-action-tracker") {
-            throw new Error(`Unexpected module id: ${manifest.id}`);
+            throw new Error("Unexpected module id: " + manifest.id);
           }
           manifest.version = next;
-          manifest.manifest = `https://github.com/${repository}/releases/latest/download/module.json`;
-          manifest.download = `https://github.com/${repository}/releases/download/v${next}/paranormal-action-tracker.zip`;
+          manifest.manifest = "https://github.com/" + repository + "/releases/latest/download/module.json";
+          manifest.download = "https://github.com/" + repository +
+            "/releases/download/v" + next + "/paranormal-action-tracker.zip";
           manifest.compatibility ??= { minimum: "13" };
           manifest.compatibility.verified = "14";
           fs.writeFileSync("module.json", JSON.stringify(manifest, null, 2) + "\n");
 
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${next}\ntag=v${next}\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, "version=" + next + "\ntag=v" + next + "\n");
+          console.log("Prepared release version " + next);
           NODE
 
-      - name: Commit version update when needed
+      - name: Validate module and smoke tests
+        run: |
+          node --check scripts/main.mjs
+          node --check scripts/tracker.mjs
+          node --check scripts/combat-mirror.mjs
+          node --check scripts/participant-states.mjs
+          node --check tests/participant-states-smoke.mjs
+          node --check tests/validate-module.mjs
+          node -e "const m = JSON.parse(require('fs').readFileSync('module.json', 'utf8')); if (m.id !== 'paranormal-action-tracker' || m.version !== '${{ steps.version.outputs.version }}' || !m.manifest || !m.download) process.exit(1);"
+          test -f styles/tracker.css
+          test -f templates/header.hbs
+          test -f templates/tracker.hbs
+          test -f templates/footer.hbs
+          node tests/participant-states-smoke.mjs
+          node tests/validate-module.mjs
+
+      - name: Package Foundry module
+        run: |
+          rm -rf dist paranormal-action-tracker.zip
+          mkdir -p dist/paranormal-action-tracker
+          rsync -a --exclude='.git' --exclude='.github' --exclude='dist' --exclude='tests' --exclude='.gitignore' ./ dist/paranormal-action-tracker/
+          cd dist
+          zip -qr "../paranormal-action-tracker.zip" paranormal-action-tracker
+          cd ..
+          unzip -t paranormal-action-tracker.zip
+          unzip -p paranormal-action-tracker.zip paranormal-action-tracker/module.json | node -e "let data=''; process.stdin.on('data', chunk => data += chunk); process.stdin.on('end', () => { const m = JSON.parse(data); if (m.id !== 'paranormal-action-tracker' || m.version !== '${{ steps.version.outputs.version }}') process.exit(1); console.log('Package manifest verified: ' + m.version); });"
+
+      - name: Commit version update after successful validation
         run: |
           git add module.json
           if git diff --cached --quiet; then
@@ -123,68 +161,10 @@ jobs:
             git push origin "HEAD:${{ github.ref_name }}"
           fi
 
-      - name: Validate module and smoke checks
-        run: |
-          node --check scripts/main.mjs
-          node --check scripts/tracker.mjs
-          node --check scripts/combat-mirror.mjs
-          node -e "const m = JSON.parse(require('fs').readFileSync('module.json', 'utf8')); if (m.id !== 'paranormal-action-tracker' || !m.esmodules?.includes('scripts/main.mjs')) process.exit(1);"
-          test -f styles/tracker.css
-          test -f templates/header.hbs
-          test -f templates/tracker.hbs
-          test -f templates/footer.hbs
-
-          node <<'NODE'
-          const fs = require("fs");
-          const css = fs.readFileSync("styles/tracker.css", "utf8");
-          const tracker = fs.readFileSync("scripts/tracker.mjs", "utf8");
-          const template = fs.readFileSync("templates/tracker.hbs", "utf8");
-          const mirror = fs.readFileSync("scripts/combat-mirror.mjs", "utf8");
-          const trackerTemplate = fs.readFileSync("templates/tracker.hbs", "utf8");
-
-          const checks = [
-            [tracker.includes('classes: ["pat-op2-round-part"]'), "tracker PART must have its own layout class"],
-            [tracker.includes('scrollable: [""]'), "ApplicationV2 must persist scrolling on the tracker PART root"],
-            [tracker.includes('classes: ["pat-op2-header-part"]') && tracker.includes('classes: ["pat-op2-footer-part"]'), "header and footer PART classes are missing"],
-            [tracker.includes("this.active && !this.isPopout"), "OP2 layout must only be enabled for the active sidebar tab"],
-            [tracker.includes("_onActivate()") && tracker.includes("_onDeactivate()"), "OP2 layout must follow sidebar activation/deactivation"],
-            [template.startsWith('<div class="pat-round-scroll">'), "tracker template must have one round-scoped root"],
-            [css.includes("#combat.pat-op2-layout .pat-op2-round-part") && css.includes("overflow-y: auto"), "round PART must be the actual vertical scroll container"],
-            [css.includes("#combat.pat-op2-layout .pat-op2-header-part") && css.includes("#combat.pat-op2-layout .pat-op2-footer-part"), "header/footer must stay outside the scroll container"],
-            [!css.includes(".pat-tracker-layout") && !css.includes("pat-tracker-scroll"), "obsolete parent/generic scroll selectors must be removed"],
-            [!/\b(?:62|60)d?vh\b/.test(css), "fixed viewport-height scroll limits must not return"],
-            [tracker.includes("scheduleTrackerRender") && tracker.includes("clearTimeout"), "tracker renders must be coalesced"],
-            [tracker.includes("if (!relevantTokenUpdate(changes)) return;"), "token movement/irrelevant updates must not re-render the tracker"],
-            [tracker.includes("isParticipantDocument(effect, activeScene())"), "effect updates must be restricted to current combat participants"],
-            [tracker.includes("CLEANED_LAYOUT.has(root)"), "legacy DOM cleanup must run once per root"],
-            [!tracker.includes("const refreshEffects = () =>") && !tracker.includes("ui.combat?.render({ force: true })"), "unfiltered direct tracker renders must not return"],
-            [mirror.includes("if (Object.keys(changes).length > 1) update.push(changes)"), "native Combatant sync must update only changed fields"],
-            [mirror.includes("hasRelevantSceneChange(changes)"), "native mirror sync must ignore unrelated Action Scene updates"],
-            [!mirror.slice(mirror.indexOf("export async function getMirrorCombatant"), mirror.indexOf("export async function saveMirrorCombatantState")).includes("syncCombatMirror"), "row state lookup must not trigger a full native mirror sync"],
-            [tracker.includes('action === "ping"') && tracker.includes("canvas.ping(token.center)"), "participant ping must use native CombatTracker or Canvas ping"],
-            [trackerTemplate.includes('data-pat-action="ping"') && trackerTemplate.includes("fa-bullseye"), "participant rows must render a ping control"],
-            [tracker.includes("if (!game.user.isGM && state.hidden) return null;"), "hidden participants must be filtered from player tracker views"],
-            [tracker.includes('scene.setFlag(MODULE_ID, "participantStates", states)'), "participant visibility must persist on the Action Scene"],
-            [tracker.includes("Ocultar no Combat Tracker dos jogadores") || tracker.includes("Ocultar participante dos jogadores") || tracker.includes("Ocultar no Combat Tracker"), "visibility control must describe tracker-only hiding"]
-          ];
-          const failures = checks.filter(([passed]) => !passed);
-          for (const [passed, message] of checks) console.log(`${passed ? "PASS" : "FAIL"}: ${message}`);
-          if (failures.length) process.exit(1);
-          NODE
-
-      - name: Package Foundry module
-        run: |
-          mkdir -p dist/paranormal-action-tracker
-          rsync -a --exclude='.git' --exclude='.github' --exclude='dist' --exclude='tests' --exclude='.gitignore' ./ dist/paranormal-action-tracker/
-          cd dist
-          zip -r "../paranormal-action-tracker.zip" paranormal-action-tracker
-          cd ..
-
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
           PRERELEASE: ${{ inputs.channel == 'beta' }}
         run: |
           NOTES_ARGS=()
