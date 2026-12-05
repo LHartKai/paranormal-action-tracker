@@ -258,9 +258,19 @@ export function registerTracker() {
     _syncOP2TabLayout() {
       const root = this.element;
       if (!root) return;
-      // Only style the Combat sidebar tab itself, and only while it is active.
-      // Never apply flex/overflow styles to a shared parent: that can force an
-      // inactive sidebar tab to remain visible beside other tabs.
+
+      // Remove classes left behind by earlier builds which styled the tab's
+      // parent instead of the Combat tab. These legacy classes could override
+      // Foundry's inactive-tab visibility rules.
+      root.classList.remove("pat-tracker-layout");
+      root.parentElement?.classList.remove("pat-tracker-layout");
+      root.querySelectorAll(".pat-tracker-header-part, .pat-tracker-body-part, .pat-tracker-footer-part")
+        .forEach(part => {
+          part.classList.remove("pat-tracker-header-part", "pat-tracker-body-part", "pat-tracker-footer-part");
+        });
+
+      // Only the active Combat sidebar tab receives the flex layout. Inactive
+      // tabs retain Foundry's native display/visibility behavior.
       const enabled = op2Mode() && this.active && !this.isPopout;
       root.classList.toggle("pat-op2-layout", enabled);
     }
