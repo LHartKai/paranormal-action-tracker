@@ -99,7 +99,7 @@ async function switchMode(tracker, mode) {
     ui.notifications.warn("Somente o Mestre pode alternar o Combat Tracker.");
     return;
   }
-  if (mode === "native") await syncCombatMirror();
+  if (mode === "native") await syncCombatMirror({ force: true });
   await game.settings.set(MODULE_ID, "trackerMode", mode);
   await tracker.render({ force: true });
 }
