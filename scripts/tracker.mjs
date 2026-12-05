@@ -557,7 +557,7 @@ export function registerTracker() {
   };
 
   function combatForCurrentParts() {
-    return ui?.combat?.viewed ?? combatForPartsRender ?? game.combat ?? null;
+    return combatForPartsRender ?? ui?.combat?.viewed ?? game.combat ?? null;
   }
 
   class ParanormalActionCombatTracker extends NativeTracker {
@@ -573,20 +573,21 @@ export function registerTracker() {
     }
 
     async _prepareContext(options) {
-      if (!isOP2Combat(this.viewed)) return super._prepareContext(options);
-      const context = prepareContext(actionSceneForCombat(this.viewed), this.viewed);
-      context.combatTabs = (this.combats ?? []).map((combat, index) => ({
-        id: combat.id,
+      const combat = combatForCurrentParts() ?? this.viewed;
+      if (!isOP2Combat(combat)) return super._prepareContext(options);
+      const context = prepareContext(actionSceneForCombat(combat), combat);
+      context.combatTabs = (this.combats ?? []).map((entry, index) => ({
+        id: entry.id,
         label: String(index + 1),
-        isViewed: combat.id === this.viewed?.id,
-        title: combat.name ?? ("Combate " + (index + 1)),
-        mode: trackerModeForCombat(combat)
+        isViewed: entry.id === combat.id,
+        title: entry.name ?? ("Combate " + (index + 1)),
+        mode: trackerModeForCombat(entry)
       }));
       return context;
     }
 
     async _preparePartContext(partId, context, options) {
-      if (isOP2Combat(this.viewed)) return context;
+      if (isOP2Combat(combatForCurrentParts() ?? this.viewed)) return context;
       return super._preparePartContext(partId, context, options);
     }
 
