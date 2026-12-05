@@ -27,6 +27,7 @@ const checks = [
   [stateStore.includes('"%2E"') && stateStore.includes("participantStateFlagKey") && stateStore.includes("readLegacyPath"), "participant UUIDs use dot-safe keys with legacy migration support"],
   [tracker.includes("await combatant.update({ [key]: nextValue })") && tracker.indexOf("const updatedScene = await scene.setFlag") < tracker.indexOf("await combatant.update({ [key]: nextValue })"), "the Action Scene is updated before the native Combatant mirror"],
   [css.includes(".pat-combatant.is-hidden"), "hidden participants have a clear GM visual state"],
+  [css.includes(".pat-combat-header-menu") && css.includes("max-height: calc(100vh - 1rem)") && css.includes("max-width: min(18rem, calc(100vw - 1rem))"), "combat context menu is constrained to the viewport"],
   [tracker.includes('new Intl.Collator("pt-BR"') && tracker.includes("ACTOR_NAME_COLLATOR.compare(a.name, b.name)"), "participants are sorted alphabetically per phase"],
   [tracker.includes("super._getEntryContextOptions?.()") && tracker.includes("super._getCombatContextOptions?.()"), "Foundry native combatant and combat context menus are retained"],
   [template.includes('class="pat-combatant combatant') && template.includes('data-combatant-id="{{participant.combatantId}}"'), "OP2 rows expose native Combatant identity to Foundry context menus"],
