@@ -4,6 +4,7 @@ const tracker = read("scripts/tracker.mjs");
 const mirror = read("scripts/combat-mirror.mjs");
 const css = read("styles/tracker.css");
 const template = read("templates/tracker.hbs");
+const header = read("templates/header.hbs");
 const stateStore = read("scripts/participant-states.mjs");
 const main = read("scripts/main.mjs");
 const readme = read("README.md");
@@ -29,7 +30,11 @@ const checks = [
   [tracker.includes('new Intl.Collator("pt-BR"') && tracker.includes("ACTOR_NAME_COLLATOR.compare(a.name, b.name)"), "participants are sorted alphabetically per phase"],
   [tracker.includes("super._getEntryContextOptions?.()") && tracker.includes("super._getCombatContextOptions?.()"), "Foundry native combatant and combat context menus are retained"],
   [template.includes('class="pat-combatant combatant') && template.includes('data-combatant-id="{{participant.combatantId}}"'), "OP2 rows expose native Combatant identity to Foundry context menus"],
-  [tracker.includes("return NativeTracker.PARTS") && tracker.includes("_renderViewedCombat()"), "native header, navigation and controls remain in the tracker shell"],
+  [tracker.includes("return NativeTracker.PARTS") && tracker.includes('pat-op2-injected-header') && tracker.includes('templates/header.hbs'), "original OP2 header is rendered for OP2 combats without replacing native combat rendering"],
+  [header.includes('class="pat-header"') && header.includes("pat-brand-mark") && header.includes("pat-round-panel"), "original OP2 header branding, round and phase layout are retained"],
+  [header.includes('data-action="trackerSettings"') && header.includes('data-action="createCombat"'), "native Combat Tracker Settings and Create Combat actions are added to the OP2 header"],
+  [tracker.includes('data-pat-combat-menu') && tracker.includes("menu.render(button)") && tracker.includes("this._getCombatContextOptions()"), "three-dot button opens the native Combat context menu"],
+  [header.includes("pat-combat-tabs") && tracker.includes("combat.activate()") && tracker.includes("trackerModeIcon"), "combat navigation lists encounters and preserves each Combat's own tracker mode"],
   [tracker.includes('combat.setFlag(MODULE_ID, "trackerMode", mode)') && mirror.includes('trackerMode: "op2"'), "tracker choice is stored per mirrored Combat"],
   [!mirror.slice(mirror.indexOf("async function createMirror"), mirror.indexOf("async function findMirror")).includes("scene:") && mirror.includes("sceneLinkChoiceMade"), "OP2 mirrors are unlinked by default and allow native scene linking"],
   [mirror.includes("await combat.update({ scene: null })") && mirror.includes('combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true)'), "legacy auto-linked mirrors are migrated once to unlinked Combats"],
