@@ -21,13 +21,13 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 - Menu de contexto ao clicar com o botão direito em um participante, criado com a API `ApplicationV2._createContextMenu` do Foundry v14. Inclui abrir ficha, pingar, centralizar a câmera, marcar/desmarcar ação, ocultar/mostrar, marcar como derrotado, mover entre fases e remover da Cena de Ação. As ações administrativas aparecem somente para o GM.
 - Marcar/desmarcar ação escreve no campo oficial `system.agiram` da Cena de Ação; ao marcar, registra a fase atual. Desmarcar remove os registros daquele participante na rodada.
 - Oculto e derrotado são guardados em `flags.paranormal-action-tracker.participantStates`, sem alterar PV ou dados permanentes da ficha. Participantes ocultos não aparecem para jogadores, mas continuam visíveis ao GM.
-- Os estados oculto/derrotado são espelhados para `Combatant.hidden` e `Combatant.defeated`; os controles OP2 atualizam esses documentos e importam os valores de volta às flags da Cena de Ação.
+- Os estados oculto/derrotado são espelhados para `Combatant.hidden` e `Combatant.defeated`; os controles OP2 atualizam esses documentos e importam os valores de volta às flags da Cena de Ação. Os registros usam chaves de UUID sem pontos para evitar que o Foundry interprete UUIDs como caminhos de atualização; formatos antigos são lidos e migrados ao salvar.
 - Efeitos ativos são mostrados em pequenos ícones abaixo do estado do participante, respeitando efeitos desativados e `showIcon: 0`.
 - Drag and drop para mover/reordenar participantes. Segurar Ctrl durante o arraste cria uma presença adicional em outra fase, útil para exceções.
 - Avanço de fase/rodada por meio de `game.op2.avancarCena(cena)`, chamando a função real exposta pelo sistema.
 - Layout visual salvo em `flags.paranormal-action-tracker.phaseLayout`, sem alterar `system.agiram`.
 - Espelho de combate nativo: cria/atualiza um documento `Combat` por Cena de Ação ativa e mantém documentos `Combatant` para os UUIDs de participantes. Usa referências de Actor e Token/Scene quando disponíveis.
-- O espelho nativo só é criado quando o GM seleciona o tracker padrão. A criação já inclui os Combatants incorporados e só ativa o encontro depois de confirmar que há participantes.
+- O espelho nativo só é criado quando o GM seleciona o tracker padrão. O documento `Combat` é criado primeiro; os `Combatants` são adicionados em seguida e o encontro só é ativado depois de confirmar que há participantes. O ciclo de eventos de turno é ignorado exclusivamente para Combats identificados como espelhos OP2, pois a resolução é simultânea por fase.
 - Quando o modo nativo está selecionado, o espelho é atualizado ao iniciar/alterar a Cena de Ação e antes da alternância.
 - Apenas o GM escreve no espelho, reorganiza participantes e controla o avanço.
 
