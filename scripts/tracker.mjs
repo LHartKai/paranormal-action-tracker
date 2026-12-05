@@ -831,7 +831,7 @@ export function registerTracker() {
             await this._patCombatHeaderMenu?.close();
             this._patCombatHeaderMenu = new ContextMenu(
               document.body,
-              ".pat-combat-header-menu",
+              ".pat-combat-menu-trigger",
               this._getCombatContextOptions(),
               {
                 fixed: true,
