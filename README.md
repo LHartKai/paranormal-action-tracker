@@ -2,7 +2,7 @@
 
 Módulo para integrar a Cena de Ação do **Ordem Paranormal 2** ao Combat Tracker do Foundry VTT.
 
-## Estado atual — 0.2.5 (alvo Foundry v14 verificado; espelho nativo em validação)
+## Estado atual — próxima Beta (controles por participante e efeitos)
 
 Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibility.verified: "14"`, com base na execução real do tracker OP2 no Foundry v14.365 e na validação de sintaxe/manifesto do pipeline. O fluxo de espelho para o Combat Tracker nativo continua exigindo teste funcional dedicado.
 
@@ -14,7 +14,12 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 - Jogadores não veem nem podem acionar os controles de alternância.
 - Interface OP2 vertical, fina e adequada à sidebar.
 - As três fases ficam **sempre expandidas**, uma abaixo da outra: **Geral**, **Ataques à Distância** e **Corpo a Corpo**.
-- Participantes em linhas compactas, com retrato, nome e indicação de ação registrada.
+- Participantes em linhas compactas, com retrato, nome, estado da ação e ícones de efeitos ativos.
+- Controles exclusivos do GM em cada participante: marcar/desmarcar **Já agiu**, ocultar/mostrar no tracker para jogadores e marcar/desmarcar como derrotado.
+- Marcar/desmarcar ação escreve no campo oficial `system.agiram` da Cena de Ação; ao marcar, registra a fase atual. Desmarcar remove os registros daquele participante na rodada.
+- Oculto e derrotado são guardados em `flags.paranormal-action-tracker.participantStates`, sem alterar PV ou dados permanentes da ficha. Participantes ocultos não aparecem para jogadores, mas continuam visíveis ao GM.
+- Os estados oculto/derrotado são espelhados para `Combatant.hidden` e `Combatant.defeated` no modo nativo e importados de volta ao retornar ao OP2 Tracker.
+- Efeitos ativos são mostrados em pequenos ícones abaixo do estado do participante, respeitando efeitos desativados e `showIcon: 0`.
 - Drag and drop para mover/reordenar participantes. Segurar Ctrl durante o arraste cria uma presença adicional em outra fase, útil para exceções.
 - Avanço de fase/rodada por meio de `game.op2.avancarCena(cena)`, chamando a função real exposta pelo sistema.
 - Layout visual salvo em `flags.paranormal-action-tracker.phaseLayout`, sem alterar `system.agiram`.
@@ -32,10 +37,10 @@ A Cena de Ação do Ordem Paranormal 2 continua sendo a **fonte de verdade** par
 ### Limitações e testes pendentes
 
 - Teste real no Foundry v14 e v13, incluindo alternância global vista por GM e jogadores, reload do mundo, tokens vinculados e não vinculados, atores sem token e múltiplas instâncias do mesmo NPC.
-- Validar a alternância para o tracker nativo após a correção da criação do Combat com participantes incorporados; conferir tokens sem vínculo, atores sem token e múltiplas instâncias do mesmo NPC.
+- Testar no Foundry v14.365 os controles de ação, ocultar/mostrar, derrotado, efeitos ativos e sincronização dos estados ao alternar entre OP2 e o tracker nativo; conferir também tokens sem vínculo, atores sem token e NPCs duplicados.
 - A integração com módulos de terceiros permanece fora do escopo.
 - Your Turn!, Carousel Combat Tracker e demais integrações externas continuam adiados.
-- Foundry v14 está marcado como verificado para a execução do OP2 Tracker; a v13 continua como alvo não verificado.
+- Foundry v14 está marcado como verificado para a execução do OP2 Tracker; a v13 continua como alvo não verificado. Os novos controles e a importação de estados do tracker nativo ainda precisam de validação prática.
 
 ## Instalação para desenvolvimento
 
@@ -60,3 +65,13 @@ Ative o módulo em um mundo que use `ordem-paranormal-2e` e abra a aba Combate. 
 - O workflow publica o manifesto com o nome real `module.json` (não apenas um rótulo de asset).
 - Para disparar uma release estável por push, use o marcador `[release-paranormal-action-tracker-stable]` na mensagem do commit.
 - O marcador `[release-paranormal-action-tracker]` sem o sufixo `-stable` continua publicando uma prerelease Beta.
+
+
+### Controles dos participantes
+
+- **✓ Já agiu:** alterna a presença do participante em `system.agiram` na rodada atual. A marcação é informativa e não bloqueia ações, seguindo a regra do sistema.
+- **Olho:** oculta ou mostra a linha do participante para os jogadores. O GM continua vendo a linha e o estado.
+- **Caveira:** marca o participante como derrotado visualmente, sem reduzir PV nem alterar a ficha.
+- **Ícones de efeito:** exibem efeitos ativos do Actor/Token. São indicadores visuais; a aplicação e remoção dos efeitos continua sendo feita pelas ferramentas normais do Foundry/sistema.
+
+Os estados de oculto/derrotado usam flags da Cena de Ação para permanecer associados ao UUID do participante, inclusive quando a mesma criatura-modelo tem várias instâncias independentes.
