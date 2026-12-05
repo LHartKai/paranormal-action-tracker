@@ -290,7 +290,8 @@ export function registerTracker() {
     }
     _onDeactivate() {
       super._onDeactivate();
-      this.element?.classList.remove("pat-op2-layout");
+      // Re-run the cleanup after Foundry changes the active tab state.
+      this._syncOP2TabLayout();
     }
     _bindPATEvents() {
       const root = this.element;
