@@ -61,17 +61,19 @@ function actorForDocument(document) {
 }
 
 function participantReferences(scene) {
-  if (!scene) return { uuids: new Set(), actorUuids: new Set() };
+  if (!scene) return { uuids: new Set(), actorUuids: new Set(), documents: new Map() };
   const participants = scene.system.participantes ?? [];
   if (participantReferenceCache?.scene === scene && participantReferenceCache.participants === participants) {
     return participantReferenceCache;
   }
   const uuids = new Set(participants);
   const actorUuids = new Set();
+  const documents = new Map();
   for (const uuid of participants) {
     try {
       const document = fromUuidSync(uuid);
       if (!document) continue;
+      documents.set(uuid, document);
       uuids.add(document.uuid);
       const actor = actorForDocument(document);
       if (actor?.uuid) actorUuids.add(actor.uuid);
@@ -79,7 +81,7 @@ function participantReferences(scene) {
       // Missing participant UUIDs are skipped here and handled by the row renderer.
     }
   }
-  participantReferenceCache = { scene, participants, uuids, actorUuids };
+  participantReferenceCache = { scene, participants, uuids, actorUuids, documents };
   return participantReferenceCache;
 }
 
@@ -117,6 +119,8 @@ function activeScene() {
 
 function resolveActor(uuid) {
   try {
+    const cached = participantReferences(activeScene()).documents?.get(uuid);
+    if (cached) return cached?.actor ?? cached;
     const doc = fromUuidSync(uuid);
     return doc?.actor ?? doc ?? null;
   } catch (error) {
@@ -125,8 +129,8 @@ function resolveActor(uuid) {
   }
 }
 
-function getParticipantState(scene, uuid, actor) {
-  const allStates = scene.getFlag(MODULE_ID, "participantStates") ?? {};
+function getParticipantState(scene, uuid, actor, allStates = null) {
+  allStates ??= scene.getFlag(MODULE_ID, "participantStates") ?? {};
   const saved = allStates[uuid] ?? {};
   const statuses = new Set(actor?.statuses ?? []);
   return {
@@ -137,21 +141,24 @@ function getParticipantState(scene, uuid, actor) {
 
 function getStatusIcons(actor) {
   const icons = new Map();
+  const seenImages = new Set();
   for (const effect of actor?.effects ?? []) {
     if (effect.disabled || effect.isSuppressed || Number(effect.showIcon) === 0) continue;
     const img = effect.img;
     if (!img) continue;
     const key = effect.id ?? img;
     icons.set(key, { img, name: effect.name ?? "Efeito" });
+    seenImages.add(img);
   }
 
   for (const statusId of actor?.statuses ?? []) {
     const status = CONFIG.statusEffects?.[statusId];
     const img = status?.img ?? status?.icon;
-    if (!img) continue;
-    if ([...icons.values()].some(icon => icon.img === img)) continue;
+    if (!img || seenImages.has(img)) continue;
     const label = status.name ?? status.label ?? statusId;
     icons.set(statusId, { img, name: game.i18n.localize(label) });
+    seenImages.add(img);
+    if (icons.size >= 8) break;
   }
   return [...icons.values()].slice(0, 8);
 }
@@ -228,13 +235,20 @@ function prepareContext() {
 
   const layout = phaseLayout(scene);
   const acted = scene.system.agiram ?? [];
+  const actionsByActor = new Map();
+  for (const action of acted) {
+    const entries = actionsByActor.get(action.ator) ?? [];
+    entries.push(action);
+    actionsByActor.set(action.ator, entries);
+  }
+  const savedStates = scene.getFlag(MODULE_ID, "participantStates") ?? {};
   const phases = PHASES.map(phase => {
     const participants = layout.phases[phase.key].map(uuid => {
       const actor = resolveActor(uuid);
       if (!actor) return null;
-      const state = getParticipantState(scene, uuid, actor);
+      const state = getParticipantState(scene, uuid, actor, savedStates);
       if (!game.user.isGM && state.hidden) return null;
-      const actions = acted.filter(entry => entry.ator === uuid);
+      const actions = actionsByActor.get(uuid) ?? [];
       const actionPhases = [...new Set(actions.map(entry => PHASE_LABELS[entry.fase]).filter(Boolean))];
       return {
         uuid,
