@@ -1,4 +1,6 @@
-import { syncCombatMirror, importNativeParticipantStates } from "./combat-mirror.mjs";
+import {
+  syncCombatMirror, importNativeParticipantStates, getMirrorCombatant, saveMirrorCombatantState
+} from "./combat-mirror.mjs";
 
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
@@ -72,15 +74,33 @@ async function toggleActed(scene, uuid) {
   ui.combat?.render({ force: true });
 }
 
-async function toggleParticipantState(scene, uuid, key) {
+async function toggleParticipantState(tracker, scene, uuid, key) {
   if (!game.user?.isGM || !["hidden", "defeated"].includes(key)) return;
   if (!(scene.system.participantes ?? []).includes(uuid)) return;
 
-  const actor = resolveActor(uuid);
-  const current = getParticipantState(scene, uuid, actor);
-  const allStates = foundry.utils.deepClone(scene.getFlag(MODULE_ID, "participantStates") ?? {});
-  allStates[uuid] = { ...(allStates[uuid] ?? {}), [key]: !current[key] };
-  await scene.setFlag(MODULE_ID, "participantStates", allStates);
+  const combatant = await getMirrorCombatant(scene, uuid);
+  if (!combatant) {
+    throw new Error("Não foi possível localizar o Combatant espelhado deste participante.");
+  }
+
+  if (key === "hidden") {
+    if (typeof tracker._onToggleHidden === "function") {
+      await tracker._onToggleHidden(combatant);
+    } else {
+      await combatant.update({ hidden: !combatant.hidden });
+    }
+  } else {
+    const previous = Boolean(combatant.defeated ?? combatant.isDefeated);
+    if (typeof tracker._onToggleDefeatedStatus === "function") {
+      await tracker._onToggleDefeatedStatus(combatant);
+    }
+    // Some system/token combinations have no canvas Token object. Preserve the
+    // native Combatant defeated state even when the core token effect is absent.
+    const current = Boolean(combatant.defeated ?? combatant.isDefeated);
+    if (current === previous) await combatant.update({ defeated: !previous });
+  }
+
+  await saveMirrorCombatantState(scene, combatant);
   ui.combat?.render({ force: true });
 }
 
@@ -262,8 +282,15 @@ export function registerTracker() {
         const scene = activeScene();
         if (!game.user.isGM || !scene || !uuid) return;
         if (action === "toggle-acted") return toggleActed(scene, uuid);
-        if (action === "toggle-hidden") return toggleParticipantState(scene, uuid, "hidden");
-        if (action === "toggle-defeated") return toggleParticipantState(scene, uuid, "defeated");
+        if (action === "toggle-hidden" || action === "toggle-defeated") {
+          try {
+            await toggleParticipantState(this, scene, uuid, action === "toggle-hidden" ? "hidden" : "defeated");
+          } catch (error) {
+            console.error(MODULE_ID + " | falha ao alterar estado do participante", { action, uuid, error });
+            ui.notifications.error("Paranormal Action Tracker: não foi possível alterar esse estado. Consulte o console.");
+          }
+          return;
+        }
       });
 
       root.addEventListener("dragstart", event => {
