@@ -324,7 +324,9 @@ function prepareContext() {
         canDrag: game.user.isGM,
         canControl: game.user.isGM,
         actedTitle: actions.length ? "Desmarcar como já agiu" : "Marcar como já agiu",
-        hiddenTitle: state.hidden ? "Mostrar participante aos jogadores" : "Ocultar participante dos jogadores",
+        hiddenTitle: state.hidden
+          ? "Mostrar no Combat Tracker dos jogadores"
+          : "Ocultar no Combat Tracker dos jogadores",
         defeatedTitle: state.defeated ? "Desmarcar como derrotado" : "Marcar como derrotado"
       };
     }).filter(Boolean);
@@ -339,7 +341,7 @@ function prepareContext() {
     round: scene.system.rodada,
     currentPhaseLabel: PHASE_LABELS[scene.system.fase] ?? "Fase não identificada",
     isLastPhase: scene.system.fase === "corpo", phases,
-    dragHint: game.user.isGM ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar ou derrotar participantes." : ""
+    dragHint: game.user.isGM ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar dos jogadores, derrotar ou pingar participantes." : ""
   };
 }
 
