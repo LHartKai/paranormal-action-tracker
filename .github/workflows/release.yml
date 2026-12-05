@@ -140,6 +140,7 @@ jobs:
           const tracker = fs.readFileSync("scripts/tracker.mjs", "utf8");
           const template = fs.readFileSync("templates/tracker.hbs", "utf8");
           const mirror = fs.readFileSync("scripts/combat-mirror.mjs", "utf8");
+          const trackerTemplate = fs.readFileSync("templates/tracker.hbs", "utf8");
 
           const checks = [
             [tracker.includes('classes: ["pat-op2-round-part"]'), "tracker PART must have its own layout class"],
@@ -159,7 +160,12 @@ jobs:
             [!tracker.includes("const refreshEffects = () =>") && !tracker.includes("ui.combat?.render({ force: true })"), "unfiltered direct tracker renders must not return"],
             [mirror.includes("if (Object.keys(changes).length > 1) update.push(changes)"), "native Combatant sync must update only changed fields"],
             [mirror.includes("hasRelevantSceneChange(changes)"), "native mirror sync must ignore unrelated Action Scene updates"],
-            [!mirror.slice(mirror.indexOf("export async function getMirrorCombatant"), mirror.indexOf("export async function saveMirrorCombatantState")).includes("syncCombatMirror"), "row state lookup must not trigger a full native mirror sync"]
+            [!mirror.slice(mirror.indexOf("export async function getMirrorCombatant"), mirror.indexOf("export async function saveMirrorCombatantState")).includes("syncCombatMirror"), "row state lookup must not trigger a full native mirror sync"],
+            [tracker.includes('action === "ping"') && tracker.includes("canvas.ping(token.center)"), "participant ping must use native CombatTracker or Canvas ping"],
+            [trackerTemplate.includes('data-pat-action="ping"') && trackerTemplate.includes("fa-bullseye"), "participant rows must render a ping control"],
+            [tracker.includes("if (!game.user.isGM && state.hidden) return null;"), "hidden participants must be filtered from player tracker views"],
+            [tracker.includes('scene.setFlag(MODULE_ID, "participantStates", states)'), "participant visibility must persist on the Action Scene"],
+            [tracker.includes("Ocultar no Combat Tracker dos jogadores") || tracker.includes("Ocultar participante dos jogadores") || tracker.includes("Ocultar no Combat Tracker"), "visibility control must describe tracker-only hiding"]
           ];
           const failures = checks.filter(([passed]) => !passed);
           for (const [passed, message] of checks) console.log(`${passed ? "PASS" : "FAIL"}: ${message}`);
