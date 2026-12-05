@@ -498,22 +498,62 @@ export function registerTracker() {
   }
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
-  const refreshActor = actor => {
+
+  const sceneRenderFields = [
+    "name", "system.ativa", "system.tipo", "system.rodada", "system.fase",
+    "system.participantes", "system.agiram",
+    `flags.${MODULE_ID}.phaseLayout`, `flags.${MODULE_ID}.participantStates`
+  ];
+  const mirrorSceneFields = [
+    "name", "system.ativa", "system.tipo", "system.rodada", "system.participantes",
+    `flags.${MODULE_ID}.participantStates`
+  ];
+
+  Hooks.on("updateActor", (actor, changes) => {
+    if (actor?.type === "cena-acao") {
+      if (hasAnyChange(changes, ["system.ativa", "system.tipo"])) invalidateActiveSceneCache();
+      else if (hasAnyChange(changes, ["system.participantes"])) participantReferenceCache = null;
+
+      const scene = activeScene();
+      if (scene?.uuid === actor.uuid && hasAnyChange(changes, sceneRenderFields)) scheduleTrackerRender();
+      if (scene?.uuid === actor.uuid && hasAnyChange(changes, mirrorSceneFields)) void syncCombatMirror();
+      return;
+    }
+
     const scene = activeScene();
-    const isParticipant = (scene?.system.participantes ?? []).includes(actor?.uuid);
-    if (actor?.type === "cena-acao" || isParticipant) ui.combat?.render({ force: true });
+    if (!isParticipantDocument(actor, scene)) return;
+    if (!relevantParticipantActorUpdate(changes)) return;
+    scheduleTrackerRender();
+    void syncCombatMirror();
+  });
+
+  const refreshParticipantEffect = effect => {
+    if (isParticipantDocument(effect, activeScene())) scheduleTrackerRender();
   };
-  const refreshEffects = () => { if (op2Mode()) ui.combat?.render({ force: true }); };
-  Hooks.on("updateActor", refreshActor);
-  Hooks.on("createActor", refreshActor);
-  Hooks.on("deleteActor", refreshActor);
-  Hooks.on("createActiveEffect", refreshEffects);
-  Hooks.on("updateActiveEffect", refreshEffects);
-  Hooks.on("deleteActiveEffect", refreshEffects);
-  Hooks.on("updateToken", refreshEffects);
+  Hooks.on("createActiveEffect", refreshParticipantEffect);
+  Hooks.on("updateActiveEffect", refreshParticipantEffect);
+  Hooks.on("deleteActiveEffect", refreshParticipantEffect);
+
+  Hooks.on("updateToken", (tokenDocument, changes) => {
+    if (!relevantTokenUpdate(changes)) return;
+    if (isParticipantDocument(tokenDocument, activeScene())) scheduleTrackerRender();
+  });
+
+  Hooks.on("createActor", actor => {
+    if (actor?.type !== "cena-acao") return;
+    invalidateActiveSceneCache();
+    scheduleTrackerRender();
+    void syncCombatMirror();
+  });
+  Hooks.on("deleteActor", actor => {
+    if (actor?.type !== "cena-acao") return;
+    invalidateActiveSceneCache();
+    scheduleTrackerRender();
+    void syncCombatMirror();
+  });
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;
-    if (key === `${MODULE_ID}.trackerMode`) ui.combat?.render({ force: true });
+    if (key === `${MODULE_ID}.trackerMode`) scheduleTrackerRender(0);
   });
   console.log(MODULE_ID + " | Combat Tracker alternativo registrado");
 }
