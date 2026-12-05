@@ -13,14 +13,14 @@ on:
           - patch
           - minor
           - major
-      prerelease:
-        description: "Publish the next version as a beta prerelease"
+      channel:
+        description: "Release channel (Stable is the default; Beta must be chosen explicitly)"
         required: true
-        type: boolean
-        default: false
-  push:
-    branches:
-      - main
+        type: choice
+        default: stable
+        options:
+          - stable
+          - beta
 
 permissions:
   contents: write
@@ -31,7 +31,6 @@ concurrency:
 
 jobs:
   release:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') || contains(github.event.head_commit.message, '[release-paranormal-action-tracker-stable]')
     name: Validate, bump and publish
     runs-on: ubuntu-latest
 
@@ -51,7 +50,7 @@ jobs:
         id: version
         env:
           BUMP: ${{ inputs.bump || 'patch' }}
-          PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') && !contains(github.event.head_commit.message, '[release-paranormal-action-tracker-stable]') || inputs.prerelease || false }}
+          PRERELEASE: ${{ inputs.channel == 'beta' }}
           REPOSITORY: ${{ github.repository }}
         run: |
           git fetch --tags --force
@@ -88,7 +87,7 @@ jobs:
           let next;
           if (bump === "promote") {
             if (!suffix) throw new Error("The current version is not a prerelease; there is no beta suffix to promote.");
-            if (prerelease === "true") throw new Error("Promotion creates a stable release; prerelease must be false.");
+            if (prerelease === "true") throw new Error("Promotion is a stable release. Select channel 'stable'.");
             next = `${major}.${minor}.${patch}`;
           } else {
             if (bump === "major") { major++; minor = 0; patch = 0; }
@@ -148,7 +147,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
-          PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-paranormal-action-tracker]') && !contains(github.event.head_commit.message, '[release-paranormal-action-tracker-stable]') || inputs.prerelease || false }}
+          PRERELEASE: ${{ inputs.channel == 'beta' }}
         run: |
           NOTES_ARGS=()
           if [ "$PRERELEASE" = "true" ]; then
