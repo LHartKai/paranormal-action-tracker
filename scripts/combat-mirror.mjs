@@ -92,9 +92,8 @@ async function deactivateMirrors() {
   );
   for (const combat of mirrors) {
     if (combat.active) await combat.update({ active: false });
-    if (combat.getFlag(MODULE_ID, "trackerMode") !== "native") {
-      await combat.setFlag(MODULE_ID, "trackerMode", "native");
-    }
+    // Keep each Combat's tracker preference. Ending one Action Scene must not
+    // silently rewrite the user's per-Combat display choice.
   }
 }
 
