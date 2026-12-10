@@ -128,7 +128,7 @@ function trackerViewMode() {
 
 // The display mode is global for the world, just as in v0.3.13. It does not
 // depend on a selected Combat or on an active Action Scene.
-function isOP2Combat() {
+function isOP2TrackerView() {
   return game.system?.id === SYSTEM_ID && trackerViewMode() === "op2";
 }
 
@@ -629,7 +629,7 @@ export function registerTracker() {
 
   class ParanormalActionCombatTracker extends NativeTracker {
     static get PARTS() {
-      return isOP2Combat(combatForCurrentParts()) ? op2Parts : NativeTracker.PARTS;
+      return isOP2TrackerView(combatForCurrentParts()) ? op2Parts : NativeTracker.PARTS;
     }
 
     render(options, legacyOptions) {
@@ -640,7 +640,7 @@ export function registerTracker() {
     }
 
     async _prepareContext(options) {
-      if (!isOP2Combat()) return super._prepareContext(options);
+      if (!isOP2TrackerView()) return super._prepareContext(options);
 
       // The active Action Scene is the source of truth when one exists. If
       // there is none, render the OP2 empty state rather than falling back to
@@ -666,7 +666,7 @@ export function registerTracker() {
     }
 
     async _preparePartContext(partId, context, options) {
-      if (isOP2Combat(combatForCurrentParts() ?? viewedCombatFor(this))) return context;
+      if (isOP2TrackerView(combatForCurrentParts() ?? viewedCombatFor(this))) return context;
       return super._preparePartContext(partId, context, options);
     }
 
@@ -728,7 +728,7 @@ export function registerTracker() {
     _getEntryContextOptions() {
       const entries = super._getEntryContextOptions?.() ?? [];
       const tracker = this;
-      const currentScene = () => actionSceneForCombat(viewedCombatFor(tracker));
+      const currentScene = () => activeScene() ?? actionSceneForCombat(viewedCombatFor(tracker));
       const currentUuid = target => participantUuid(target);
       const isGM = () => Boolean(game.user?.isGM);
       const moveTo = (target, phaseKey) => {
@@ -755,7 +755,7 @@ export function registerTracker() {
           label: "Marcar / desmarcar como já agiu",
           icon: "fa-solid fa-check",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(viewedCombatFor(tracker)),
           onClick: (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -766,7 +766,7 @@ export function registerTracker() {
           label: "Ocultar / mostrar para os jogadores",
           icon: "fa-solid fa-eye-slash",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(viewedCombatFor(tracker)),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -777,7 +777,7 @@ export function registerTracker() {
           label: "Marcar / desmarcar como derrotado",
           icon: "fa-solid fa-skull",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(viewedCombatFor(tracker)),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -788,7 +788,7 @@ export function registerTracker() {
           label: "Mover para Geral",
           icon: "fa-solid fa-list",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)) &&
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(viewedCombatFor(tracker)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "geral",
           onClick: (_event, target) => moveTo(target, "geral")
         },
@@ -796,7 +796,7 @@ export function registerTracker() {
           label: "Mover para Ataques à Distância",
           icon: "fa-solid fa-crosshairs",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)) &&
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(viewedCombatFor(tracker)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "distancia",
           onClick: (_event, target) => moveTo(target, "distancia")
         },
@@ -804,7 +804,7 @@ export function registerTracker() {
           label: "Mover para Corpo a Corpo",
           icon: "fa-solid fa-hand-fist",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)) &&
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(viewedCombatFor(tracker)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "corpo",
           onClick: (_event, target) => moveTo(target, "corpo")
         },
@@ -812,7 +812,7 @@ export function registerTracker() {
           label: "Remover da Cena de Ação",
           icon: "fa-solid fa-user-minus",
           group: "op2-danger",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(viewedCombatFor(tracker)),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -844,7 +844,7 @@ export function registerTracker() {
       this._syncOP2TabLayout();
 
       const combat = viewedCombatFor(this);
-      if (isOP2Combat(combat)) {
+      if (isOP2TrackerView(combat)) {
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
         if (this._patCombatantContextMenu) {
           this._patCombatantContextMenu.menuItems = this._getPATCombatantContextOptions();
@@ -882,7 +882,7 @@ export function registerTracker() {
 
       // Restore the precise v0.3.13 flex layout only while the OP2 tracker is
       // the active sidebar tab. The inactive tab and popout remain native.
-      const enabled = isOP2Combat() && this.active && !this.isPopout;
+      const enabled = isOP2TrackerView() && this.active && !this.isPopout;
       root.classList.toggle("pat-op2-layout", enabled);
     }
 
@@ -907,7 +907,7 @@ export function registerTracker() {
         event.preventDefault();
         const action = button.dataset.patAction;
         const combat = viewedCombatFor(this);
-        const scene = actionSceneForCombat(combat);
+        const scene = activeScene() ?? actionSceneForCombat(combat);
         const uuid = button.dataset.participantUuid;
 
         if (action === "switch-native") {
@@ -1000,7 +1000,7 @@ export function registerTracker() {
       root.addEventListener("dragstart", event => {
         const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
         if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
-        if (!game.user.isGM || !event.dataTransfer || !isOP2Combat(viewedCombatFor(this))) return;
+        if (!game.user.isGM || !event.dataTransfer || !isOP2TrackerView(viewedCombatFor(this))) return;
         event.dataTransfer.setData("text/plain", JSON.stringify({
           uuid: row.dataset.participantUuid,
           sourcePhase: row.closest("[data-pat-phase]")?.dataset.patPhase,
@@ -1012,7 +1012,7 @@ export function registerTracker() {
       root.addEventListener("dragend", () => root.querySelectorAll(".is-dragging, .is-drop-target").forEach(el => el.classList.remove("is-dragging", "is-drop-target")));
       root.addEventListener("dragover", event => {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
-        if (!zone || !game.user.isGM || !isOP2Combat(viewedCombatFor(this))) return;
+        if (!zone || !game.user.isGM || !isOP2TrackerView(viewedCombatFor(this))) return;
         event.preventDefault();
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
         zone.classList.add("is-drop-target");
@@ -1023,7 +1023,7 @@ export function registerTracker() {
       });
       root.addEventListener("drop", async event => {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
-        if (!zone || !game.user.isGM || !isOP2Combat(viewedCombatFor(this))) return;
+        if (!zone || !game.user.isGM || !isOP2TrackerView(viewedCombatFor(this))) return;
         event.preventDefault();
         zone.classList.remove("is-drop-target");
         const payload = parsePayload(event);
@@ -1036,7 +1036,7 @@ export function registerTracker() {
           const sourceIndex = rows.findIndex(row => row.dataset.participantUuid === payload.uuid);
           if (!payload.copy && sourceIndex >= 0 && sourceIndex < index) index -= 1;
         }
-        const scene = actionSceneForCombat(viewedCombatFor(this));
+        const scene = activeScene() ?? actionSceneForCombat(viewedCombatFor(this));
         if (scene) await saveMove(scene, payload, targetPhase, index);
       });
     }
@@ -1125,6 +1125,13 @@ export function registerTracker() {
     if (actor?.type !== "cena-acao") return;
     invalidateActiveSceneCache();
     scheduleTrackerRender();
+  });
+  Hooks.on("updateSetting", setting => {
+    const key = setting?.key ?? setting?.id;
+    if (key === `${MODULE_ID}.trackerView`) {
+      combatForPartsRender = null;
+      scheduleTrackerRender(0);
+    }
   });
   Hooks.on("updateCombat", (combat, changes) => {
     if (hasAnyChange(changes, [`flags.${MODULE_ID}.trackerMode`])) scheduleTrackerRender(0);
