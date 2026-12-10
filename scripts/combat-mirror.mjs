@@ -399,6 +399,9 @@ export async function syncCombatMirror() {
         compare("actorId", data.actorId ?? null);
         compare("tokenId", data.tokenId ?? null);
         compare("sceneId", data.sceneId ?? null);
+        if (current.texture?.src !== data.texture?.src && data.texture?.src) {
+          changes["texture.src"] = data.texture.src;
+        }
         if (Object.keys(changes).length > 1) update.push(changes);
       }
 
@@ -459,6 +462,12 @@ export function registerCombatMirror() {
   // lists OP2 mirrors beside ordinary native encounters.
   // The Action Scene changes frequently; only represented fields schedule a sync.
   Hooks.once("ready", () => void syncCombatMirror());
+  // The Canvas Scene may not be ready during the initial ready hook. Re-sync
+  // once its TokenDocuments are available so Actor-UUID participants inherit
+  // the same placed-token texture and tokenId as native Combatants.
+  Hooks.on("canvasReady", () => {
+    if (activeActionScene()) void syncCombatMirror();
+  });
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao" && hasRelevantSceneChange(changes)) void syncCombatMirror();
   });
