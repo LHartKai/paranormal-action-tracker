@@ -401,7 +401,13 @@ function phaseLayout(scene) {
 }
 
 function nativeCombatForTracker(tracker) {
-  const viewed = viewedCombatFor(tracker);
+  // Resolve without relying on the inner tracker renderer's closure so this
+  // helper can also be used while preparing ApplicationV2 parts.
+  const viewed = tracker?.viewed
+    ?? ui?.combat?.viewed
+    ?? game?.combat
+    ?? tracker?.combats?.find(combat => combat?.active)
+    ?? null;
   if (viewed && !isMirrorCombat(viewed)) return viewed;
   const combats = [...(game.combats ?? [])].filter(combat => !isMirrorCombat(combat));
   return combats.find(combat => combat.active) ?? null;
