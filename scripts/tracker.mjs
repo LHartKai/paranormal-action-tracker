@@ -894,10 +894,12 @@ function combatsForTracker(tracker) {
   for (const combat of tracker?.combats ?? []) entries.set(combat.id, combat);
 
   // The native tracker getter limits its list to Combats applicable to
-  // the viewed canvas Scene. The OP2 selector exposes all Combat documents
-  // available to the current user in the world collection.
-  for (const combat of game.combats?.contents ?? game.combats ?? []) {
-    if (combat?.id) entries.set(combat.id, combat);
+  // the viewed canvas Scene. The GM can additionally browse every world
+  // Combat; players keep the permission-filtered native tracker list.
+  if (game.user?.isGM) {
+    for (const combat of game.combats?.contents ?? game.combats ?? []) {
+      if (combat?.id) entries.set(combat.id, combat);
+    }
   }
   return [...entries.values()];
 }
