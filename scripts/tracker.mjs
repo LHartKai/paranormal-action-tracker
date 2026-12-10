@@ -201,7 +201,7 @@ function getParticipantState(scene, uuid, actor, allStates = null) {
   const tokenDocuments = participantTokenDocuments(uuid, actor);
   const tokenHidden = tokenDocuments.some(token => token.hidden);
   return {
-    hidden: saved.hidden ?? tokenHidden ?? Boolean(actor?.token?.hidden),
+    hidden: saved.hidden ?? (tokenDocuments.length ? tokenHidden : Boolean(actor?.token?.hidden)),
     defeated: saved.defeated ?? actorHasDeadStatus(actor)
   };
 }
@@ -775,17 +775,45 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   }
 }
 
+function trackerPresentationForCombat(combat) {
+  if (!combat) return "native";
+  if (isMirrorCombat(combat)) return "op2";
+  const saved = combat.getFlag?.(MODULE_ID, "trackerPresentation");
+  if (saved === "op2" || saved === "native") return saved;
+  if (
+    combat.getFlag?.(MODULE_ID, "improvisedPhaseLayout") ||
+    combat.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ||
+    combat.getFlag?.(MODULE_ID, "improvisedActed")
+  ) return "op2";
+  return "native";
+}
+
+async function markAsImprovisedCombat(combat) {
+  if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
+  await combat.setFlag(MODULE_ID, "trackerPresentation", "op2");
+  if (!combat.getFlag(MODULE_ID, "improvisedCurrentPhase")) {
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+  }
+  if (combat.getFlag(MODULE_ID, "improvisedPhaseRound") === undefined) {
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+  }
+  if (!combat.getFlag(MODULE_ID, "improvisedActed")) {
+    await combat.setFlag(MODULE_ID, "improvisedActed", {
+      round: Number(combat.round) || 0,
+      ids: []
+    });
+  }
+}
+
 function combatsForTracker(tracker) {
   const entries = new Map();
   for (const combat of tracker?.combats ?? []) entries.set(combat.id, combat);
 
-  // The Foundry tracker getter limits its list to Combats applicable to the
-  // viewed canvas Scene. The OP2 selector also exposes every world Combat to
-  // the GM so independent encounters from other scenes are not hidden.
-  if (game.user?.isGM) {
-    for (const combat of game.combats?.contents ?? game.combats ?? []) {
-      if (combat?.id) entries.set(combat.id, combat);
-    }
+  // The native tracker getter limits its list to Combats applicable to
+  // the viewed canvas Scene. The OP2 selector exposes all Combat documents
+  // available to the current user in the world collection.
+  for (const combat of game.combats?.contents ?? game.combats ?? []) {
+    if (combat?.id) entries.set(combat.id, combat);
   }
   return [...entries.values()];
 }
@@ -1055,15 +1083,20 @@ export function registerTracker() {
       // over an unrelated active Action Scene. This is what makes improvised
       // Combats independent encounters rather than borrowed Scene data.
       const viewed = viewedCombatFor(this);
-      const scene = activeScene();
       const selectedNativeCombat = viewed && !isMirrorCombat(viewed) ? viewed : null;
+      const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
+      const scene = selectedNativeCombat
+        ? null
+        : actionSceneForCombat(selectedMirrorCombat) ?? activeScene();
       const nativeCombat = selectedNativeCombat
         ?? (!scene ? nativeCombatForTracker(this) : null);
-      const mirror = !nativeCombat && scene
-        ? [...(game.combats ?? [])].find(entry =>
-            isMirrorCombat(entry) &&
-            entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
-          ) ?? null
+      const mirror = !nativeCombat
+        ? selectedMirrorCombat ?? (scene
+            ? [...(game.combats ?? [])].find(entry =>
+                isMirrorCombat(entry) &&
+                entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+              ) ?? null
+            : null)
         : null;
 
       let context;
@@ -1174,9 +1207,13 @@ export function registerTracker() {
     _getCombatContextOptions() {
       let entries = super._getCombatContextOptions?.() ?? [];
       const op2 = trackerViewMode() === "op2";
-      const scene = activeScene();
       const viewed = viewedCombatFor(this);
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
+      const scene = viewingIndependentCombat
+        ? null
+        : isMirrorCombat(viewed)
+          ? actionSceneForCombat(viewed)
+          : activeScene();
       const endLinkedScene = Boolean(scene && !viewingIndependentCombat && (op2 || isMirrorCombat(viewed)));
 
       if (endLinkedScene) {
@@ -1196,7 +1233,11 @@ export function registerTracker() {
           label: endLabel,
           icon: "fa-solid fa-skull",
           group: "paranormal-action-tracker",
-          visible: () => Boolean(game.user?.isGM && activeScene()?.uuid === scene.uuid),
+          visible: () => Boolean(game.user?.isGM && (
+            isMirrorCombat(viewed)
+              ? actionSceneForCombat(viewed)?.uuid === scene.uuid
+              : activeScene()?.uuid === scene.uuid
+          )),
           onClick: async () => endActionSceneCombat(scene)
         });
       }
@@ -1216,7 +1257,12 @@ export function registerTracker() {
     _getEntryContextOptions() {
       const entries = super._getEntryContextOptions?.() ?? [];
       const tracker = this;
-      const currentScene = () => activeScene() ?? actionSceneForCombat(viewedCombatFor(tracker));
+      const currentScene = () => {
+        const viewed = viewedCombatFor(tracker);
+        return viewed
+          ? isMirrorCombat(viewed) ? actionSceneForCombat(viewed) : null
+          : activeScene();
+      };
       const currentUuid = target => participantUuid(target);
       const isActionSceneRow = target => contextRow(target)?.dataset.patSource !== "native-combat";
       const isNativeCombatRow = target => contextRow(target)?.dataset.patSource === "native-combat";
@@ -1428,7 +1474,9 @@ export function registerTracker() {
         event.preventDefault();
         const action = button.dataset.patAction;
         const combat = viewedCombatFor(this);
-        const scene = activeScene() ?? actionSceneForCombat(combat);
+        const scene = combat
+          ? isMirrorCombat(combat) ? actionSceneForCombat(combat) : null
+          : activeScene();
         const uuid = button.dataset.participantUuid;
 
         if (action === "switch-native") {
@@ -1440,7 +1488,7 @@ export function registerTracker() {
           const nextCombat = combatsForTracker(this).find(entry => entry.id === button.dataset.combatId);
           if (!nextCombat) return;
 
-          const nextMode = isMirrorCombat(nextCombat) ? "op2" : "native";
+          const nextMode = trackerPresentationForCombat(nextCombat);
           if (game.user?.isGM && trackerViewMode() !== nextMode) {
             await game.settings.set(MODULE_ID, "trackerView", nextMode);
           }
