@@ -1107,7 +1107,7 @@ export function registerTracker() {
       // A conventional Combat explicitly selected in Foundry takes priority
       // over an unrelated active Action Scene. This is what makes improvised
       // Combats independent encounters rather than borrowed Scene data.
-      const viewed = viewedCombatFor(this);
+      const viewed = this._patDisplayedCombat ?? viewedCombatFor(this);
       const selectedNativeCombat = viewed && !isMirrorCombat(viewed) ? viewed : null;
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
@@ -1133,7 +1133,9 @@ export function registerTracker() {
           label: String(index + 1),
           isViewed: entry.id === nativeCombat.id,
           title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
-          mode: trackerViewMode()
+          mode: trackerViewMode(),
+          presentation: trackerPresentationForCombat(entry),
+          isOP2: trackerPresentationForCombat(entry) === "op2"
         }));
       } else if (scene) {
         context = prepareContext(scene, mirror);
@@ -1143,12 +1145,21 @@ export function registerTracker() {
           label: String(index + 1),
           isViewed: entry.id === mirror?.id,
           title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
-          mode: trackerViewMode()
+          mode: trackerViewMode(),
+          presentation: trackerPresentationForCombat(entry),
+          isOP2: trackerPresentationForCombat(entry) === "op2"
         }));
       } else {
         context = prepareContext(null, null);
         this._patDisplayedCombat = null;
-        context.combatTabs = [];
+        context.combatTabs = combatsForTracker(this).map((entry, index) => ({
+          id: entry.id,
+          label: String(index + 1),
+          isViewed: false,
+          title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
+          presentation: trackerPresentationForCombat(entry),
+          isOP2: trackerPresentationForCombat(entry) === "op2"
+        }));
       }
       return context;
     }
@@ -1232,7 +1243,7 @@ export function registerTracker() {
     _getCombatContextOptions() {
       let entries = super._getCombatContextOptions?.() ?? [];
       const op2 = trackerViewMode() === "op2";
-      const viewed = viewedCombatFor(this);
+      const viewed = this._patDisplayedCombat ?? viewedCombatFor(this);
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
       const scene = viewingIndependentCombat
         ? null
@@ -1493,12 +1504,21 @@ export function registerTracker() {
       if (!root || BOUND.has(root)) return;
       BOUND.add(root);
 
+      root.addEventListener("click", event => {
+        const createButton = event.target instanceof Element
+          ? event.target.closest('[data-action="createCombat"]')
+          : null;
+        if (createButton && game.user?.isGM && trackerViewMode() === "op2") {
+          this._patCreateImprovisedPending = true;
+        }
+      }, true);
+
       root.addEventListener("click", async event => {
         const button = event.target instanceof Element ? event.target.closest("[data-pat-action]") : null;
         if (!button) return;
         event.preventDefault();
         const action = button.dataset.patAction;
-        const combat = viewedCombatFor(this);
+        const combat = this._patDisplayedCombat ?? viewedCombatFor(this);
         const scene = combat
           ? isMirrorCombat(combat) ? actionSceneForCombat(combat) : null
           : activeScene();
