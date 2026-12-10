@@ -878,75 +878,74 @@
 }
 
 
-/* Stable header-control positioning: explicit flex rows avoid inherited
-   Foundry grid/button placement rules from shifting controls independently. */
+/* Header controls follow the original OP2 markup: Padrão and Settings
+   share the first row; the menu occupies the second row beneath Settings. */
 .pat-header-top {
   display: flex !important;
   width: 100%;
   min-width: 0;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.3rem;
+  gap: 0.28rem;
+}
+.pat-brand {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pat-brand-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pat-header-controls {
-  display: flex !important;
-  position: relative;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: flex-start;
-  gap: 0.06rem;
+  display: grid !important;
+  position: static;
   width: max-content;
   min-width: max-content;
   max-width: none;
+  flex: 0 0 auto;
+  grid-template-columns: max-content 1.48rem;
+  grid-template-rows: 1.48rem 1.48rem;
+  grid-template-areas:
+    "mode settings"
+    ". menu";
+  gap: 0.06rem 0.12rem;
+  align-items: center;
+  justify-content: end;
   margin: 0 0 0 auto;
   padding: 0;
   float: none;
   inset: auto;
   transform: none;
 }
-.pat-header-control-main-row {
-  display: flex !important;
-  position: static;
-  flex: 0 0 auto;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.14rem;
-  width: max-content;
-  margin: 0;
-  padding: 0;
-}
-.pat-header-control-menu-row {
-  display: flex !important;
-  position: static;
-  flex: 0 0 auto;
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-end;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-}
-.pat-header-controls .pat-mode-button,
-.pat-header-controls .pat-header-control {
-  position: static !important;
+.pat-header-controls .pat-mode-button {
+  grid-area: mode;
   display: inline-flex;
+  position: static !important;
+  width: max-content;
+  min-width: max-content;
+  min-height: 1.48rem;
+  height: 1.48rem;
   flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.08rem 0.34rem;
   float: none;
   inset: auto;
   transform: none;
-  box-sizing: border-box;
-  margin: 0;
 }
-.pat-header-controls .pat-mode-button {
-  width: auto;
-  min-width: max-content;
-  min-height: 1.48rem;
+.pat-header-controls .pat-settings-control {
+  grid-area: settings;
+}
+.pat-header-controls .pat-combat-menu-trigger {
+  grid-area: menu;
 }
 .pat-header-controls .pat-settings-control,
 .pat-header-controls .pat-combat-menu-trigger {
   display: inline-grid;
+  position: static !important;
   width: 1.48rem;
   min-width: 1.48rem;
   max-width: 1.48rem;
@@ -954,12 +953,54 @@
   min-height: 1.48rem;
   max-height: 1.48rem;
   flex: 0 0 1.48rem;
+  box-sizing: border-box;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  float: none;
+  inset: auto;
+  transform: none;
 }
-@media (max-width: 280px) {
-  .pat-header-top {
-    flex-wrap: wrap;
-  }
-  .pat-header-controls {
-    margin-left: auto;
-  }
+
+/* Restore the pre-compaction Round / Current Phase presentation.
+   Keep the individual current-turn label removed. */
+.pat-round-panel {
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 0.55rem 0.6rem;
+  border-left: 3px solid #9b3039;
+  background: rgba(0, 0, 0, 0.18);
+}
+.pat-round-number,
+.pat-current-phase {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 0.08rem;
+  white-space: normal;
+}
+.pat-round-number {
+  min-width: 3.25rem;
+}
+.pat-round-number > span,
+.pat-current-phase > span {
+  color: var(--color-text-light-5, #aaa);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.pat-round-number strong {
+  color: #f0d7d3;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+.pat-current-phase strong {
+  overflow: hidden;
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.87rem;
+  text-overflow: ellipsis;
+}
+.pat-empty-state {
+  font-size: 0.8rem;
 }
