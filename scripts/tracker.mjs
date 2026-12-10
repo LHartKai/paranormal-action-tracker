@@ -940,7 +940,8 @@ export function registerTracker() {
       const op2 = trackerViewMode() === "op2";
       const scene = activeScene();
       const viewed = viewedCombatFor(this);
-      const endLinkedScene = Boolean(scene && (op2 || isMirrorCombat(viewed)));
+      const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
+      const endLinkedScene = Boolean(scene && !viewingIndependentCombat && (op2 || isMirrorCombat(viewed)));
 
       if (endLinkedScene) {
         const endLabel = game.i18n.localize("COMBAT.EndCombat");
@@ -982,6 +983,12 @@ export function registerTracker() {
       const currentScene = () => activeScene() ?? actionSceneForCombat(viewedCombatFor(tracker));
       const currentUuid = target => participantUuid(target);
       const isActionSceneRow = target => contextRow(target)?.dataset.patSource !== "native-combat";
+      const isNativeCombatRow = target => contextRow(target)?.dataset.patSource === "native-combat";
+      const nativeCombatForRow = () => {
+        const displayed = tracker._patDisplayedCombat;
+        return displayed && !isMirrorCombat(displayed) ? displayed : nativeCombatForTracker(tracker);
+      };
+      const nativeCombatantId = target => contextRow(target)?.dataset.combatantId ?? null;
       const isGM = () => Boolean(game.user?.isGM);
       const moveTo = (target, phaseKey) => {
         const row = contextRow(target);
@@ -996,6 +1003,31 @@ export function registerTracker() {
 
       return [
         ...entries,
+        {
+          label: "Marcar / desmarcar como já agiu",
+          icon: "fa-solid fa-check",
+          group: "pat-improvised",
+          visible: target => isNativeCombatRow(target) && isGM() && Boolean(nativeCombatantId(target)),
+          onClick: (_event, target) => toggleNativeCombatActed(
+            nativeCombatForRow(),
+            nativeCombatantId(target)
+          )
+        },
+        ...PHASES.map(phase => ({
+          label: "Mover para " + phase.label,
+          icon: "fa-solid fa-arrows-up-down",
+          group: "pat-improvised",
+          visible: target => isNativeCombatRow(target) && isGM() &&
+            Boolean(nativeCombatantId(target)) &&
+            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== phase.key,
+          onClick: async (_event, target) => {
+            const row = contextRow(target);
+            const combat = nativeCombatForRow();
+            const id = nativeCombatantId(target);
+            if (!row || !combat || !id) return;
+            await saveNativeCombatMove(combat, id, phase.key, nativeCombatPhaseLayout(combat).phases[phase.key].length);
+          }
+        })),
         {
           label: "Abrir ficha",
           icon: "fa-solid fa-address-card",
