@@ -285,17 +285,32 @@
   min-height: 3.9rem;
 }
 .pat-combatant.is-defeated {
-  border-color: rgba(175, 55, 62, 0.42);
-  background: rgba(115, 25, 32, 0.12);
-  opacity: 0.52;
+  border-color: rgba(190, 72, 78, 0.62);
+  background: rgba(115, 25, 32, 0.19);
 }
 .pat-combatant.is-defeated .pat-combatant-name {
-  color: #d4545b;
+  color: #e06a70;
   text-decoration: line-through;
   text-decoration-thickness: 1px;
 }
+.pat-combatant.is-defeated .pat-combatant-image {
+  filter: grayscale(0.35);
+}
 .pat-combatant.is-hidden {
   border-style: dashed;
+  border-color: rgba(214, 173, 114, 0.58);
+  background: rgba(115, 91, 54, 0.14);
+}
+.pat-combatant.is-defeated.is-hidden {
+  border-style: dashed;
+  border-color: rgba(190, 112, 82, 0.72);
+  background: rgba(115, 35, 32, 0.2);
+}
+.pat-combatant.is-defeated:hover {
+  background: rgba(115, 25, 32, 0.24);
+}
+.pat-combatant.is-hidden:hover {
+  background: rgba(115, 91, 54, 0.19);
 }
 .pat-combatant-info {
   gap: 0.08rem;
