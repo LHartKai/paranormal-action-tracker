@@ -1373,8 +1373,16 @@ export function registerTracker() {
           const sourceIndex = rows.findIndex(row => row.dataset.participantUuid === payload.uuid);
           if (!payload.copy && sourceIndex >= 0 && sourceIndex < index) index -= 1;
         }
-        const scene = activeScene() ?? actionSceneForCombat(viewedCombatFor(this));
-        if (scene) await saveMove(scene, payload, targetPhase, index);
+        const displayedCombat = this._patDisplayedCombat;
+        const nativeCombat = displayedCombat && !isMirrorCombat(displayedCombat)
+          ? displayedCombat
+          : null;
+        if (nativeCombat) {
+          await saveNativeCombatMove(nativeCombat, payload.uuid, targetPhase, index);
+        } else {
+          const scene = activeScene() ?? actionSceneForCombat(viewedCombatFor(this));
+          if (scene) await saveMove(scene, payload, targetPhase, index);
+        }
       });
     }
 
