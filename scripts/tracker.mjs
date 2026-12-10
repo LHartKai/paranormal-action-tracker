@@ -1318,50 +1318,31 @@ export function registerTracker() {
       ) ?? null;
     }
 
-    // Persist this encounter's presentation before rendering. The selected
-    // Combat overrides the world default for every client.
-    if (targetCombat) {
-      if (mode === "op2" && !isMirrorCombat(targetCombat)) {
-        await markAsImprovisedCombat(targetCombat);
-      } else {
-        await targetCombat.setFlag(MODULE_ID, "trackerPresentation", mode);
-      }
+    if (!tracker) {
+      if (!targetCombat) await game.settings.set(MODULE_ID, "trackerView", mode);
+      return;
     }
 
-    // An encounter-specific switch is stored on its Combat and must not
-    // trigger the world-setting update hook while this tracker is rendering.
-    // The world default changes only when there is no selected encounter.
-    if (!targetCombat) await game.settings.set(MODULE_ID, "trackerView", mode);
-    if (!tracker) return;
-
-    tracker._patDisplayedCombat = targetCombat ?? viewedCombatFor(tracker);
-    tracker._patCombatForPartsRender = tracker._patDisplayedCombat;
-
     if (mode === "native" && targetCombat) {
-      // An explicitly linked Combat may be absent from the native tracker
-      // until its Scene is viewed. Unlinked OP2 mirrors remain available.
+      // Keep the current OP2 tab buttons in the DOM long enough to let the
+      // Core CombatTracker cycle method select the exact encounter. Do this
+      // before changing the Combat presentation flag or rendering native parts.
       if (targetCombat.scene && targetCombat.scene.id !== canvas?.scene?.id) {
         await targetCombat.scene.view();
       }
-
-      // Render the actual Core tracker first. Cycling a custom OP2 tab before
-      // this point can target the wrong button and advance away from an
-      // encounter that was already selected.
+      tracker._patDisplayedCombat = targetCombat;
+      tracker._patCombatForPartsRender = targetCombat;
       await tracker.render({ force: true });
 
       const currentlyViewed = viewedCombatFor(tracker);
       if (currentlyViewed?.id !== targetCombat.id) {
-        const nativeTab = [
-          ...(tracker.element?.querySelectorAll(
-            '[data-action="cycleCombat"], [data-action="cycle-combat"], [data-combat-id]'
-          ) ?? [])
-        ].find(button => button.dataset.combatId === targetCombat.id);
-
-        if (!nativeTab || typeof tracker._onCombatCycle !== "function") {
-          throw new Error("A aba nativa do Combat selecionado não foi encontrada.");
+        const op2Tab = [...(tracker.element?.querySelectorAll(".pat-combat-tab[data-combat-id]") ?? [])]
+          .find(button => button.dataset.combatId === targetCombat.id);
+        if (!op2Tab || typeof tracker._onCombatCycle !== "function") {
+          throw new Error("A aba OP2 do Combat selecionado não foi encontrada para retornar ao tracker padrão.");
         }
 
-        const bounds = nativeTab.getBoundingClientRect();
+        const bounds = op2Tab.getBoundingClientRect();
         const cycleEvent = new PointerEvent("pointerdown", {
           bubbles: false,
           cancelable: true,
@@ -1370,12 +1351,13 @@ export function registerTracker() {
           clientX: bounds.x + Math.min(4, bounds.width / 2),
           clientY: bounds.y + Math.min(4, bounds.height / 2)
         });
-        const viewedCombat = await tracker._onCombatCycle(cycleEvent, nativeTab);
-        if (viewedCombat?.id !== targetCombat.id) {
+        const viewed = await tracker._onCombatCycle(cycleEvent, op2Tab);
+        if (viewed?.id !== targetCombat.id) {
           throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
         }
       }
 
+      await targetCombat.setFlag(MODULE_ID, "trackerPresentation", "native");
       tracker._patDisplayedCombat = targetCombat;
       tracker._patCombatForPartsRender = targetCombat;
       await tracker.render({ force: true });
@@ -1383,6 +1365,18 @@ export function registerTracker() {
       return;
     }
 
+    if (targetCombat) {
+      if (mode === "op2" && !isMirrorCombat(targetCombat)) {
+        await markAsImprovisedCombat(targetCombat);
+      } else {
+        await targetCombat.setFlag(MODULE_ID, "trackerPresentation", mode);
+      }
+    } else {
+      await game.settings.set(MODULE_ID, "trackerView", mode);
+    }
+
+    tracker._patDisplayedCombat = targetCombat ?? viewedCombatFor(tracker);
+    tracker._patCombatForPartsRender = tracker._patDisplayedCombat;
     await tracker.render({ force: true });
     if (targetCombat) refreshActivePhaseTurnMarkers(targetCombat);
   }
