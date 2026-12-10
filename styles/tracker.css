@@ -706,3 +706,98 @@
   font-size: 0.66rem;
   line-height: 1.2;
 }
+
+/* Extra-compact pass: reduce the remaining vertical stack while keeping
+   every header control and both round/phase values visible. */
+.pat-header {
+  gap: 0.08rem;
+  padding: 0.16rem 0.3rem 0.14rem;
+}
+.pat-header-top {
+  gap: 0.18rem;
+}
+.pat-brand {
+  gap: 0.26rem;
+}
+.pat-brand-mark {
+  width: 1.28rem;
+  height: 1.28rem;
+  font-size: 0.56rem;
+}
+.pat-brand-name {
+  font-size: 0.61rem;
+  letter-spacing: 0.06em;
+}
+.pat-header-controls {
+  grid-template-columns: auto 1.2rem;
+  grid-template-rows: 1.18rem 1.18rem;
+  gap: 0.02rem 0.08rem;
+}
+.pat-header-control {
+  width: 1.18rem;
+  height: 1.18rem;
+  font-size: 0.58rem;
+}
+.pat-header-controls .pat-mode-button {
+  min-height: 1.18rem;
+  gap: 0.18rem;
+  padding: 0.03rem 0.22rem;
+  font-size: 0.57rem;
+}
+.pat-combat-selector-row {
+  gap: 0.14rem;
+}
+.pat-combat-selector-row > .pat-header-control {
+  width: 1.22rem;
+  height: 1.22rem;
+}
+.pat-combat-tabs {
+  gap: 0.08rem;
+}
+.pat-combat-tab {
+  min-width: 1.12rem;
+  height: 1.22rem;
+  padding: 0 0.16rem;
+  font-size: 0.57rem;
+}
+.pat-combat-tabs--empty {
+  min-height: 1.22rem;
+}
+.pat-round-panel {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 0.38rem;
+  min-height: 1.18rem;
+  padding: 0.06rem 0.26rem;
+  border-left-width: 2px;
+}
+.pat-round-number,
+.pat-current-phase {
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  align-items: baseline;
+  gap: 0.18rem;
+  white-space: nowrap;
+}
+.pat-round-number {
+  min-width: 0;
+}
+.pat-round-number > span,
+.pat-current-phase > span {
+  font-size: 0.46rem;
+  letter-spacing: 0.045em;
+}
+.pat-round-number strong {
+  font-size: 0.76rem;
+  line-height: 1;
+}
+.pat-current-phase strong {
+  font-size: 0.59rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.pat-empty-state {
+  font-size: 0.6rem;
+  line-height: 1.1;
+}
