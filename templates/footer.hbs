@@ -1,23 +1,29 @@
 <footer class="pat-footer">
   {{#if hasScene}}
-    <button
-      type="button"
-      class="pat-advance-button"
-      data-pat-action="{{#if isNativeCombat}}{{#if isNativeStarted}}advance-native{{else}}start-native{{/if}}{{else}}advance{{/if}}"
-      {{#unless canControl}}disabled{{/unless}}>
-      {{#if isNativeCombat}}
-        {{#if isNativeStarted}}
+    {{#if isCombatStarted}}
+      <div class="pat-round-controls" role="group" aria-label="Controles do combate">
+        <button type="button" class="pat-round-control" data-pat-action="previous-round" title="Rodada anterior" aria-label="Rodada anterior" {{#unless canControl}}disabled{{/unless}} {{#if isFirstRound}}disabled{{/if}}>
+          <i class="fa-solid fa-backward-step"></i>
+        </button>
+        <button type="button" class="pat-round-control" data-pat-action="previous-phase" title="Fase anterior" aria-label="Fase anterior" {{#unless canControl}}disabled{{/unless}} {{#if isFirstPhase}}disabled{{/if}}>
+          <i class="fa-solid fa-backward"></i>
+        </button>
+        <button type="button" class="pat-round-control pat-round-control--end" data-pat-action="end-combat" title="Encerrar combate" aria-label="Encerrar combate" {{#unless canControl}}disabled{{/unless}}>
+          <i class="fa-solid fa-stop"></i>
+        </button>
+        <button type="button" class="pat-round-control" data-pat-action="next-phase" title="Próxima fase" aria-label="Próxima fase" {{#unless canControl}}disabled{{/unless}} {{#if isLastPhase}}disabled{{/if}}>
+          <i class="fa-solid fa-forward"></i>
+        </button>
+        <button type="button" class="pat-round-control" data-pat-action="next-round" title="Próxima rodada" aria-label="Próxima rodada" {{#unless canControl}}disabled{{/unless}}>
           <i class="fa-solid fa-forward-step"></i>
-          {{#if isLastPhase}}Próxima rodada{{else}}Avançar fase{{/if}}
-        {{else}}
-          <i class="fa-solid fa-swords"></i>
-          Iniciar combate
-        {{/if}}
-      {{else}}
-        <i class="fa-solid fa-forward-step"></i>
-        {{#if isLastPhase}}Próxima rodada{{else}}Avançar fase{{/if}}
-      {{/if}}
-    </button>
+        </button>
+      </div>
+    {{else}}
+      <button type="button" class="pat-advance-button" data-pat-action="start-combat" {{#unless canControl}}disabled{{/unless}}>
+        <i class="fa-solid fa-swords"></i>
+        Iniciar combate
+      </button>
+    {{/if}}
     {{#unless canControl}}
       <span class="pat-footer-note">Apenas o Mestre controla o avanço.</span>
     {{/unless}}
