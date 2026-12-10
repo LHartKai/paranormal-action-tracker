@@ -20,6 +20,7 @@ const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
 });
 const BOUND = new WeakSet();
 const CLEANED_LAYOUT = new WeakSet();
+const AUTO_ADVANCE_PENDING = new WeakSet();
 let combatForPartsRender = null;
 let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
@@ -462,6 +463,31 @@ function getStatusIcons(actor) {
   return [...icons.values()].slice(0, 8);
 }
 
+async function advanceActionScenePhaseIfComplete(scene) {
+  if (!game.user?.isGM || !scene?.system?.ativa || AUTO_ADVANCE_PENDING.has(scene)) return false;
+  const phase = scene.system.fase;
+  if (!PHASE_LABELS[phase] || typeof game.op2?.avancarCena !== "function") return false;
+
+  const participants = phaseLayout(scene).phases[phase] ?? [];
+  if (!participants.length) return false;
+
+  const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
+  const complete = participants.every(uuid => {
+    if (acted.has(uuid)) return true;
+    const actor = resolveActor(uuid, scene);
+    return getParticipantState(scene, uuid, actor).defeated;
+  });
+  if (!complete) return false;
+
+  AUTO_ADVANCE_PENDING.add(scene);
+  try {
+    await game.op2.avancarCena(scene);
+    return true;
+  } finally {
+    AUTO_ADVANCE_PENDING.delete(scene);
+  }
+}
+
 async function toggleActed(scene, uuid) {
   if (!game.user?.isGM || !(scene.system.participantes ?? []).includes(uuid)) return;
   const current = scene.system.agiram ?? [];
@@ -470,6 +496,7 @@ async function toggleActed(scene, uuid) {
     ? current.filter(entry => entry.ator !== uuid)
     : [...current, { ator: uuid, fase: scene.system.fase ?? "" }];
   await scene.update({ "system.agiram": next });
+  await advanceActionScenePhaseIfComplete(scene);
 
   const mirror = [...(game.combats ?? [])].find(candidate =>
     isMirrorCombat(candidate) &&
@@ -574,6 +601,9 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
     );
   }
 
+  if (key === "defeated" && nextValue) {
+    await advanceActionScenePhaseIfComplete(scene);
+  }
   refreshActivePhaseTurnMarkers(combatant?.parent);
   scheduleTrackerRender();
 }
@@ -668,8 +698,38 @@ async function saveNativeCombatMove(combat, combatantId, targetPhase, targetInde
     round: layout.round,
     phases: layout.phases
   });
+  await advanceNativeCombatPhaseIfComplete(combat);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
+}
+
+async function advanceNativeCombatPhaseIfComplete(combat) {
+  if (!game.user?.isGM || !combat?.started || AUTO_ADVANCE_PENDING.has(combat)) return false;
+  const layout = nativeCombatPhaseLayout(combat);
+  const phase = nativeCombatPhase(combat);
+  const combatantIds = layout.phases[phase] ?? [];
+  if (!combatantIds.length) return false;
+
+  const actedRecord = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
+  const acted = new Set(
+    actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
+      ? actedRecord.ids
+      : []
+  );
+  const combatantsById = new Map(layout.combatants.map(combatant => [combatant.id, combatant]));
+  const complete = combatantIds.every(id => {
+    const combatant = combatantsById.get(id);
+    return Boolean(combatant && (acted.has(id) || combatant.defeated));
+  });
+  if (!complete) return false;
+
+  AUTO_ADVANCE_PENDING.add(combat);
+  try {
+    await advanceNativeCombatPhase(combat);
+    return true;
+  } finally {
+    AUTO_ADVANCE_PENDING.delete(combat);
+  }
 }
 
 async function toggleNativeCombatActed(combat, combatantId) {
@@ -684,6 +744,7 @@ async function toggleNativeCombatActed(combat, combatantId) {
     round,
     ids: [...acted]
   });
+  await advanceNativeCombatPhaseIfComplete(combat);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
@@ -1292,6 +1353,7 @@ async function saveMove(scene, payload, targetPhase, targetIndex) {
   const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
   destination.splice(index, 0, payload.uuid);
   await scene.setFlag(MODULE_ID, "phaseLayout", { round: Number(scene.system.rodada) || 0, phases: layout.phases });
+  await advanceActionScenePhaseIfComplete(scene);
   const mirror = [...(game.combats ?? [])].find(candidate =>
     isMirrorCombat(candidate) &&
     candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
@@ -2170,6 +2232,9 @@ export function registerTracker() {
                 const key = action === "toggle-hidden" ? "hidden" : "defeated";
                 await combatant.update({ [key]: !Boolean(combatant[key]) });
               }
+              if (action === "toggle-defeated" && combatant.defeated) {
+                await advanceNativeCombatPhaseIfComplete(nativeCombat);
+              }
               scheduleTrackerRender(0);
             } catch (error) {
               console.error(MODULE_ID + " | falha ao alterar estado do Combatant nativo", { action, combatantId, error });
@@ -2246,7 +2311,7 @@ export function registerTracker() {
       // until pointerup and suppress it if the pointer moved or dragstart fired.
       root.addEventListener("pointerdown", event => {
         if (event.button !== 0 || !(event.target instanceof Element)) return;
-        if (event.target.closest('.pat-drag-handle[draggable="true"]')) {
+        if (event.target.closest('.pat-combatant-drag-region[draggable="true"]')) {
           this._patPendingRowActivation = null;
           event.stopPropagation();
           return;
@@ -2295,7 +2360,10 @@ export function registerTracker() {
       });
 
       root.addEventListener("dragstart", event => {
-        const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
+        const dragRegion = event.target instanceof Element
+          ? event.target.closest('.pat-combatant-drag-region[draggable="true"]')
+          : null;
+        const row = dragRegion?.closest("[data-pat-participant]") ?? null;
         if (row && this._patPendingRowActivation?.row === row) {
           this._patPendingRowActivation.dragged = true;
         }
