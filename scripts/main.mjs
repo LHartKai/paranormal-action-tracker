@@ -4,6 +4,21 @@ import { registerCombatMirror } from "./combat-mirror.mjs";
 const MODULE_ID = "paranormal-action-tracker";
 
 Hooks.once("init", () => {
+  // The GM selects one tracker view for the whole world. This is deliberately
+  // independent from Combat documents and from whether an Action Scene is active.
+  game.settings.register(MODULE_ID, "trackerView", {
+    name: "Modo do Combat Tracker",
+    hint: "O Mestre escolhe entre o Combat Tracker padrão e o Paranormal Tracker para todos os jogadores. A alternância continua disponível mesmo sem uma Cena de Ação ativa.",
+    scope: "world",
+    config: false,
+    type: String,
+    default: "op2",
+    choices: {
+      op2: "Paranormal Tracker",
+      native: "Foundry — Padrão"
+    }
+  });
+
   registerTracker();
   registerCombatMirror();
   console.log(`${MODULE_ID} | inicializado`);
