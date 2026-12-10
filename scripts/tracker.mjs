@@ -1902,7 +1902,25 @@ export function registerTracker() {
       scheduleTrackerRender(0);
     }
   };
-  Hooks.on("createCombat", () => {
+  Hooks.on("createCombat", combat => {
+    const tracker = ui?.combat;
+    if (tracker?._patCreateImprovisedPending && game.user?.isGM) {
+      tracker._patCreateImprovisedPending = false;
+      void (async () => {
+        try {
+          await markAsImprovisedCombat(combat);
+          await combat.activate();
+          tracker._patDisplayedCombat = combat;
+          tracker._patCombatForPartsRender = combat;
+          await game.settings.set(MODULE_ID, "trackerView", "op2");
+          await tracker.render({ force: true });
+          refreshActivePhaseTurnMarkers(combat);
+        } catch (error) {
+          console.error(MODULE_ID + " | não foi possível preparar o Combat recém-criado como improvisado.", error);
+          ui.notifications.error("Paranormal Action Tracker: não foi possível preparar o combate improvisado.");
+        }
+      })();
+    }
     // Refresh the header tabs as soon as any native or OP2 Combat is created,
     // without changing which encounter is currently selected.
     if (isOP2TrackerView()) scheduleTrackerRender(0);
