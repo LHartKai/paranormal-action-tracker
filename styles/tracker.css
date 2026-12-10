@@ -437,12 +437,25 @@
   }
 }
 
-/* The fixed Foundry context menu must stay within the visible viewport. */
-.pat-combat-header-menu {
+/* Foundry's fixed context menus are clamped to the actual viewport in JS.
+   These CSS limits are the fallback for first paint and narrow sidebars. */
+.pat-combat-header-menu,
+.pat-combatant-context-menu {
   box-sizing: border-box;
+  width: max-content;
   max-width: min(18rem, calc(100vw - 1rem));
   max-height: calc(100vh - 1rem);
+  max-height: calc(100dvh - 1rem);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.pat-native-mode-switch > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pat-native-mode-switch .pat-switch-button {
+  flex: 0 0 auto;
 }
