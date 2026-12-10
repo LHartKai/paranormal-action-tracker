@@ -1084,6 +1084,18 @@ function activePhaseCombatantIds(combat) {
  * it immediately. This reuses the core marker animation, tint, visibility,
  * and token-specific settings.
  */
+function isReadyCanvasTokenForMarker(token, sceneId = canvas?.scene?.id) {
+  const document = token?.document;
+  const mesh = token?.mesh;
+  return Boolean(
+    document &&
+    document.parent?.id === sceneId &&
+    mesh &&
+    !mesh.destroyed &&
+    typeof token._refreshTurnMarker === "function"
+  );
+}
+
 function refreshActivePhaseTurnMarkers(combat = null) {
   if (!combat || !isOP2TrackerView(combat) || !canvas?.ready || !canvas.scene) return;
 
@@ -1139,8 +1151,12 @@ function refreshActivePhaseTurnMarkers(combat = null) {
 
   try {
     for (const token of canvas.tokens?.placeables ?? []) {
+      // A placeable can briefly remain in the layer while its PIXI mesh is
+      // being drawn or destroyed during Scene transitions. Do not invoke
+      // protected Token rendering methods until its visual object is valid.
+      if (!isReadyCanvasTokenForMarker(token)) continue;
       const tokenDocument = token.document;
-      const directCombatant = combatantsByTokenId.get(tokenDocument?.id);
+      const directCombatant = combatantsByTokenId.get(tokenDocument.id);
       const actorUuid = token.actor?.uuid ?? tokenDocument?.actor?.uuid;
       const actorId = tokenDocument?.actorId ?? token.actor?.id;
       const actorCombatant = (actorUuid && combatantsByActorUuid.get(actorUuid)?.[0])
@@ -1197,7 +1213,8 @@ function refreshFoundryNativeTurnMarkers(combat = null) {
       value: combat
     });
     for (const token of canvas.tokens?.placeables ?? []) {
-      token._refreshTurnMarker?.();
+      if (!isReadyCanvasTokenForMarker(token)) continue;
+      token._refreshTurnMarker();
     }
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível restaurar o marcador nativo do Foundry.", error);
