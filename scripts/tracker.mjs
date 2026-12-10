@@ -190,9 +190,14 @@ function participantTokenDocuments(uuid, actor = null) {
   return [...documents.values()];
 }
 
-function actorHasDeadStatus(actor) {
+function defeatedStatusId() {
+  return CONFIG.specialStatusEffects?.DEFEATED ?? "dead";
+}
+
+function actorHasDefeatedStatus(actor) {
   const statuses = actor?.statuses;
-  return Boolean(statuses?.has?.("dead") || statuses?.includes?.("dead"));
+  const statusId = defeatedStatusId();
+  return Boolean(statuses?.has?.(statusId) || statuses?.includes?.(statusId));
 }
 
 function getParticipantState(scene, uuid, actor, allStates = null) {
@@ -202,7 +207,7 @@ function getParticipantState(scene, uuid, actor, allStates = null) {
   const tokenHidden = tokenDocuments.some(token => token.hidden);
   return {
     hidden: saved.hidden ?? (tokenDocuments.length ? tokenHidden : Boolean(actor?.token?.hidden)),
-    defeated: saved.defeated ?? actorHasDeadStatus(actor)
+    defeated: saved.defeated ?? actorHasDefeatedStatus(actor)
   };
 }
 
@@ -407,7 +412,7 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
         await tracker._onToggleDefeatedStatus(combatant);
       } else {
         await combatant.update({ defeated: nextValue });
-        await (combatant.actor ?? actor)?.toggleStatusEffect?.("dead", {
+        await (combatant.actor ?? actor)?.toggleStatusEffect?.(defeatedStatusId(), {
           active: nextValue,
           overlay: true
         });
@@ -416,15 +421,15 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
         await combatant.update({ defeated: nextValue });
       }
       const representedActor = combatant.actor ?? actor;
-      if (actorHasDeadStatus(representedActor) !== nextValue) {
-        await representedActor?.toggleStatusEffect?.("dead", {
+      if (actorHasDefeatedStatus(representedActor) !== nextValue) {
+        await representedActor?.toggleStatusEffect?.(defeatedStatusId(), {
           active: nextValue,
           overlay: true
         });
       }
     } else {
       // Fallback for a participant whose mirror could not be materialized.
-      await actor?.toggleStatusEffect?.("dead", {
+      await actor?.toggleStatusEffect?.(defeatedStatusId(), {
         active: nextValue,
         overlay: true
       });
@@ -1243,8 +1248,8 @@ export function registerTracker() {
       // configured dead status remains as the visible skull token overlay.
       const actor = combatant?.actor;
       const defeated = Boolean(combatant?.defeated);
-      if (actor && actorHasDeadStatus(actor) !== defeated) {
-        await actor.toggleStatusEffect("dead", {
+      if (actor && actorHasDefeatedStatus(actor) !== defeated) {
+        await actor.toggleStatusEffect(defeatedStatusId(), {
           active: defeated,
           overlay: true
         });
