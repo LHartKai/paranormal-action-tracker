@@ -3,7 +3,7 @@
     <div class="pat-scene-name" title="{{sceneName}}">{{sceneName}}</div>
 
     {{#each phases as |phase|}}
-      <section class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}">
+      <section class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}" data-pat-drop-phase="{{phase.key}}">
         <div class="pat-phase-heading">
           <span class="pat-phase-indicator"><i class="fa-solid fa-grip-lines"></i></span>
           <span class="pat-phase-title">{{phase.label}}</span>
@@ -11,7 +11,7 @@
           {{#if phase.isCurrent}}<span class="pat-current-badge">Atual</span>{{/if}}
         </div>
 
-        <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
+        <div class="pat-phase-list">
           {{#each phase.participants as |participant|}}
             <div
               class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
