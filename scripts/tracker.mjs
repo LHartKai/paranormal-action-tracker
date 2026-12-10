@@ -1096,12 +1096,18 @@ export function registerTracker() {
     const selectedIndependentCombat = displayedCombat && !isMirrorCombat(displayedCombat)
       ? displayedCombat
       : null;
+    const selectedMirrorCombat = isMirrorCombat(displayedCombat) ? displayedCombat : null;
 
-    const scene = activeScene();
-    let targetCombat = selectedIndependentCombat;
-    if (scene && !selectedIndependentCombat) {
+    // Prefer the Action Scene belonging to the Combat actually selected in
+    // the tracker. activeScene() is only the fallback for an empty OP2 view;
+    // it may refer to an unrelated encounter on another canvas view.
+    const scene = selectedIndependentCombat
+      ? null
+      : actionSceneForCombat(selectedMirrorCombat) ?? activeScene();
+    let targetCombat = selectedIndependentCombat ?? selectedMirrorCombat;
+    if (scene && !targetCombat) {
       // Preserve native hidden/defeated edits before the Action Scene view is restored.
-      if (mode === "op2") await importNativeParticipantStates();
+      if (mode === "op2") await importNativeParticipantStates(scene);
       targetCombat = await syncCombatMirror();
       targetCombat ??= [...(game.combats ?? [])].find(candidate =>
         isMirrorCombat(candidate) &&
