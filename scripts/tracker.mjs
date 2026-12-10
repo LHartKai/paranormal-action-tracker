@@ -1748,7 +1748,14 @@ export function registerTracker() {
       else if (hasAnyChange(changes, ["system.participantes"])) participantReferenceCache = null;
 
       const scene = activeScene();
-      if (scene?.uuid === actor.uuid && hasAnyChange(changes, sceneRenderFields)) scheduleTrackerRender();
+      if (scene?.uuid === actor.uuid && hasAnyChange(changes, sceneRenderFields)) {
+        scheduleTrackerRender();
+        const mirror = [...(game.combats ?? [])].find(candidate =>
+          isMirrorCombat(candidate) &&
+          candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+        );
+        refreshActivePhaseTurnMarkers(mirror);
+      }
       return;
     }
 
@@ -1812,9 +1819,11 @@ export function registerTracker() {
       "name", "round", "turn", "active", "combatants",
       `flags.${MODULE_ID}.improvisedPhaseLayout`,
       `flags.${MODULE_ID}.improvisedCurrentPhase`,
+      `flags.${MODULE_ID}.improvisedPhaseRound`,
       `flags.${MODULE_ID}.improvisedActed`
     ])) return;
     refreshIfDisplayedCombat(combat);
+    refreshActivePhaseTurnMarkers(combat);
   });
   Hooks.on("deleteCombat", combat => refreshIfDisplayedCombat(combat));
   Hooks.on("createCombatant", combatant => refreshIfDisplayedCombat(combatant?.parent));
@@ -1822,6 +1831,7 @@ export function registerTracker() {
   Hooks.on("updateCombatant", (combatant, changes) => {
     if (!hasAnyChange(changes, ["name", "img", "texture", "initiative", "hidden", "defeated"])) return;
     refreshIfDisplayedCombat(combatant?.parent);
+    refreshActivePhaseTurnMarkers(combatant?.parent);
   });
 
   console.log(MODULE_ID + " | Combat Tracker alternativo registrado");
