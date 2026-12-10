@@ -1328,7 +1328,10 @@ export function registerTracker() {
       }
     }
 
-    await game.settings.set(MODULE_ID, "trackerView", mode);
+    // An encounter-specific switch is stored on its Combat and must not
+    // trigger the world-setting update hook while this tracker is rendering.
+    // The world default changes only when there is no selected encounter.
+    if (!targetCombat) await game.settings.set(MODULE_ID, "trackerView", mode);
     if (!tracker) return;
 
     tracker._patDisplayedCombat = targetCombat ?? viewedCombatFor(tracker);
