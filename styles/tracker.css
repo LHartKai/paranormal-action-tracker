@@ -459,3 +459,28 @@
 .pat-native-mode-switch .pat-switch-button {
   flex: 0 0 auto;
 }
+
+
+/* Native Foundry Combat rendered inside the compact Paranormal Tracker layout. */
+.pat-combatant.is-current {
+  border-color: rgba(180, 74, 82, 0.8);
+  background: rgba(130, 38, 46, 0.14);
+  box-shadow: inset 2px 0 #a94a50;
+}
+.pat-initiative-badge {
+  display: inline-grid;
+  min-width: 1.45rem;
+  height: 1.35rem;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0 0.28rem;
+  border: 1px solid var(--color-border-light-2, #65585a);
+  border-radius: 2px;
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pat-phase--native .pat-phase-heading {
+  border-left: 2px solid #8b343b;
+}
