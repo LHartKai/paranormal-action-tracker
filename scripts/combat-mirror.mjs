@@ -6,6 +6,7 @@ const SYSTEM_ID = "ordem-paranormal-2e";
 let syncing = false;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
+const endingActionScenes = new WeakSet();
 
 const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
 
@@ -102,6 +103,24 @@ async function deleteMirrorWithoutEndingScene(combat) {
   await combat.delete();
 }
 
+async function closeLinkedActionScene(scene) {
+  if (!game.user?.isGM || !scene?.system?.ativa || endingActionScenes.has(scene)) return;
+  endingActionScenes.add(scene);
+  try {
+    if (typeof game.op2?.encerrarCenaAcao === "function") {
+      await game.op2.encerrarCenaAcao(scene);
+    } else {
+      await scene.update({
+        "system.ativa": false,
+        "system.agiram": [],
+        "system.vistas": []
+      });
+    }
+  } finally {
+    endingActionScenes.delete(scene);
+  }
+}
+
 async function endActionSceneForDeletedMirror(combat) {
   if (!game.user?.isGM || combat?.getFlag?.(MODULE_ID, "source") !== "action-scene-mirror") return;
   if (intentionalMirrorDeletes.has(combat)) {
@@ -117,17 +136,7 @@ async function endActionSceneForDeletedMirror(combat) {
     console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação ao encerrar o espelho.", error);
     return;
   }
-  if (!scene?.system?.ativa) return;
-
-  if (typeof game.op2?.encerrarCenaAcao === "function") {
-    await game.op2.encerrarCenaAcao(scene);
-  } else {
-    await scene.update({
-      "system.ativa": false,
-      "system.agiram": [],
-      "system.vistas": []
-    });
-  }
+  await closeLinkedActionScene(scene);
 }
 
 async function createMirror(scene, participantData) {
@@ -177,25 +186,27 @@ async function findMirror(scene) {
 }
 
 /**
- * End an Action Scene through the Combat mirror when one exists. Foundry's
- * native Combat.endCombat() keeps its confirmation dialog and the deleteCombat
- * hook below then closes the linked Action Scene. If a legacy/partial scene has
- * no mirror document, use the system's normal Action Scene end routine.
+ * End an Action Scene through its mirrored Combat. Keep Foundry's native
+ * confirmation dialog, then close the Action Scene after the encounter was
+ * actually ended. Combat.endCombat() may empty the tracker without deleting
+ * the parent Combat document, so a deleteCombat hook alone is insufficient.
  */
 export async function endActionSceneCombat(scene) {
   if (!game.user?.isGM || !scene || scene.type !== "cena-acao" || !scene.system?.ativa) return;
-  const mirror = await findMirror(scene);
-  if (mirror?.endCombat) return mirror.endCombat();
 
-  if (typeof game.op2?.encerrarCenaAcao === "function") {
-    return game.op2.encerrarCenaAcao(scene);
+  const mirror = await findMirror(scene);
+  if (mirror?.endCombat) {
+    const combatantCount = mirror.combatants?.size ?? [...(mirror.combatants ?? [])].length;
+    await mirror.endCombat();
+
+    const stillExists = game.combats?.get(mirror.id) === mirror;
+    const hasBeenEmptied = combatantCount > 0 && (mirror.combatants?.size ?? 0) === 0;
+    // If the dialog was cancelled, the Combat remains populated and the
+    // linked Action Scene must stay active.
+    if (stillExists && !hasBeenEmptied) return;
   }
 
-  return scene.update({
-    "system.ativa": false,
-    "system.agiram": [],
-    "system.vistas": []
-  });
+  await closeLinkedActionScene(scene);
 }
 
 /**
