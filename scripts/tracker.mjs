@@ -1625,30 +1625,43 @@ export function registerTracker() {
           const nextCombat = combatsForTracker(this).find(entry => entry.id === button.dataset.combatId);
           if (!nextCombat) return;
 
-          const nextMode = trackerPresentationForCombat(nextCombat);
-          if (game.user?.isGM && trackerViewMode() !== nextMode) {
-            await game.settings.set(MODULE_ID, "trackerView", nextMode);
-          }
-
-          let viewedCombat = null;
           try {
-            // For Combats in the current scene use Foundry's normal cycle
-            // handler. World Combats outside that scene are selected through
-            // the Combat document's own activation workflow.
-            if ((this.combats ?? []).some(entry => entry.id === nextCombat.id)) {
-              viewedCombat = await this._onCombatCycle(event, button);
-            } else {
-              viewedCombat = await nextCombat.activate();
+            // A Combat linked to another Scene is intentionally absent from
+            // CombatTracker.combats until that Scene is viewed. Load it first;
+            // then let Foundry's own cycle handler select the encounter.
+            const linkedScene = nextCombat.scene;
+            if (linkedScene && linkedScene.id !== canvas?.scene?.id) {
+              await linkedScene.view();
             }
-          } catch (error) {
-            console.warn(MODULE_ID + " | não foi possível ativar o Combat selecionado pelo seletor OP2; tentando a ativação nativa.", error);
-            viewedCombat = await nextCombat.activate();
-          }
 
-          this._patCombatForPartsRender = viewedCombat ?? nextCombat;
-          this._patDisplayedCombat = nextCombat;
-          await this.render({ force: true });
-          refreshActivePhaseTurnMarkers(nextCombat);
+            const availableCombat = (this.combats ?? []).find(entry => entry.id === nextCombat.id);
+            if (!availableCombat) {
+              throw new Error("O Combat selecionado não está disponível no Combat Tracker da Scene atual.");
+            }
+
+            const viewedCombat = await this._onCombatCycle(event, button);
+            if (!viewedCombat || viewedCombat.id !== nextCombat.id) {
+              throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
+            }
+
+            const nextMode = trackerPresentationForCombat(nextCombat);
+            if (game.user?.isGM && trackerViewMode() !== nextMode) {
+              await game.settings.set(MODULE_ID, "trackerView", nextMode);
+            }
+
+            this._patCombatForPartsRender = nextCombat;
+            this._patDisplayedCombat = nextCombat;
+            await this.render({ force: true });
+            if (nextMode === "op2") refreshActivePhaseTurnMarkers(nextCombat);
+            else refreshFoundryNativeTurnMarkers(nextCombat);
+          } catch (error) {
+            console.error(MODULE_ID + " | não foi possível selecionar o Combat pelo seletor do Paranormal Tracker.", {
+              combatId: nextCombat.id,
+              sceneId: nextCombat.scene?.id ?? null,
+              error
+            });
+            ui.notifications.error("Paranormal Action Tracker: não foi possível abrir esse combate. Verifique se a Scene vinculada está disponível.");
+          }
           return;
         }
 
