@@ -153,9 +153,11 @@ function actionSceneForCombat(combat, includePrepared = false) {
     const scene = fromUuidSync(uuid);
     if (scene?.type !== "cena-acao" || scene.system?.tipo !== "combate") return null;
     const hasCombatants = (combat.combatants?.size ?? [...(combat.combatants ?? [])].length) > 0;
-    // Previous Round at round one returns this scene to setup. Its mirror keeps
-    // the roster so the tracker can show Start Combat and restart the same scene.
-    return scene.system?.ativa || (includePrepared && hasCombatants) ? scene : null;
+    const preparedForRestart = scene.getFlag?.(MODULE_ID, "preparedForRestart") === true;
+    // An inactive Scene is eligible for Start Combat only when the tracker
+    // explicitly rewound it to setup. Ending it from the OP2 Scene menu must
+    // not leave a stale mirror that looks like a prepared encounter.
+    return scene.system?.ativa || (includePrepared && preparedForRestart && hasCombatants) ? scene : null;
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação do Combat espelhado.", error);
     return null;
@@ -808,8 +810,10 @@ async function setActionSceneRound(scene, direction) {
   if (direction < 0) {
     const currentRound = Number(scene.system.rodada) || 0;
     if (currentRound <= 1) {
-      // Match the OP2 system's "Parar" behavior: return to scene setup
-      // without ending the scene or clearing its participants.
+      // Distinguish a rewind to setup from an Action Scene ended through its
+      // own menu. The mirror-sync hook runs on scene.update, so write this flag
+      // first to preserve the roster only for this explicit rewind path.
+      await scene.setFlag(MODULE_ID, "preparedForRestart", true);
       await scene.update({
         "system.ativa": false,
         "system.rodada": 0,
@@ -877,10 +881,6 @@ function prepareNativeCombatContext(combat) {
       const hidden = Boolean(combatant.hidden);
       if (!game.user?.isGM && hidden) return null;
 
-      const initiative = combatant.initiative;
-      const initiativeLabel = initiative === null || initiative === undefined
-        ? "—"
-        : String(initiative);
       const hasActed = acted.has(combatant.id);
 
       return {
@@ -895,13 +895,8 @@ function prepareNativeCombatContext(combat) {
           ? "Derrotado"
           : hasActed
             ? "Já agiu"
-            : initiative === null || initiative === undefined
-              ? "Aguardando"
-              : "Na ordem",
-        statusDetail: initiative === null || initiative === undefined
-          ? ""
-          : "Iniciativa " + initiativeLabel,
-        initiativeLabel,
+            : "Aguardando",
+        statusDetail: "",
         isActed: hasActed,
         isCurrent: false,
         isHidden: hidden,
@@ -918,11 +913,10 @@ function prepareNativeCombatContext(combat) {
           : "Marcar como derrotado",
         order: index
       };
-    }).filter(Boolean).sort((a, b) => {
-      const aTurn = turns.findIndex(combatant => combatant.id === a.combatantId);
-      const bTurn = turns.findIndex(combatant => combatant.id === b.combatantId);
-      return aTurn - bTurn;
-    });
+    }).filter(Boolean).sort((a, b) =>
+      ACTOR_NAME_COLLATOR.compare(a.name, b.name) ||
+      a.combatantId.localeCompare(b.combatantId)
+    );
 
     return {
       key: phase.key,
@@ -949,7 +943,7 @@ function prepareNativeCombatContext(combat) {
     isFirstRound: Number(combat?.round) <= 1,
     phases,
     dragHint: game.user?.isGM
-      ? "Arraste combatentes entre Geral, Ataques à Distância e Corpo a Corpo. Marque quem já agiu em cada fase."
+      ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar dos jogadores, derrotar ou pingar participantes."
       : ""
   };
 }
@@ -1015,8 +1009,8 @@ function activePhaseCombatantIds(combat) {
  * it immediately. This reuses the core marker animation, tint, visibility,
  * and token-specific settings.
  */
-function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
-  if (!isOP2TrackerView(combat) || !combat || !canvas?.ready || !canvas.scene) return;
+function refreshActivePhaseTurnMarkers(combat = null) {
+  if (!combat || !isOP2TrackerView(combat) || !canvas?.ready || !canvas.scene) return;
 
   // In v14, game.combat is a shortcut for game.combats.viewed. The native
   // token marker reads game.combat.combatant, so temporarily expose the
@@ -1116,7 +1110,7 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   }
 }
 
-function refreshFoundryNativeTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
+function refreshFoundryNativeTurnMarkers(combat = null) {
   if (!combat || !canvas?.ready || !canvas.scene) return;
   const encounters = game?.combats;
   if (!encounters) return;
@@ -1842,13 +1836,21 @@ export function registerTracker() {
     }
 
     async _onRender(context, options) {
-      await super._onRender(context, options);
+      const isOP2Layout = Boolean(
+        context &&
+        Object.prototype.hasOwnProperty.call(context, "hasScene") &&
+        Object.prototype.hasOwnProperty.call(context, "combatTabs")
+      );
+      // The custom OP2 templates do not provide the native CombatTracker
+      // context/parts expected by super._onRender. Run the parent renderer only
+      // when the native Foundry parts are actually being rendered.
+      if (!isOP2Layout) await super._onRender(context, options);
       if (this._patCombatHeaderMenu) void closeCombatHeaderMenu(this);
       if (this._patCombatantContextMenu?.element?.isConnected) closeParticipantContextMenu(this);
       this._syncOP2TabLayout();
 
       const combat = viewedCombatFor(this);
-      if (isOP2TrackerView()) {
+      if (isOP2Layout) {
         const markerCombat = this._patDisplayedCombat
           ?? (activeScene() ? (isMirrorCombat(combat) ? combat : null) : combat);
         refreshActivePhaseTurnMarkers(markerCombat);
@@ -2040,9 +2042,15 @@ export function registerTracker() {
             if (action === "start-combat") {
               if (selectedScene) {
                 if (selectedScene.system.ativa) {
+                  // A stale Start button can outlive the Scene update in a
+                  // pending render. Re-render from source state instead of
+                  // reporting an error to the user.
+                  scheduleTrackerRender(0);
                   ui.notifications.info("A Cena de Ação já está ativa.");
                 } else if (typeof game.op2?.iniciarCena === "function") {
                   await game.op2.iniciarCena(selectedScene);
+                  await selectedScene.setFlag(MODULE_ID, "preparedForRestart", false);
+                  scheduleTrackerRender(0);
                 } else {
                   throw new Error("A função de início da Cena de Ação não está disponível.");
                 }
