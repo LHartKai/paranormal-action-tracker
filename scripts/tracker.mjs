@@ -413,74 +413,189 @@ function nativeCombatForTracker(tracker) {
   return combats.find(combat => combat.active) ?? combats[0] ?? null;
 }
 
-function prepareNativeCombatContext(combat) {
+function nativeCombatantOrder(combat) {
   const sortedTurns = Array.isArray(combat?.turns) ? [...combat.turns] : [];
-  const turns = sortedTurns.length ? sortedTurns : [...(combat?.combatants ?? [])];
+  return sortedTurns.length ? sortedTurns : [...(combat?.combatants ?? [])];
+}
+
+function nativeCombatPhaseLayout(combat) {
+  const round = Number(combat?.round) || 0;
+  const combatants = nativeCombatantOrder(combat);
+  const ids = new Set(combatants.map(entry => entry.id));
+  const stored = combat?.getFlag?.(MODULE_ID, "improvisedPhaseLayout");
+  const phases = blankPhases();
+
+  if (stored?.round === round && stored.phases) {
+    for (const phase of PHASES) {
+      const seen = new Set();
+      phases[phase.key] = (Array.isArray(stored.phases[phase.key]) ? stored.phases[phase.key] : [])
+        .filter(id => ids.has(id) && !seen.has(id) && seen.add(id));
+    }
+  }
+
+  // New combatants always enter in Geral. Existing phase assignments remain
+  // stable when Foundry adds or removes Combatants during an encounter.
+  const placed = new Set(PHASES.flatMap(phase => phases[phase.key]));
+  for (const combatant of combatants) {
+    if (!placed.has(combatant.id)) phases.geral.push(combatant.id);
+  }
+  return { round, phases, combatants };
+}
+
+async function saveNativeCombatMove(combat, combatantId, targetPhase, targetIndex) {
+  if (!game.user?.isGM || !combat || !combatantId || !PHASE_LABELS[targetPhase]) return;
+  const layout = nativeCombatPhaseLayout(combat);
+  if (!layout.combatants.some(combatant => combatant.id === combatantId)) return;
+
+  for (const phase of PHASES) {
+    layout.phases[phase.key] = layout.phases[phase.key].filter(id => id !== combatantId);
+  }
+  const destination = layout.phases[targetPhase];
+  const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
+  destination.splice(index, 0, combatantId);
+
+  await combat.setFlag(MODULE_ID, "improvisedPhaseLayout", {
+    round: layout.round,
+    phases: layout.phases
+  });
+  scheduleTrackerRender(0);
+}
+
+async function toggleNativeCombatActed(combat, combatantId) {
+  if (!game.user?.isGM || !combat || !combatantId) return;
+  const round = Number(combat.round) || 0;
+  const stored = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
+  const acted = new Set(stored.round === round && Array.isArray(stored.ids) ? stored.ids : []);
+  if (acted.has(combatantId)) acted.delete(combatantId);
+  else acted.add(combatantId);
+
+  await combat.setFlag(MODULE_ID, "improvisedActed", {
+    round,
+    ids: [...acted]
+  });
+  scheduleTrackerRender(0);
+}
+
+async function advanceNativeCombatPhase(combat) {
+  if (!game.user?.isGM || !combat) return;
+  const current = combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral";
+  const index = PHASES.findIndex(phase => phase.key === current);
+  const next = PHASES[index + 1];
+
+  if (next) {
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", next.key);
+  } else {
+    // Keep Foundry's own round/turn lifecycle; only the OP2 phase marker and
+    // acted flags are reset for the next round of this improvised encounter.
+    if (typeof combat.nextRound === "function") await combat.nextRound();
+    else await combat.update({
+      round: Math.max(1, Number(combat.round) || 0) + 1,
+      turn: 0
+    });
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+    await combat.setFlag(MODULE_ID, "improvisedActed", {
+      round: Number(combat.round) || 0,
+      ids: []
+    });
+  }
+  scheduleTrackerRender(0);
+}
+
+function prepareNativeCombatContext(combat) {
+  const turns = nativeCombatantOrder(combat);
   const currentCombatant = combat?.combatant
     ?? (Number.isInteger(combat?.turn) ? turns[combat.turn] : null);
+  const layout = nativeCombatPhaseLayout(combat);
+  const currentPhase = combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ?? "geral";
+  const actedRecord = combat?.getFlag?.(MODULE_ID, "improvisedActed") ?? {};
+  const acted = new Set(
+    actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
+      ? actedRecord.ids
+      : []
+  );
+  const combatantsById = new Map(turns.map(combatant => [combatant.id, combatant]));
 
-  const participants = turns.map((combatant, index) => {
-    const actor = combatant.actor ?? null;
-    const hidden = Boolean(combatant.hidden);
-    if (!game.user?.isGM && hidden) return null;
+  const phases = PHASES.map(phase => {
+    const participants = layout.phases[phase.key].map((id, index) => {
+      const combatant = combatantsById.get(id);
+      if (!combatant) return null;
+      const actor = combatant.actor ?? null;
+      const hidden = Boolean(combatant.hidden);
+      if (!game.user?.isGM && hidden) return null;
 
-    const initiative = combatant.initiative;
-    const initiativeLabel = initiative === null || initiative === undefined
-      ? "—"
-      : String(initiative);
+      const initiative = combatant.initiative;
+      const initiativeLabel = initiative === null || initiative === undefined
+        ? "—"
+        : String(initiative);
+      const hasActed = acted.has(combatant.id);
+
+      return {
+        // For native encounters the row identity is the Combatant ID, not the
+        // Actor UUID: the same Actor may appear multiple times in one Combat.
+        uuid: combatant.id,
+        actorUuid: combatant.token?.uuid ?? actor?.uuid ?? "",
+        combatantId: combatant.id,
+        name: combatant.name ?? actor?.name ?? "Combatente",
+        img: combatant.texture?.src ?? combatant.img ?? actor?.img ?? "icons/svg/mystery-man.svg",
+        status: combatant.defeated
+          ? "Derrotado"
+          : hasActed
+            ? "Já agiu"
+            : combatant === currentCombatant
+              ? "Vez atual"
+              : initiative === null || initiative === undefined
+                ? "Aguardando"
+                : "Na ordem",
+        statusDetail: initiative === null || initiative === undefined
+          ? ""
+          : "Iniciativa " + initiativeLabel,
+        initiativeLabel,
+        isActed: hasActed,
+        isCurrent: combatant === currentCombatant,
+        isHidden: hidden,
+        isDefeated: Boolean(combatant.defeated),
+        effects: getStatusIcons(actor),
+        canDrag: Boolean(game.user?.isGM),
+        canControl: Boolean(game.user?.isGM),
+        actedTitle: hasActed ? "Desmarcar como já agiu" : "Marcar como já agiu",
+        hiddenTitle: hidden
+          ? "Mostrar no Combat Tracker para os jogadores"
+          : "Ocultar no Combat Tracker para os jogadores",
+        defeatedTitle: combatant.defeated
+          ? "Desmarcar como derrotado"
+          : "Marcar como derrotado",
+        order: index
+      };
+    }).filter(Boolean).sort((a, b) => {
+      const aTurn = turns.findIndex(combatant => combatant.id === a.combatantId);
+      const bTurn = turns.findIndex(combatant => combatant.id === b.combatantId);
+      return aTurn - bTurn;
+    });
 
     return {
-      uuid: actor?.uuid ?? combatant.uuid ?? "",
-      actorUuid: combatant.token?.uuid ?? actor?.uuid ?? "",
-      combatantId: combatant.id,
-      name: combatant.name ?? actor?.name ?? "Combatente",
-      img: combatant.texture?.src ?? combatant.img ?? actor?.img ?? "icons/svg/mystery-man.svg",
-      status: combatant.defeated
-        ? "Derrotado"
-        : combatant === currentCombatant
-          ? "Vez atual"
-          : initiative === null || initiative === undefined
-            ? "Sem iniciativa"
-            : "Na ordem",
-      statusDetail: initiative === null || initiative === undefined
-        ? ""
-        : "Iniciativa " + initiativeLabel,
-      initiativeLabel,
-      isActed: false,
-      isCurrent: combatant === currentCombatant,
-      isHidden: hidden,
-      isDefeated: Boolean(combatant.defeated),
-      effects: getStatusIcons(actor),
-      canDrag: false,
-      canControl: Boolean(game.user?.isGM),
-      actedTitle: "",
-      hiddenTitle: hidden
-        ? "Mostrar no Combat Tracker para os jogadores"
-        : "Ocultar no Combat Tracker para os jogadores",
-      defeatedTitle: combatant.defeated
-        ? "Desmarcar como derrotado"
-        : "Marcar como derrotado",
-      order: index
+      key: phase.key,
+      label: phase.label,
+      isCurrent: phase.key === currentPhase,
+      count: participants.length,
+      participants
     };
-  }).filter(Boolean);
+  });
 
+  const phaseIndex = PHASES.findIndex(phase => phase.key === currentPhase);
   return {
     hasScene: true,
     isNativeCombat: true,
     canControl: Boolean(game.user?.isGM),
-    sceneName: combat?.name ?? "Combate do Foundry",
+    sceneName: combat?.name ?? "Combate improvisado",
     round: combat?.round ?? 0,
-    currentPhaseLabel: currentCombatant?.name ?? "Sem turno selecionado",
+    currentPhaseKey: currentPhase,
+    currentPhaseLabel: PHASE_LABELS[currentPhase] ?? PHASE_LABELS.geral,
     currentTurnLabel: currentCombatant?.name ?? "Sem turno selecionado",
-    isLastPhase: false,
-    phases: [{
-      key: "native",
-      label: "Combatentes",
-      isCurrent: true,
-      count: participants.length,
-      participants
-    }],
-    dragHint: ""
+    isLastPhase: phaseIndex === PHASES.length - 1,
+    phases,
+    dragHint: game.user?.isGM
+      ? "Arraste combatentes entre Geral, Ataques à Distância e Corpo a Corpo. Marque quem já agiu em cada fase."
+      : ""
   };
 }
 
