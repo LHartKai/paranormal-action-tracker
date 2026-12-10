@@ -9,12 +9,28 @@
       {{#if canControl}}
         <button
           type="button"
+          class="pat-header-control pat-settings-control"
+          data-action="trackerSettings"
+          title="Configurações do Combat Tracker"
+          aria-label="Configurações do Combat Tracker">
+          <i class="fa-solid fa-gear"></i>
+        </button>
+        <button
+          type="button"
           class="pat-mode-button"
           data-pat-action="switch-native"
           title="Alternar para o Combat Tracker padrão"
           aria-label="Alternar para o Combat Tracker padrão">
           <i class="fa-solid fa-arrow-right-arrow-left"></i>
           <span>Padrão</span>
+        </button>
+        <button
+          type="button"
+          class="pat-header-control pat-combat-menu-trigger"
+          data-pat-action="combat-menu"
+          title="Opções do combate"
+          aria-label="Opções do combate">
+          <i class="fa-solid fa-ellipsis-vertical"></i>
         </button>
       {{/if}}
     </div>
@@ -51,24 +67,6 @@
       <div class="pat-combat-tabs pat-combat-tabs--empty"></div>
     {{/if}}
 
-    {{#if canControl}}
-      <button
-        type="button"
-        class="pat-header-control"
-        data-action="trackerSettings"
-        title="Combat Tracker Settings"
-        aria-label="Combat Tracker Settings">
-        <i class="fa-solid fa-gear"></i>
-      </button>
-      <button
-        type="button"
-        class="pat-header-control pat-combat-menu-trigger"
-        data-pat-action="combat-menu"
-        title="Opções do combate"
-        aria-label="Opções do combate">
-        <i class="fa-solid fa-ellipsis-vertical"></i>
-      </button>
-    {{/if}}
   </nav>
 
   {{#if hasScene}}
