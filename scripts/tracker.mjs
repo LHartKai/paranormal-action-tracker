@@ -1009,6 +1009,7 @@ function prepareNativeCombatContext(combat) {
     isCombatStarted: Boolean(combat?.started),
     canControl: Boolean(game.user?.isGM),
     sceneName: combat?.name ?? "Combate improvisado",
+    brandName: "ACTION TRACKER",
     round: combat?.round ?? 0,
     currentPhaseKey: currentPhase,
     currentPhaseLabel: PHASE_LABELS[currentPhase] ?? PHASE_LABELS.geral,
@@ -1262,6 +1263,7 @@ function prepareContext(scene, combat) {
     canControl: game.user.isGM,
     phases: [],
     sceneName: combat?.name ?? "Cena de Ação indisponível",
+    brandName: "ACTION TRACKER",
     round: combat?.round ?? 0,
     currentPhaseLabel: "—",
     isLastPhase: false,
@@ -1341,6 +1343,7 @@ function prepareContext(scene, combat) {
     isCombatStarted: Boolean(scene.system.ativa),
     canControl: game.user.isGM,
     sceneName: scene.name,
+    brandName: scene.name || "ACTION TRACKER",
     round: scene.system.rodada,
     currentPhaseLabel: scene.system.ativa
       ? PHASE_LABELS[scene.system.fase] ?? "Fase não identificada"
