@@ -6,7 +6,7 @@ const SYSTEM_ID = "ordem-paranormal-2e";
 let syncing = false;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
-const endingActionScenes = new WeakSet();
+const endingActionScenes = new WeakMap();
 
 const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
 
@@ -106,20 +106,26 @@ async function deleteMirrorWithoutEndingScene(combat) {
 }
 
 async function closeLinkedActionScene(scene) {
-  if (!game.user?.isGM || !scene?.system?.ativa || endingActionScenes.has(scene)) return;
-  endingActionScenes.add(scene);
-  try {
+  if (!game.user?.isGM || !scene) return;
+  const pending = endingActionScenes.get(scene);
+  if (pending) return pending;
+  if (!scene.system?.ativa) return;
+
+  const closing = (async () => {
     if (typeof game.op2?.encerrarCenaAcao === "function") {
-      await game.op2.encerrarCenaAcao(scene);
-    } else {
-      await scene.update({
-        "system.ativa": false,
-        "system.agiram": [],
-        "system.vistas": []
-      });
+      return game.op2.encerrarCenaAcao(scene);
     }
+    return scene.update({
+      "system.ativa": false,
+      "system.agiram": [],
+      "system.vistas": []
+    });
+  })();
+  endingActionScenes.set(scene, closing);
+  try {
+    return await closing;
   } finally {
-    endingActionScenes.delete(scene);
+    if (endingActionScenes.get(scene) === closing) endingActionScenes.delete(scene);
   }
 }
 
