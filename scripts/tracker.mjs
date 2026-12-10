@@ -1429,16 +1429,33 @@ export function registerTracker() {
         }
 
         if (action === "activate-combat") {
-          const nextCombat = this.combats?.find(entry => entry.id === button.dataset.combatId);
-          if (nextCombat && nextCombat.id !== combat?.id) {
-            // Let Foundry handle the encounter cycle. The native handler keeps
-            // its own viewed-Combat state; only the OP2 PARTS selection is
-            // prepared here so the next render uses the correct layout.
-            this._patCombatForPartsRender = nextCombat;
-            const viewedCombat = await this._onCombatCycle(event, button);
-            this._patCombatForPartsRender = viewedCombat ?? nextCombat;
-            await this.render({ force: true });
+          const nextCombat = combatsForTracker(this).find(entry => entry.id === button.dataset.combatId);
+          if (!nextCombat) return;
+
+          const nextMode = isMirrorCombat(nextCombat) ? "op2" : "native";
+          if (game.user?.isGM && trackerViewMode() !== nextMode) {
+            await game.settings.set(MODULE_ID, "trackerView", nextMode);
           }
+
+          let viewedCombat = null;
+          try {
+            // For Combats in the current scene use Foundry's normal cycle
+            // handler. World Combats outside that scene are selected through
+            // the Combat document's own activation workflow.
+            if ((this.combats ?? []).some(entry => entry.id === nextCombat.id)) {
+              viewedCombat = await this._onCombatCycle(event, button);
+            } else {
+              viewedCombat = await nextCombat.activate();
+            }
+          } catch (error) {
+            console.warn(MODULE_ID + " | não foi possível ativar o Combat selecionado pelo seletor OP2; tentando a ativação nativa.", error);
+            viewedCombat = await nextCombat.activate();
+          }
+
+          this._patCombatForPartsRender = viewedCombat ?? nextCombat;
+          this._patDisplayedCombat = nextCombat;
+          await this.render({ force: true });
+          refreshActivePhaseTurnMarkers(nextCombat);
           return;
         }
 
