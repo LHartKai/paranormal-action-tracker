@@ -1327,9 +1327,16 @@ export function registerTracker() {
             return;
           }
           if (action === "toggle-hidden" || action === "toggle-defeated") {
-            const key = action === "toggle-hidden" ? "hidden" : "defeated";
             try {
-              await combatant.update({ [key]: !Boolean(combatant[key]) });
+              const nativeHandler = action === "toggle-hidden"
+                ? this._onToggleHidden
+                : this._onToggleDefeatedStatus;
+              if (typeof nativeHandler === "function") {
+                await nativeHandler.call(this, combatant);
+              } else {
+                const key = action === "toggle-hidden" ? "hidden" : "defeated";
+                await combatant.update({ [key]: !Boolean(combatant[key]) });
+              }
               scheduleTrackerRender(0);
             } catch (error) {
               console.error(MODULE_ID + " | falha ao alterar estado do Combatant nativo", { action, combatantId, error });
