@@ -63,7 +63,9 @@ function combatantDataFor(scene, uuid, actor, round) {
     img: actor?.img ?? "icons/svg/mystery-man.svg",
     initiative: 0,
     hidden: participantState.hidden ?? Boolean(token?.hidden),
-    defeated: participantState.defeated ?? Boolean(actor?.statuses?.has?.("dead")),
+    defeated: participantState.defeated ?? Boolean(
+      actor?.statuses?.has?.(CONFIG.specialStatusEffects?.DEFEATED ?? "dead")
+    ),
     roundJoined: Math.max(1, Number(round) || 1),
     type: "base",
     flags: {
