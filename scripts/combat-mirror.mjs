@@ -183,7 +183,7 @@ async function findMirror(scene) {
  * Only the GM writes world-level Combat documents.
  */
 export async function syncCombatMirror() {
-  if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return;
+  if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return null;
   if (syncing) {
     pending = true;
     return;
@@ -194,7 +194,7 @@ export async function syncCombatMirror() {
     const scene = activeActionScene();
     if (!scene) {
       await deactivateMirrors();
-      return;
+      return null;
     }
 
     const round = Math.max(1, Number(scene.system.rodada) || 1);
@@ -212,7 +212,7 @@ export async function syncCombatMirror() {
     // OP2 and can trigger Foundry's turn lifecycle with no current Combatant.
     if (!participantData.length) {
       await deactivateMirrors();
-      return;
+      return null;
     }
 
     let combat = await findMirror(scene);
@@ -282,11 +282,13 @@ export async function syncCombatMirror() {
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
     }
 
-    // Do not activate the mirror automatically. The native CombatTracker owns
-    // viewed-combat navigation, while OP2 phase resolution remains in the Action Scene.
+    // Keep background synchronization passive. The explicit native-mode
+    // switch activates this returned Combat after selecting native mode.
+    return combat;
   } catch (error) {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
     ui.notifications?.error("Paranormal Action Tracker: não foi possível atualizar o espelho do combate nativo. Consulte o console.");
+    return null;
   } finally {
     syncing = false;
     if (pending) {
