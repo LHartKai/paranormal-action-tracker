@@ -65,16 +65,27 @@
 
   {{#if hasScene}}
     <div class="pat-round-panel">
-      <div class="pat-round-number">
-        <span>RODADA</span>
-        <strong>{{round}}</strong>
-      </div>
-      <div class="pat-current-phase">
-        <span>FASE ATUAL</span>
-        <strong>{{currentPhaseLabel}}</strong>
-      </div>
+      {{#if isNativeCombat}}
+        <div class="pat-round-number">
+          <span>RODADA</span>
+          <strong>{{round}}</strong>
+        </div>
+        <div class="pat-current-phase">
+          <span>VEZ ATUAL</span>
+          <strong>{{currentTurnLabel}}</strong>
+        </div>
+      {{else}}
+        <div class="pat-round-number">
+          <span>RODADA</span>
+          <strong>{{round}}</strong>
+        </div>
+        <div class="pat-current-phase">
+          <span>FASE ATUAL</span>
+          <strong>{{currentPhaseLabel}}</strong>
+        </div>
+      {{/if}}
     </div>
   {{else}}
-    <div class="pat-empty-state">Aguardando uma Cena de Ação ativa</div>
+    <div class="pat-empty-state">Aguardando uma Cena de Ação ou um combate do Foundry</div>
   {{/if}}
 </header>
