@@ -1123,7 +1123,9 @@ export function registerTracker() {
 
     await game.settings.set(MODULE_ID, "trackerView", mode);
     if (!tracker) return;
-    tracker._patCombatForPartsRender = targetCombat ?? viewedCombatFor(tracker);
+    const renderedCombat = targetCombat ?? viewedCombatFor(tracker);
+    tracker._patDisplayedCombat = renderedCombat;
+    tracker._patCombatForPartsRender = renderedCombat;
     await tracker.render({ force: true });
   }
 
@@ -1221,6 +1223,12 @@ export function registerTracker() {
         }));
       }
       return context;
+    }
+
+    async _onCombatCycle(event, target) {
+      const combat = await super._onCombatCycle(event, target);
+      this._patDisplayedCombat = combat ?? viewedCombatFor(this);
+      return combat;
     }
 
     async _onToggleHidden(combatant) {
@@ -1377,7 +1385,7 @@ export function registerTracker() {
       const entries = super._getEntryContextOptions?.() ?? [];
       const tracker = this;
       const currentScene = () => {
-        const viewed = viewedCombatFor(tracker);
+        const viewed = tracker._patDisplayedCombat ?? viewedCombatFor(tracker);
         return viewed
           ? isMirrorCombat(viewed) ? actionSceneForCombat(viewed) : null
           : activeScene();
