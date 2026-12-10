@@ -752,23 +752,17 @@ async function advanceNativeCombatPhase(combat) {
 async function setNativeCombatRound(combat, direction) {
   if (!game.user?.isGM || !combat?.started || ![-1, 1].includes(direction)) return;
 
-  if (direction < 0 && (Number(combat.round) || 0) <= 1) {
-    // Round 1 -> round 0 is Foundry's unstarted state. Keep the Combatants
-    // and initiative scores; do not call End Combat, which empties the list.
-    await combat.update({ round: 0, turn: null });
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
-    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", 0);
-    await combat.setFlag(MODULE_ID, "improvisedActed", { round: 0, ids: [] });
-    refreshActivePhaseTurnMarkers(combat);
-    scheduleTrackerRender(0);
-    return;
-  }
-
+  // Delegate round movement to Foundry so its native round/turn hooks and
+  // lifecycle are preserved. Previous Round from round 1 returns to round 0,
+  // which is the native unstarted state, without deleting Combatants.
   if (direction < 0) await combat.previousRound();
   else await combat.nextRound();
 
   const round = Number(combat.round) || 0;
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+  const phase = direction < 0 && round > 0
+    ? PHASES[PHASES.length - 1].key
+    : PHASES[0].key;
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
   await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
   await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
   refreshActivePhaseTurnMarkers(combat);
@@ -829,7 +823,7 @@ async function setActionSceneRound(scene, direction) {
     } else {
       await scene.update({
         "system.rodada": currentRound - 1,
-        "system.fase": PHASES[0].key,
+        "system.fase": PHASES[PHASES.length - 1].key,
         "system.agiram": []
       });
     }
@@ -1050,21 +1044,64 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   }
 
   const phaseCombatantIds = activePhaseCombatantIds(combat);
+  const allCombatants = [...(combat.combatants ?? [])];
   const combatantsByTokenId = new Map(
-    [...(combat.combatants ?? [])]
+    allCombatants
       .filter(combatant => combatant.tokenId)
       .map(combatant => [combatant.tokenId, combatant])
   );
+  // Action Scene participants are often Actor UUIDs rather than Token UUIDs.
+  // Their mirror Combatants therefore have actorId but no tokenId. Keep those
+  // entries available as a fallback so every rendered token for that Actor
+  // receives the same phase marker as a token-backed/native Combatant.
+  const combatantsByActorId = new Map();
+  const combatantsByActorUuid = new Map();
+  for (const combatant of allCombatants) {
+    if (combatant.tokenId) continue;
+    const actorId = combatant.actorId ?? combatant.actor?.id;
+    if (actorId) {
+      const entries = combatantsByActorId.get(actorId) ?? [];
+      entries.push(combatant);
+      combatantsByActorId.set(actorId, entries);
+    }
+    const actorUuid = combatant.actor?.uuid;
+    if (actorUuid) {
+      const entries = combatantsByActorUuid.get(actorUuid) ?? [];
+      entries.push(combatant);
+      combatantsByActorUuid.set(actorUuid, entries);
+    }
+  }
 
   try {
     for (const token of canvas.tokens?.placeables ?? []) {
-      const combatant = combatantsByTokenId.get(token.document?.id);
+      const tokenDocument = token.document;
+      const directCombatant = combatantsByTokenId.get(tokenDocument?.id);
+      const actorUuid = token.actor?.uuid ?? tokenDocument?.actor?.uuid;
+      const actorId = tokenDocument?.actorId ?? token.actor?.id;
+      const actorCombatant = (actorUuid && combatantsByActorUuid.get(actorUuid)?.[0])
+        ?? (actorId && combatantsByActorId.get(actorId)?.[0])
+        ?? null;
+      const combatant = directCombatant ?? actorCombatant;
+      const isActivePhaseCombatant = Boolean(combatant && phaseCombatantIds.has(combatant.id));
       const priorCombatant = Object.getOwnPropertyDescriptor(combat, "combatant");
       try {
+        // The native marker renderer identifies a token through Combatant.tokenId.
+        // For Actor-backed participants, provide the matching canvas Token ID
+        // through a read-only proxy instead of mutating the Combatant document.
+        const markerCombatant = isActivePhaseCombatant
+          ? directCombatant
+            ? directCombatant
+            : new Proxy(actorCombatant, {
+                get(target, property, receiver) {
+                  if (property === "tokenId") return tokenDocument?.id ?? null;
+                  return Reflect.get(target, property, receiver);
+                }
+              })
+          : null;
         Object.defineProperty(combat, "combatant", {
           configurable: true,
           enumerable: false,
-          value: combatant && phaseCombatantIds.has(combatant.id) ? combatant : null
+          value: markerCombatant
         });
         token._refreshTurnMarker?.();
       } catch (error) {
