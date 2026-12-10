@@ -405,11 +405,18 @@ function getStatusIcons(actor) {
 async function toggleActed(scene, uuid) {
   if (!game.user?.isGM || !(scene.system.participantes ?? []).includes(uuid)) return;
   const current = scene.system.agiram ?? [];
-  const hasActed = current.some(entry => entry.ator === uuid);
-  const next = hasActed
-    ? current.filter(entry => entry.ator !== uuid)
-    : [...current, { ator: uuid, fase: scene.system.fase ?? "" }];
+  const phase = scene.system.fase ?? "";
+  const hasActedThisPhase = current.some(entry => entry.ator === uuid && (entry.fase ?? "") === phase);
+  const next = hasActedThisPhase
+    ? current.filter(entry => !(entry.ator === uuid && (entry.fase ?? "") === phase))
+    : [...current, { ator: uuid, fase: phase }];
   await scene.update({ "system.agiram": next });
+
+  const mirror = [...(game.combats ?? [])].find(candidate =>
+    isMirrorCombat(candidate) &&
+    candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+  );
+  refreshActivePhaseTurnMarkers(mirror);
   scheduleTrackerRender();
 }
 
@@ -618,6 +625,7 @@ async function toggleNativeCombatActed(combat, combatantId) {
     round,
     ids: [...acted]
   });
+  refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
@@ -795,9 +803,17 @@ function activePhaseCombatantIds(combat) {
     if (!scene) return new Set();
     const phase = scene.system.fase;
     const participantUuids = new Set(phaseLayout(scene).phases[phase] ?? []);
+    const actedThisPhase = new Set(
+      (scene.system.agiram ?? [])
+        .filter(entry => (entry.fase ?? "") === phase)
+        .map(entry => entry.ator)
+    );
     return new Set(
       [...(combat.combatants ?? [])]
-        .filter(combatant => participantUuids.has(combatant.getFlag(MODULE_ID, "participantUuid")))
+        .filter(combatant => {
+          const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+          return participantUuids.has(uuid) && !actedThisPhase.has(uuid);
+        })
         .map(combatant => combatant.id)
     );
   }
@@ -807,7 +823,15 @@ function activePhaseCombatantIds(combat) {
   const currentPhase = phaseRound === layout.round
     ? combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
     : "geral";
-  return new Set(layout.phases[currentPhase] ?? []);
+  const actedRecord = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
+  const actedThisRound = new Set(
+    actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
+      ? actedRecord.ids
+      : []
+  );
+  return new Set(
+    (layout.phases[currentPhase] ?? []).filter(id => !actedThisRound.has(id))
+  );
 }
 
 /**
