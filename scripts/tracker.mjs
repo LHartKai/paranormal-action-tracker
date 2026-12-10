@@ -127,10 +127,22 @@ function trackerViewMode() {
   }
 }
 
-// The display mode is global for the world, just as in v0.3.13. It does not
-// depend on a selected Combat or on an active Action Scene.
-function isOP2TrackerView() {
-  return game.system?.id === SYSTEM_ID && trackerViewMode() === "op2";
+// A selected Combat's saved presentation takes priority over the world's
+// default view. This lets each user open the tracker assigned to a Combat by
+// clicking its tab, without requiring a world-setting write or GM privileges.
+function isOP2TrackerView(combat = null) {
+  if (game.system?.id !== SYSTEM_ID) return false;
+  const tracker = ui?.combat;
+  const selected = combat
+    ?? tracker?._patCombatForPartsRender
+    ?? tracker?._patDisplayedCombat
+    ?? combatForPartsRender
+    ?? tracker?.viewed
+    ?? game?.combat
+    ?? null;
+  return selected
+    ? trackerPresentationForCombat(selected) === "op2"
+    : trackerViewMode() === "op2";
 }
 
 function actionSceneForCombat(combat) {
@@ -845,9 +857,9 @@ function refreshFoundryNativeTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
 
 function trackerPresentationForCombat(combat) {
   if (!combat) return "native";
-  if (isMirrorCombat(combat)) return "op2";
   const saved = combat.getFlag?.(MODULE_ID, "trackerPresentation");
   if (saved === "op2" || saved === "native") return saved;
+  if (isMirrorCombat(combat)) return "op2";
   if (
     combat.getFlag?.(MODULE_ID, "improvisedPhaseLayout") ||
     combat.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ||
@@ -1097,11 +1109,15 @@ export function registerTracker() {
       ) ?? null;
     }
 
-    // A direct Padrão/OP2 switch assigns the selected standalone Combat to
-    // that presentation too, so clicking its tab later returns to the same UI.
-    if (targetCombat && !isMirrorCombat(targetCombat)) {
-      if (mode === "op2") await markAsImprovisedCombat(targetCombat);
-      else await targetCombat.setFlag(MODULE_ID, "trackerPresentation", "native");
+    // A direct Padrão/OP2 switch assigns the currently selected Combat
+    // to that presentation, including an Action Scene mirror. This saved
+    // assignment is what each client uses when selecting the Combat tab.
+    if (targetCombat) {
+      if (mode === "op2" && !isMirrorCombat(targetCombat)) {
+        await markAsImprovisedCombat(targetCombat);
+      } else {
+        await targetCombat.setFlag(MODULE_ID, "trackerPresentation", mode);
+      }
     }
 
     // If the user has explicitly selected an improvised Combat, keep that
@@ -1150,7 +1166,7 @@ export function registerTracker() {
 
     render(options, legacyOptions) {
       combatForPartsRender =
-        this._patCombatForPartsRender ?? viewedCombatFor(this);
+        this._patCombatForPartsRender ?? this._patDisplayedCombat ?? viewedCombatFor(this);
       this._patCombatForPartsRender = null;
       return super.render(options, legacyOptions);
     }
@@ -1304,8 +1320,8 @@ export function registerTracker() {
 
     _getCombatContextOptions() {
       let entries = super._getCombatContextOptions?.() ?? [];
-      const op2 = trackerViewMode() === "op2";
       const viewed = this._patDisplayedCombat ?? viewedCombatFor(this);
+      const op2 = isOP2TrackerView(viewed);
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
       const scene = viewingIndependentCombat
         ? null
@@ -1645,9 +1661,6 @@ export function registerTracker() {
             }
 
             const nextMode = trackerPresentationForCombat(nextCombat);
-            if (game.user?.isGM && trackerViewMode() !== nextMode) {
-              await game.settings.set(MODULE_ID, "trackerView", nextMode);
-            }
 
             this._patCombatForPartsRender = nextCombat;
             this._patDisplayedCombat = nextCombat;
