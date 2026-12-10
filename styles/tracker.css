@@ -372,14 +372,32 @@
   padding: 0.12rem 0.3rem;
   font-size: 0.62rem;
 }
-.pat-combat-tabs {
-  display: inline-flex;
+.pat-combat-selector-row {
+  display: flex;
+  width: 100%;
   min-width: 0;
-  max-width: min(5rem, 25vw);
-  flex: 0 1 auto;
   align-items: center;
-  gap: 0.1rem;
+  gap: 0.4rem;
+  padding: 0.08rem 0.02rem 0.02rem;
+}
+.pat-combat-selector-label {
+  flex: 0 0 auto;
+  color: var(--color-text-light-5, #888);
+  font-size: 0.53rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+}
+.pat-combat-tabs {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.16rem;
   overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.06rem 0 0.16rem;
   scrollbar-width: thin;
 }
 .pat-combat-tab {
