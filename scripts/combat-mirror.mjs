@@ -52,20 +52,27 @@ function resolveParticipant(uuid) {
 }
 
 function combatantDataFor(scene, uuid, actor, round) {
-  const token = actor?.isToken ? actor.token : null;
-  const tokenScene = token?.parent ?? null;
-  // Action Scene participants are frequently Actor UUIDs, not Token UUIDs.
-  // In that case resolve the actual placed token when available, otherwise
-  // use the Actor's prototype-token texture. Actor.img is only the final
-  // fallback, matching Foundry's native Combatant portrait behavior.
+  let participantDocument = null;
+  try {
+    participantDocument = fromUuidSync(uuid);
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível resolver o documento do participante para o espelho.", error);
+  }
+
+  // Preserve an explicit Token UUID when the Action Scene stores one. For
+  // Actor UUIDs, bind to the matching token placed on the current Canvas Scene.
+  const token = participantDocument?.documentName === "Token"
+    ? participantDocument
+    : actor?.isToken ? actor.token : null;
   const placedTokenDocument = token
     ? null
     : canvas?.tokens?.placeables?.find(candidate =>
-        candidate.actor?.id === actor?.id ||
+        candidate.actor?.uuid === actor?.uuid ||
         candidate.document?.actorId === actor?.id
       )?.document ?? null;
-  const tokenTexture = token?.texture?.src
-    ?? placedTokenDocument?.texture?.src
+  const tokenDocument = token ?? placedTokenDocument;
+  const tokenScene = tokenDocument?.parent ?? null;
+  const tokenTexture = tokenDocument?.texture?.src
     ?? actor?.prototypeToken?.texture?.src
     ?? actor?.img
     ?? "icons/svg/mystery-man.svg";
@@ -92,9 +99,9 @@ function combatantDataFor(scene, uuid, actor, round) {
     }
   };
 
-  if (token?.id && tokenScene?.id) {
-    data.actorId = token.actorId ?? actor.id;
-    data.tokenId = token.id;
+  if (tokenDocument?.id && tokenScene?.id) {
+    data.actorId = tokenDocument.actorId ?? actor.id;
+    data.tokenId = tokenDocument.id;
     data.sceneId = tokenScene.id;
   } else if (actor && !actor.isToken) {
     data.actorId = actor.id;
