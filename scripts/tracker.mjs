@@ -655,8 +655,7 @@ export function registerTracker() {
 
       // Keep the module hook while using a fixed, cursor-anchored menu. This
       // prevents the sidebar's narrow/scrolling container from clipping it.
-      const menuItems = this._getEntryContextOptions();
-      Hooks.callAll("getPATCombatantContextOptions", this.element, menuItems);
+      const menuItems = this._getPATCombatantContextOptions();
       const menu = new ContextMenu(
         this.element,
         ".pat-combatant",
@@ -817,6 +816,12 @@ export function registerTracker() {
       ];
     }
 
+    _getPATCombatantContextOptions() {
+      const entries = this._getEntryContextOptions();
+      Hooks.callAll("getPATCombatantContextOptions", this.element, entries);
+      return entries;
+    }
+
     async _onRender(context, options) {
       await super._onRender(context, options);
       this._syncOP2TabLayout();
@@ -825,7 +830,7 @@ export function registerTracker() {
       if (isOP2Combat(combat)) {
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
         if (this._patCombatantContextMenu) {
-          this._patCombatantContextMenu.menuItems = this._getEntryContextOptions();
+          this._patCombatantContextMenu.menuItems = this._getPATCombatantContextOptions();
         }
         this._bindPATEvents();
       } else if (isMirrorCombat(combat)) {
