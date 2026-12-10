@@ -929,15 +929,20 @@ async function markAsImprovisedCombat(combat) {
 
 function combatsForTracker(tracker) {
   const entries = new Map();
-  for (const combat of tracker?.combats ?? []) entries.set(combat.id, combat);
+  const add = combat => {
+    if (!combat?.id) return;
+    // Ended OP2 mirrors can remain as empty Combat documents. They are not
+    // selectable encounters once their Action Scene is inactive.
+    if (isMirrorCombat(combat) && !actionSceneForCombat(combat)) return;
+    entries.set(combat.id, combat);
+  };
+  for (const combat of tracker?.combats ?? []) add(combat);
 
   // The native tracker getter limits its list to Combats applicable to
   // the viewed canvas Scene. The GM can additionally browse every world
   // Combat; players keep the permission-filtered native tracker list.
   if (game.user?.isGM) {
-    for (const combat of game.combats?.contents ?? game.combats ?? []) {
-      if (combat?.id) entries.set(combat.id, combat);
-    }
+    for (const combat of game.combats?.contents ?? game.combats ?? []) add(combat);
   }
   return [...entries.values()];
 }
@@ -1430,10 +1435,7 @@ export function registerTracker() {
           icon: "fa-solid fa-skull",
           group: "paranormal-action-tracker",
           visible: () => Boolean(game.user?.isGM && actionSceneForCombat(viewed)?.uuid === scene.uuid),
-          onClick: async () => {
-            await closeCombatHeaderMenu(this);
-            await endActionSceneCombat(scene);
-          }
+          onClick: async () => endActionSceneCombat(scene)
         });
       }
 
