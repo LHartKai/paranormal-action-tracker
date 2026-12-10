@@ -1,13 +1,15 @@
 <footer class="pat-footer">
   {{#if hasScene}}
-    {{#unless isNativeCombat}}
-    <button type="button" class="pat-advance-button" data-pat-action="advance" {{#unless canControl}}disabled{{/unless}}>
+    <button
+      type="button"
+      class="pat-advance-button"
+      data-pat-action="{{#if isNativeCombat}}advance-native{{else}}advance{{/if}}"
+      {{#unless canControl}}disabled{{/unless}}>
       <i class="fa-solid fa-forward-step"></i>
       {{#if isLastPhase}}Próxima rodada{{else}}Avançar fase{{/if}}
     </button>
     {{#unless canControl}}
       <span class="pat-footer-note">Apenas o Mestre controla o avanço.</span>
-    {{/unless}}
     {{/unless}}
   {{/if}}
 </footer>
