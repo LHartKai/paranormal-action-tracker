@@ -1111,6 +1111,13 @@ export function registerTracker() {
       ) ?? null;
     }
 
+    // A direct Padrão/OP2 switch assigns the selected standalone Combat to
+    // that presentation too, so clicking its tab later returns to the same UI.
+    if (targetCombat && !isMirrorCombat(targetCombat)) {
+      if (mode === "op2") await markAsImprovisedCombat(targetCombat);
+      else await targetCombat.setFlag(MODULE_ID, "trackerPresentation", "native");
+    }
+
     // If the user has explicitly selected an improvised Combat, keep that
     // encounter selected when changing the global tracker presentation. Only
     // activate the mirror when the currently displayed view belongs to the
