@@ -22,11 +22,6 @@
               data-combatant-id="{{participant.combatantId}}"
               >
               <div class="pat-combatant-drag-region" {{#if participant.canDrag}}draggable="true" title="Arraste para outra fase"{{/if}}>
-                {{#if participant.canDrag}}
-                  <span class="pat-drag-handle" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>
-                {{else}}
-                  {{#unless @root.isNativeCombat}}<span class="pat-drag-spacer"></span>{{/unless}}
-                {{/if}}
                 <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
                 <span class="pat-combatant-info">
                   <span class="pat-combatant-name">{{participant.name}}</span>
