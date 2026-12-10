@@ -1096,77 +1096,6 @@ function isReadyCanvasTokenForMarker(token, sceneId = canvas?.scene?.id) {
   );
 }
 
-const tokenMarkerRefreshHistory = [];
-const TOKEN_REFRESH_SIZE_DIAGNOSTIC = Symbol.for("paranormal-action-tracker.token-refresh-size-diagnostic");
-
-function recordTokenMarkerRefresh(token, combat, mode) {
-  const document = token?.document;
-  tokenMarkerRefreshHistory.push({
-    timestamp: new Date().toISOString(),
-    mode,
-    combatId: combat?.id ?? null,
-    tokenId: document?.id ?? null,
-    tokenUuid: document?.uuid ?? null,
-    sceneId: document?.parent?.id ?? null,
-    meshReady: Boolean(token?.mesh && !token.mesh.destroyed),
-    caller: new Error("PAT token marker refresh").stack
-  });
-  if (tokenMarkerRefreshHistory.length > 30) tokenMarkerRefreshHistory.shift();
-}
-
-function installTokenRefreshSizeDiagnostic() {
-  const prototype = globalThis.Token?.prototype;
-  const original = prototype?._refreshSize;
-  if (!prototype || typeof original !== "function" || original[TOKEN_REFRESH_SIZE_DIAGNOSTIC]) return false;
-
-  const diagnostic = function (...args) {
-    try {
-      return Reflect.apply(original, this, args);
-    } catch (error) {
-      const document = this?.document;
-      const mesh = this?.mesh;
-      const snapshot = {
-        tokenId: document?.id ?? null,
-        tokenUuid: document?.uuid ?? null,
-        tokenName: document?.name ?? null,
-        sceneId: document?.parent?.id ?? null,
-        actorId: document?.actorId ?? null,
-        actorUuid: this?.actor?.uuid ?? document?.actor?.uuid ?? null,
-        canvasSceneId: canvas?.scene?.id ?? null,
-        canvasReady: Boolean(canvas?.ready),
-        placeableDestroyed: Boolean(this?.destroyed),
-        meshExists: Boolean(mesh),
-        meshDestroyed: mesh?.destroyed ?? null,
-        meshHeight: mesh?.height ?? null,
-        meshWidth: mesh?.width ?? null,
-        documentWidth: document?.width ?? null,
-        documentHeight: document?.height ?? null,
-        textureSrc: document?.texture?.src ?? null,
-        renderFlags: this?.renderFlags ?? null,
-        tokenKeys: this ? Object.keys(this) : [],
-        meshKeys: mesh ? Object.keys(mesh) : []
-      };
-      console.groupCollapsed("[paranormal-action-tracker] Token._refreshSize falhou — diagnóstico");
-      console.error("Erro original (será relançado):", error);
-      console.log("Estado do Token no momento da falha:", snapshot);
-      console.log("Placeable Token:", this);
-      console.log("TokenDocument:", document);
-      console.log("Mesh PIXI:", mesh);
-      console.log("Últimas chamadas de atualização de turn marker:", [...tokenMarkerRefreshHistory]);
-      console.log("Implementação original de Token._refreshSize:", original.toString());
-      console.trace("Stack no ponto em que _refreshSize falhou");
-      console.groupEnd();
-      throw error;
-    }
-  };
-
-  Object.defineProperty(diagnostic, TOKEN_REFRESH_SIZE_DIAGNOSTIC, { value: true });
-  Object.defineProperty(diagnostic, "original", { value: original });
-  prototype._refreshSize = diagnostic;
-  console.info(MODULE_ID + " | diagnóstico temporário de Token._refreshSize instalado; não altera nem suprime a exceção.");
-  return true;
-}
-
 function refreshActivePhaseTurnMarkers(combat = null) {
   if (!combat || !isOP2TrackerView(combat) || !canvas?.ready || !canvas.scene) return;
 
@@ -1255,7 +1184,6 @@ function refreshActivePhaseTurnMarkers(combat = null) {
           enumerable: false,
           value: markerCombatant
         });
-        recordTokenMarkerRefresh(token, combat, "op2");
         token._refreshTurnMarker?.();
       } catch (error) {
         console.warn(MODULE_ID + " | não foi possível atualizar o marcador de fase do token.", {
@@ -1286,7 +1214,6 @@ function refreshFoundryNativeTurnMarkers(combat = null) {
     });
     for (const token of canvas.tokens?.placeables ?? []) {
       if (!isReadyCanvasTokenForMarker(token)) continue;
-      recordTokenMarkerRefresh(token, combat, "native");
       token._refreshTurnMarker();
     }
   } catch (error) {
@@ -2570,10 +2497,6 @@ export function registerTracker() {
   }
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
-
-  Hooks.once("ready", () => {
-    installTokenRefreshSizeDiagnostic();
-  });
 
   const sceneRenderFields = [
     "name", "system.ativa", "system.tipo", "system.rodada", "system.fase",
