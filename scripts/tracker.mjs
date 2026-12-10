@@ -577,17 +577,29 @@ export function registerTracker() {
   }
 
   async function setCombatTrackerMode(combat, mode, sourceTracker = null) {
-    if (!game.user?.isGM || !isMirrorCombat(combat)) return;
-    if (!["op2", "native"].includes(mode)) return;
+    if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
-    await combat.setFlag(MODULE_ID, "trackerMode", mode);
+    let targetCombat = combat;
+    if (mode === "native") {
+      // v0.3.13 explicitly synchronized and activated the mirror when returning
+      // to Foundry's native tracker. Preserve that behavior: an inactive mirror
+      // is not enough to populate the native Combat Tracker.
+      const syncedCombat = await syncCombatMirror();
+      targetCombat = syncedCombat ?? targetCombat;
+    }
+    if (!isMirrorCombat(targetCombat)) return;
+
+    await targetCombat.setFlag(MODULE_ID, "trackerMode", mode);
+    if (mode === "native" && !targetCombat.active && targetCombat.combatants?.size) {
+      await targetCombat.activate();
+    }
+
     const tracker = sourceTracker ?? ui?.combat;
     if (!tracker) return;
 
-    // The old v0.3.13 renderer swaps the three ApplicationV2 PARTS. Set the
-    // target Combat on the instance before requesting a render so the static
-    // PARTS getter selects the correct layout even during a combat-cycle event.
-    tracker._patCombatForPartsRender = combat;
+    // Set the exact mirror before rendering so the static PARTS getter selects
+    // the intended layout even when the native tracker had no viewed Combat.
+    tracker._patCombatForPartsRender = targetCombat;
     await tracker.render({ force: true });
   }
 
@@ -833,10 +845,11 @@ export function registerTracker() {
           this._patCombatantContextMenu.menuItems = this._getPATCombatantContextOptions();
         }
         this._bindPATEvents();
-      } else if (isMirrorCombat(combat)) {
-        this._addModeButton();
       } else {
-        this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
+        // Match v0.3.13: always offer the return button in native mode.
+        // The native tracker may have no viewed Combat yet, so visibility must
+        // not depend on this.viewed being an active OP2 mirror.
+        this._addModeButton();
       }
     }
 
@@ -1027,37 +1040,59 @@ export function registerTracker() {
 
     _addModeButton() {
       const root = this.element;
-      const combat = viewedCombatFor(this);
       if (!root) return;
 
       const existing = root.querySelector(".pat-native-mode-switch");
-      if (!game.user?.isGM || !isMirrorCombat(combat)) {
+      const scene = activeScene();
+      const viewedCombat = viewedCombatFor(this);
+      const hasMirrorForScene = Boolean(scene && [...(game.combats ?? [])].some(candidate =>
+        candidate.getFlag?.(MODULE_ID, "source") === "action-scene-mirror" &&
+        candidate.getFlag?.(MODULE_ID, "sourceSceneUuid") === scene.uuid
+      ));
+      const hasOP2Encounter = Boolean(isMirrorCombat(viewedCombat) || scene || hasMirrorForScene);
+
+      if (!game.user?.isGM || !hasOP2Encounter) {
         existing?.remove();
         return;
       }
 
-      // Insert into the actual ApplicationV2 header PART. The old
-      // .window-content selector belongs to framed applications and is not
-      // guaranteed to exist for the sidebar CombatTracker.
-      const host = applicationPart(this, "header")
-        ?? root.querySelector(".window-content")
-        ?? root;
+      // v0.3.13 placed this control at the top of the native Combat Tracker.
+      // Keep the same visible placement even when no native Combat is viewed.
+      const host = root.querySelector(".window-content") ?? root;
       if (existing?.parentElement === host) return;
       existing?.remove();
 
       const wrapper = document.createElement("div");
       wrapper.className = "pat-native-mode-switch";
       wrapper.innerHTML =
-        "<span>Combate OP2 espelhado</span>" +
+        "<span>Espelho da Cena de Ação OP2</span>" +
         "<button type='button' class='pat-switch-button' aria-label='Abrir OP2 Tracker'>Abrir OP2 Tracker</button>";
-      host.append(wrapper);
+      host.prepend(wrapper);
 
       wrapper.querySelector("button")?.addEventListener("click", async event => {
         event.preventDefault();
         event.stopPropagation();
-        const selectedCombat = viewedCombatFor(this);
-        if (!game.user?.isGM || !isMirrorCombat(selectedCombat)) return;
-        await setCombatTrackerMode(selectedCombat, "op2", this);
+        if (!game.user?.isGM) return;
+
+        // Resolve by the active Action Scene rather than this.viewed: in native
+        // mode the mirror may still be inactive, leaving this.viewed empty.
+        const currentScene = activeScene();
+        if (!currentScene) {
+          ui.notifications.warn("Não há uma Cena de Ação OP2 ativa para abrir.");
+          return;
+        }
+
+        let mirror = [...(game.combats ?? [])].find(candidate =>
+          candidate.getFlag?.(MODULE_ID, "source") === "action-scene-mirror" &&
+          candidate.getFlag?.(MODULE_ID, "sourceSceneUuid") === currentScene.uuid
+        );
+        if (!mirror) mirror = await syncCombatMirror();
+        if (!isMirrorCombat(mirror)) {
+          ui.notifications.warn("Não foi possível localizar o Combat espelhado desta Cena de Ação.");
+          return;
+        }
+
+        await setCombatTrackerMode(mirror, "op2", this);
       });
     }
   }
