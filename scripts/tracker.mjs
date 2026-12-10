@@ -483,6 +483,7 @@ async function startNativeCombat(combat) {
   }
   await combat.startCombat();
   await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
   await combat.setFlag(MODULE_ID, "improvisedActed", {
     round: Number(combat.round) || 0,
     ids: []
@@ -492,12 +493,17 @@ async function startNativeCombat(combat) {
 
 async function advanceNativeCombatPhase(combat) {
   if (!game.user?.isGM || !combat || !combat.started) return;
-  const current = combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral";
+  const round = Number(combat.round) || 0;
+  const phaseRound = Number(combat.getFlag(MODULE_ID, "improvisedPhaseRound"));
+  const current = phaseRound === round
+    ? combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
+    : "geral";
   const index = PHASES.findIndex(phase => phase.key === current);
   const next = PHASES[index + 1];
 
   if (next) {
     await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", next.key);
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
   } else {
     // Keep Foundry's own round/turn lifecycle; only the OP2 phase marker and
     // acted flags are reset for the next round of this improvised encounter.
@@ -507,6 +513,7 @@ async function advanceNativeCombatPhase(combat) {
       turn: 0
     });
     await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || round + 1);
     await combat.setFlag(MODULE_ID, "improvisedActed", {
       round: Number(combat.round) || 0,
       ids: []
@@ -520,7 +527,10 @@ function prepareNativeCombatContext(combat) {
   const currentCombatant = combat?.combatant
     ?? (Number.isInteger(combat?.turn) ? turns[combat.turn] : null);
   const layout = nativeCombatPhaseLayout(combat);
-  const currentPhase = combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ?? "geral";
+  const phaseRound = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
+  const currentPhase = phaseRound === layout.round
+    ? combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
+    : "geral";
   const actedRecord = combat?.getFlag?.(MODULE_ID, "improvisedActed") ?? {};
   const acted = new Set(
     actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
