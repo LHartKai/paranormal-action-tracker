@@ -644,35 +644,111 @@ async function startNativeCombat(combat) {
   scheduleTrackerRender(0);
 }
 
-async function advanceNativeCombatPhase(combat) {
-  if (!game.user?.isGM || !combat || !combat.started) return;
-  const round = Number(combat.round) || 0;
-  const phaseRound = Number(combat.getFlag(MODULE_ID, "improvisedPhaseRound"));
-  const current = phaseRound === round
-    ? combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
+function nativeCombatPhase(combat) {
+  const round = Number(combat?.round) || 0;
+  const phaseRound = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
+  return phaseRound === round
+    ? combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
     : "geral";
+}
+
+async function previousNativeCombatPhase(combat) {
+  if (!game.user?.isGM || !combat?.started) return;
+  const current = nativeCombatPhase(combat);
+  const index = PHASES.findIndex(phase => phase.key === current);
+  if (index <= 0) return;
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[index - 1].key);
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function advanceNativeCombatPhase(combat) {
+  if (!game.user?.isGM || !combat?.started) return;
+  const round = Number(combat.round) || 0;
+  const current = nativeCombatPhase(combat);
   const index = PHASES.findIndex(phase => phase.key === current);
   const next = PHASES[index + 1];
+  if (!next) return;
 
-  if (next) {
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", next.key);
-    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
-  } else {
-    // Keep Foundry's own round/turn lifecycle; only the OP2 phase marker and
-    // acted flags are reset for the next round of this improvised encounter.
-    if (typeof combat.nextRound === "function") await combat.nextRound();
-    else await combat.update({
-      round: Math.max(1, Number(combat.round) || 0) + 1,
-      turn: 0
-    });
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
-    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || round + 1);
-    await combat.setFlag(MODULE_ID, "improvisedActed", {
-      round: Number(combat.round) || 0,
-      ids: []
-    });
-  }
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", next.key);
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
   refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function setNativeCombatRound(combat, direction) {
+  if (!game.user?.isGM || !combat?.started || ![-1, 1].includes(direction)) return;
+  if (direction < 0) await combat.previousRound();
+  else await combat.nextRound();
+
+  const round = Number(combat.round) || 0;
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
+  await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function previousActionScenePhase(scene) {
+  if (!game.user?.isGM || !scene?.system?.ativa) return;
+  const index = PHASES.findIndex(phase => phase.key === scene.system.fase);
+  if (index <= 0) return;
+  await scene.update({ "system.fase": PHASES[index - 1].key });
+  const mirror = [...(game.combats ?? [])].find(entry =>
+    isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+  );
+  refreshActivePhaseTurnMarkers(mirror);
+  scheduleTrackerRender(0);
+}
+
+async function nextActionScenePhase(scene) {
+  if (!game.user?.isGM || !scene?.system?.ativa) return;
+  const index = PHASES.findIndex(phase => phase.key === scene.system.fase);
+  if (index < 0 || index >= PHASES.length - 1) return;
+  if (typeof game.op2?.avancarCena !== "function") {
+    throw new Error("A função de avanço da Cena de Ação não está disponível.");
+  }
+  await game.op2.avancarCena(scene);
+  scheduleTrackerRender(0);
+}
+
+async function setActionSceneRound(scene, direction) {
+  if (!game.user?.isGM || !scene?.system?.ativa || ![-1, 1].includes(direction)) return;
+  if (direction < 0) {
+    const rodada = Math.max(0, (Number(scene.system.rodada) || 0) - 1);
+    await scene.update({
+      "system.rodada": rodada,
+      "system.fase": "geral",
+      "system.agiram": []
+    });
+  } else {
+    // Reuse the system's full end-of-round processing (conditions, effects,
+    // announcements and acted reset) rather than only incrementing the number.
+    await scene.update({ "system.fase": PHASES[PHASES.length - 1].key });
+    if (typeof game.op2?.avancarCena !== "function") {
+      throw new Error("A função de avanço da Cena de Ação não está disponível.");
+    }
+    await game.op2.avancarCena(scene);
+  }
+  const mirror = [...(game.combats ?? [])].find(entry =>
+    isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+  );
+  refreshActivePhaseTurnMarkers(mirror);
+  scheduleTrackerRender(0);
+}
+
+async function endSelectedEncounter(tracker, combat, scene) {
+  if (!game.user?.isGM) return;
+  if (scene) {
+    await endActionSceneCombat(scene);
+    return;
+  }
+  if (!combat?.endCombat) return;
+  await combat.endCombat();
+  if (tracker?._patDisplayedCombat?.id === combat.id) tracker._patDisplayedCombat = null;
+  if (tracker?._patCombatForPartsRender?.id === combat.id) tracker._patCombatForPartsRender = null;
+  combatForPartsRender = null;
   scheduleTrackerRender(0);
 }
 
@@ -764,13 +840,16 @@ function prepareNativeCombatContext(combat) {
     hasScene: true,
     isNativeCombat: true,
     isNativeStarted: Boolean(combat?.started),
+    isCombatStarted: Boolean(combat?.started),
     canControl: Boolean(game.user?.isGM),
     sceneName: combat?.name ?? "Combate improvisado",
     round: combat?.round ?? 0,
     currentPhaseKey: currentPhase,
     currentPhaseLabel: PHASE_LABELS[currentPhase] ?? PHASE_LABELS.geral,
     currentTurnLabel: currentCombatant?.name ?? "Sem turno selecionado",
+    isFirstPhase: phaseIndex <= 0,
     isLastPhase: phaseIndex === PHASES.length - 1,
+    isFirstRound: Number(combat?.round) <= 1,
     phases,
     dragHint: game.user?.isGM
       ? "Arraste combatentes entre Geral, Ataques à Distância e Corpo a Corpo. Marque quem já agiu em cada fase."
@@ -1039,11 +1118,14 @@ function prepareContext(scene, combat) {
 
   return {
     hasScene: true,
+    isCombatStarted: Boolean(scene.system.ativa),
     canControl: game.user.isGM,
     sceneName: scene.name,
     round: scene.system.rodada,
     currentPhaseLabel: PHASE_LABELS[scene.system.fase] ?? "Fase não identificada",
-    isLastPhase: scene.system.fase === "corpo",
+    isFirstPhase: scene.system.fase === PHASES[0].key,
+    isLastPhase: scene.system.fase === PHASES[PHASES.length - 1].key,
+    isFirstRound: Number(scene.system.rodada) <= 1,
     phases,
     dragHint: game.user.isGM
       ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar dos jogadores, derrotar ou pingar participantes."
