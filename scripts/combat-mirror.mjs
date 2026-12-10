@@ -92,8 +92,8 @@ async function deactivateMirrors() {
   );
   for (const combat of mirrors) {
     if (combat.active) await combat.update({ active: false });
-    // Keep each Combat's tracker preference. Ending one Action Scene must not
-    // silently rewrite the user's per-Combat display choice.
+    // The world-wide tracker view preference is stored in game settings and is
+    // intentionally unaffected when an Action Scene ends.
   }
 }
 
@@ -147,7 +147,6 @@ async function createMirror(scene, participantData) {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
         source: "action-scene-mirror",
-        trackerMode: "op2",
         sceneLinkChoiceMade: false
       }
     }
