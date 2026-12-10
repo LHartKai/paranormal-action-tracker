@@ -301,6 +301,48 @@ async function panParticipant(tracker, uuid, scene = null) {
   await canvas.animatePan({ x: token.center.x, y: token.center.y });
 }
 
+function removeCombatHeaderMenuDismissListeners(tracker) {
+  if (tracker?._patCombatHeaderMenuOutsideHandler) {
+    document.removeEventListener("pointerdown", tracker._patCombatHeaderMenuOutsideHandler, true);
+    tracker._patCombatHeaderMenuOutsideHandler = null;
+  }
+  if (tracker?._patCombatHeaderMenuEscapeHandler) {
+    document.removeEventListener("keydown", tracker._patCombatHeaderMenuEscapeHandler, true);
+    tracker._patCombatHeaderMenuEscapeHandler = null;
+  }
+}
+
+async function closeCombatHeaderMenu(tracker) {
+  const menu = tracker?._patCombatHeaderMenu;
+  if (!menu) {
+    removeCombatHeaderMenuDismissListeners(tracker);
+    return;
+  }
+  tracker._patCombatHeaderMenu = null;
+  removeCombatHeaderMenuDismissListeners(tracker);
+  try {
+    await menu.close({ animate: false });
+  } catch (error) {
+    console.warn(MODULE_ID + " | falha ao fechar menu contextual do combate.", error);
+  }
+}
+
+function installCombatHeaderMenuDismissListeners(tracker, trigger, menu) {
+  removeCombatHeaderMenuDismissListeners(tracker);
+  tracker._patCombatHeaderMenuOutsideHandler = event => {
+    const target = event.target;
+    if (menu.element?.contains(target) || trigger.contains(target)) return;
+    void closeCombatHeaderMenu(tracker);
+  };
+  tracker._patCombatHeaderMenuEscapeHandler = event => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    void closeCombatHeaderMenu(tracker);
+  };
+  document.addEventListener("pointerdown", tracker._patCombatHeaderMenuOutsideHandler, true);
+  document.addEventListener("keydown", tracker._patCombatHeaderMenuEscapeHandler, true);
+}
+
 function contextRow(target) {
   if (target instanceof HTMLElement) return target.closest(".pat-combatant");
   if (target?.[0] instanceof HTMLElement) return target[0].closest(".pat-combatant");
@@ -1122,12 +1164,23 @@ export function registerTracker() {
       if (targetCombat.scene && targetCombat.scene.id !== canvas?.scene?.id) {
         await targetCombat.scene.view();
       }
+
+      // Rebuild the native combat tabs against the now-viewed Scene before
+      // resolving the cycle target. Do not pass the click event from our OP2
+      // button: the Core cycle handler expects a PointerEvent.
+      tracker._patDisplayedCombat = targetCombat;
+      tracker._patCombatForPartsRender = targetCombat;
+      await tracker.render({ force: true });
       const combatTab = [...(tracker.element?.querySelectorAll('[data-pat-action="activate-combat"]') ?? [])]
         .find(button => button.dataset.combatId === targetCombat.id);
       if (combatTab && typeof tracker._onCombatCycle === "function") {
-        const cycleEvent = event ?? new PointerEvent("pointerdown", {
+        const cycleEvent = new PointerEvent("pointerdown", {
           bubbles: false,
-          cancelable: true
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+          clientX: combatTab.getBoundingClientRect().x + 2,
+          clientY: combatTab.getBoundingClientRect().y + 2
         });
         const viewedCombat = await tracker._onCombatCycle(cycleEvent, combatTab);
         if (viewedCombat?.id !== targetCombat.id) {
@@ -1346,14 +1399,13 @@ export function registerTracker() {
     _getCombatContextOptions() {
       let entries = super._getCombatContextOptions?.() ?? [];
       const viewed = this._patDisplayedCombat ?? viewedCombatFor(this);
-      const op2 = isOP2TrackerView(viewed);
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
       const scene = viewingIndependentCombat
         ? null
         : isMirrorCombat(viewed)
           ? actionSceneForCombat(viewed)
           : activeScene();
-      const endLinkedScene = Boolean(scene && !viewingIndependentCombat && (op2 || isMirrorCombat(viewed)));
+      const endLinkedScene = Boolean(scene && !viewingIndependentCombat && isMirrorCombat(viewed));
 
       if (endLinkedScene) {
         const endLabel = game.i18n.localize("COMBAT.EndCombat");
@@ -1372,47 +1424,15 @@ export function registerTracker() {
           label: endLabel,
           icon: "fa-solid fa-skull",
           group: "paranormal-action-tracker",
-          visible: () => Boolean(game.user?.isGM && (
-            isMirrorCombat(viewed)
-              ? actionSceneForCombat(viewed)?.uuid === scene.uuid
-              : activeScene()?.uuid === scene.uuid
-          )),
-          onClick: async () => endActionSceneCombat(scene)
-        });
-      }
-
-      if (viewed && !isMirrorCombat(viewed)) {
-        const assignedMode = trackerPresentationForCombat(viewed);
-        const nextAssignedMode = assignedMode === "op2" ? "native" : "op2";
-        entries.push({
-          label: nextAssignedMode === "op2"
-            ? "Usar Paranormal Tracker neste combate"
-            : "Usar Combat Tracker padrão neste combate",
-          icon: nextAssignedMode === "op2" ? "fa-solid fa-layer-group" : "fa-solid fa-list-ol",
-          group: "paranormal-action-tracker",
-          visible: () => Boolean(game.user?.isGM),
+          visible: () => Boolean(game.user?.isGM && actionSceneForCombat(viewed)?.uuid === scene.uuid),
           onClick: async () => {
-            if (nextAssignedMode === "op2") await markAsImprovisedCombat(viewed);
-            else await viewed.setFlag(MODULE_ID, "trackerPresentation", "native");
-            await game.settings.set(MODULE_ID, "trackerView", nextAssignedMode);
-            this._patDisplayedCombat = viewed;
-            this._patCombatForPartsRender = viewed;
-            await this.render({ force: true });
-            refreshActivePhaseTurnMarkers(viewed);
+            await closeCombatHeaderMenu(this);
+            await endActionSceneCombat(scene);
           }
         });
       }
 
-      return [
-        ...entries,
-        {
-          label: op2 ? "Usar Combat Tracker nativo" : "Usar Combat Tracker OP2",
-          icon: op2 ? "fa-solid fa-list-ol" : "fa-solid fa-layer-group",
-          group: "paranormal-action-tracker",
-          visible: () => Boolean(game.user?.isGM),
-          onClick: async event => setCombatTrackerMode(null, op2 ? "native" : "op2", this, event)
-        }
-      ];
+      return entries;
     }
 
     _getEntryContextOptions() {
@@ -1704,34 +1724,40 @@ export function registerTracker() {
         }
 
         if (action === "combat-menu") {
+          if (this._patCombatHeaderMenu) {
+            await closeCombatHeaderMenu(this);
+            return;
+          }
           const ContextMenu = foundry.applications?.ux?.ContextMenu;
           if (!ContextMenu) {
             console.error(MODULE_ID + " | ContextMenu nativo do Foundry indisponível.");
             return;
           }
           try {
-            await this._patCombatHeaderMenu?.close();
-            this._patCombatHeaderMenu = new ContextMenu(
+            const menu = new ContextMenu(
               document.body,
               ".pat-combat-menu-trigger",
               this._getCombatContextOptions(),
               {
                 fixed: true,
                 relative: "target",
-                closeOnSelect: true
+                closeOnSelect: true,
+                onClose: () => {
+                  if (this._patCombatHeaderMenu === menu) {
+                    this._patCombatHeaderMenu = null;
+                  }
+                  removeCombatHeaderMenuDismissListeners(this);
+                }
               }
             );
-            await this._patCombatHeaderMenu.render(button);
-            // Clamp the rendered fixed menu after Foundry has measured it.
-            this._patCombatHeaderMenu.element?.classList.add("pat-combat-header-menu");
-            constrainContextMenuToViewport(
-              this._patCombatHeaderMenu.element,
-              button,
-              null,
-              "target"
-            );
+            this._patCombatHeaderMenu = menu;
+            await menu.render(button);
+            menu.element?.classList.add("pat-combat-header-menu");
+            constrainContextMenuToViewport(menu.element, button, null, "target");
+            installCombatHeaderMenuDismissListeners(this, button, menu);
           } catch (error) {
             console.error(MODULE_ID + " | não foi possível abrir o menu contextual do combate.", error);
+            await closeCombatHeaderMenu(this);
           }
           return;
         }
@@ -1859,15 +1885,38 @@ export function registerTracker() {
         }
       });
 
-      // Preserve the native Combat Tracker's token interaction for improvised rows.
-      // Phase/control buttons are excluded so their actions are not mistaken for row activation.
+      // Do not pan the canvas on pointerdown: a long-press is also the start
+      // of a native HTML drag between OP2 phases. Defer Foundry's row activation
+      // until pointerup and suppress it if the pointer moved or dragstart fired.
       root.addEventListener("pointerdown", event => {
-        if (event.button !== 0) return;
-        const row = event.target instanceof Element
-          ? event.target.closest('.pat-combatant[data-pat-source="native-combat"]')
-          : null;
-        if (!row || event.target instanceof Element && event.target.closest("button, a, input")) return;
-        this._onCombatantMouseDown?.(event, row);
+        if (event.button !== 0 || !(event.target instanceof Element)) return;
+        const row = event.target.closest('.pat-combatant[data-pat-source="native-combat"]');
+        if (!row || event.target.closest("button, a, input")) return;
+        this._patPendingRowActivation = {
+          row,
+          pointerId: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          event,
+          dragged: false
+        };
+      });
+      root.addEventListener("pointermove", event => {
+        const pending = this._patPendingRowActivation;
+        if (!pending || pending.pointerId !== event.pointerId) return;
+        if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) > 6) {
+          pending.dragged = true;
+        }
+      });
+      root.addEventListener("pointerup", event => {
+        const pending = this._patPendingRowActivation;
+        if (!pending || pending.pointerId !== event.pointerId) return;
+        this._patPendingRowActivation = null;
+        if (pending.dragged || !pending.row.isConnected) return;
+        this._onCombatantMouseDown?.(pending.event, pending.row);
+      });
+      root.addEventListener("pointercancel", () => {
+        this._patPendingRowActivation = null;
       });
       root.addEventListener("pointerover", event => {
         const row = event.target instanceof Element
@@ -1886,6 +1935,9 @@ export function registerTracker() {
 
       root.addEventListener("dragstart", event => {
         const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
+        if (row && this._patPendingRowActivation?.row === row) {
+          this._patPendingRowActivation.dragged = true;
+        }
         if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
         if (!game.user.isGM || !event.dataTransfer || !isOP2TrackerView()) return;
         event.dataTransfer.setData("text/plain", JSON.stringify({
