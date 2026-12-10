@@ -776,7 +776,7 @@ function activePhaseCombatantIds(combat) {
  * and token-specific settings.
  */
 function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
-  if (!isOP2TrackerView() || !combat || !canvas?.ready || !canvas.scene) return;
+  if (!isOP2TrackerView(combat) || !combat || !canvas?.ready || !canvas.scene) return;
 
   // In v14, game.combat is a shortcut for game.combats.viewed. The native
   // token marker reads game.combat.combatant, so temporarily expose the
@@ -1090,9 +1090,9 @@ export function registerTracker() {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
     const tracker = sourceTracker ?? ui?.combat;
-    const displayedCombat = trackerViewMode() === "op2" && tracker?._patDisplayedCombat
-      ? tracker._patDisplayedCombat
-      : viewedCombatFor(tracker);
+    const displayedCombat = tracker?._patDisplayedCombat
+      ?? tracker?._patCombatForPartsRender
+      ?? viewedCombatFor(tracker);
     const selectedIndependentCombat = displayedCombat && !isMirrorCombat(displayedCombat)
       ? displayedCombat
       : null;
@@ -1203,7 +1203,7 @@ export function registerTracker() {
           label: String(index + 1),
           isViewed: entry.id === nativeCombat.id,
           title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
-          mode: trackerViewMode(),
+          mode: trackerPresentationForCombat(entry),
           presentation: trackerPresentationForCombat(entry),
           isOP2: trackerPresentationForCombat(entry) === "op2"
         }));
@@ -1215,7 +1215,7 @@ export function registerTracker() {
           label: String(index + 1),
           isViewed: entry.id === mirror?.id,
           title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
-          mode: trackerViewMode(),
+          mode: trackerPresentationForCombat(entry),
           presentation: trackerPresentationForCombat(entry),
           isOP2: trackerPresentationForCombat(entry) === "op2"
         }));
@@ -1611,7 +1611,7 @@ export function registerTracker() {
         const createButton = event.target instanceof Element
           ? event.target.closest('[data-action="createCombat"]')
           : null;
-        if (createButton && game.user?.isGM && trackerViewMode() === "op2") {
+        if (createButton && game.user?.isGM && isOP2TrackerView()) {
           this._patCreateImprovisedPending = true;
           clearTimeout(this._patCreateImprovisedTimeout);
           this._patCreateImprovisedTimeout = setTimeout(() => {
@@ -2006,7 +2006,7 @@ export function registerTracker() {
   Hooks.on("canvasReady", () => {
     const tracker = ui?.combat;
     const combat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
-    if (isOP2TrackerView()) refreshActivePhaseTurnMarkers(combat);
+    if (isOP2TrackerView(combat)) refreshActivePhaseTurnMarkers(combat);
     else refreshFoundryNativeTurnMarkers(combat);
   });
 
@@ -2023,7 +2023,7 @@ export function registerTracker() {
     return tracker?._patDisplayedCombat?.id ?? viewedCombatFor(tracker)?.id ?? null;
   };
   const refreshIfDisplayedCombat = combat => {
-    if (isOP2TrackerView() && combat?.id && combat.id === displayedCombatId()) {
+    if (isOP2TrackerView(combat) && combat?.id && combat.id === displayedCombatId()) {
       scheduleTrackerRender(0);
     }
   };
