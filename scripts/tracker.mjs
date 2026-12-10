@@ -408,9 +408,8 @@ function nativeCombatForTracker(tracker) {
 }
 
 function prepareNativeCombatContext(combat) {
-  const turns = Array.isArray(combat?.turns)
-    ? [...combat.turns]
-    : [...(combat?.combatants ?? [])];
+  const sortedTurns = Array.isArray(combat?.turns) ? [...combat.turns] : [];
+  const turns = sortedTurns.length ? sortedTurns : [...(combat?.combatants ?? [])];
   const currentCombatant = combat?.combatant
     ?? (Number.isInteger(combat?.turn) ? turns[combat.turn] : null);
 
