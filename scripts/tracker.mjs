@@ -865,21 +865,21 @@ export function registerTracker() {
       if (nativeCombat) {
         context = prepareNativeCombatContext(nativeCombat);
         this._patDisplayedCombat = nativeCombat;
-        context.combatTabs = (this.combats ?? []).filter(entry => !isMirrorCombat(entry)).map((entry, index) => ({
+        context.combatTabs = (this.combats ?? []).map((entry, index) => ({
           id: entry.id,
           label: String(index + 1),
           isViewed: entry.id === nativeCombat.id,
-          title: entry.name ?? ("Combate " + (index + 1)),
+          title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
           mode: trackerViewMode()
         }));
       } else if (scene) {
         context = prepareContext(scene, mirror);
         this._patDisplayedCombat = mirror;
-        context.combatTabs = (this.combats ?? []).filter(isMirrorCombat).map((entry, index) => ({
+        context.combatTabs = (this.combats ?? []).map((entry, index) => ({
           id: entry.id,
           label: String(index + 1),
           isViewed: entry.id === mirror?.id,
-          title: entry.name ?? ("Combate " + (index + 1)),
+          title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
           mode: trackerViewMode()
         }));
       } else {
