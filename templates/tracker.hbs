@@ -21,23 +21,25 @@
               data-actor-uuid="{{participant.actorUuid}}"
               data-combatant-id="{{participant.combatantId}}"
               >
-              {{#if participant.canDrag}}
-                <span class="pat-drag-handle" draggable="true" title="Arrastar participante"><i class="fa-solid fa-grip-vertical"></i></span>
-              {{else}}
-                {{#unless @root.isNativeCombat}}<span class="pat-drag-spacer"></span>{{/unless}}
-              {{/if}}
-              <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
-              <span class="pat-combatant-info">
-                <span class="pat-combatant-name">{{participant.name}}</span>
-                <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}{{#if participant.isHidden}} · Oculto para jogadores{{/if}}</span>
-                {{#if participant.effects.length}}
-                  <span class="pat-combatant-effects" aria-label="Efeitos ativos">
-                    {{#each participant.effects as |effect|}}
-                      <img class="pat-effect-icon" src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
-                    {{/each}}
-                  </span>
+              <div class="pat-combatant-drag-region" {{#if participant.canDrag}}draggable="true" title="Arraste para outra fase"{{/if}}>
+                {{#if participant.canDrag}}
+                  <span class="pat-drag-handle" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>
+                {{else}}
+                  {{#unless @root.isNativeCombat}}<span class="pat-drag-spacer"></span>{{/unless}}
                 {{/if}}
-              </span>
+                <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
+                <span class="pat-combatant-info">
+                  <span class="pat-combatant-name">{{participant.name}}</span>
+                  <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}{{#if participant.isHidden}} · Oculto para jogadores{{/if}}</span>
+                  {{#if participant.effects.length}}
+                    <span class="pat-combatant-effects" aria-label="Efeitos ativos">
+                      {{#each participant.effects as |effect|}}
+                        <img class="pat-effect-icon" src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
+                      {{/each}}
+                    </span>
+                  {{/if}}
+                </span>
+              </div>
 
               {{#if @root.isNativeCombat}}
                 <span class="pat-combatant-controls">
