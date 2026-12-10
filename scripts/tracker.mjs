@@ -1303,7 +1303,8 @@ function prepareContext(scene, combat) {
         uuid,
         combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
-        img: participantToken?.texture?.src
+        img: mirrorCombatant?.token?.texture?.src
+          ?? participantToken?.texture?.src
           ?? mirrorCombatant?.texture?.src
           ?? mirrorCombatant?.img
           ?? actor.prototypeToken?.texture?.src
