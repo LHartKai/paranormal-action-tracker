@@ -30,6 +30,8 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 - O espelho nativo é criado e mantido para cada Cena de Ação de combate ativa, independentemente da visão selecionada. O documento `Combat` é criado primeiro e os `Combatants` são adicionados em seguida. O ciclo de eventos de turno é ignorado exclusivamente para Combats identificados como espelhos OP2, pois a resolução é simultânea por fase.
 - A sincronização mantém o espelho atualizado ao iniciar/alterar a Cena de Ação. Combats comuns continuam com o cabeçalho nativo. Nos espelhos OP2, o cabeçalho OP2 original é preservado e recebe os controles nativos; a faixa de navegação reutiliza os próprios botões nativos do Foundry.
 - Apenas o GM escreve no espelho, reorganiza participantes e controla o avanço.
+- No Combat Tracker nativo, o botão **Abrir OP2 Tracker** aparece sempre para o GM, como na v0.3.13, mesmo quando ainda não há um Combat espelhado selecionado. O botão localiza o espelho pela Cena de Ação ativa, sem depender de `this.viewed`.
+- Ao escolher o Combat Tracker nativo, o módulo sincroniza os participantes e ativa o Combat espelhado para que as fichas realmente apareçam na lista padrão. A sincronização em segundo plano continua sem ativar Combats automaticamente.
 
 ### Auditoria de desempenho
 
