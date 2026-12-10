@@ -761,3 +761,118 @@
 .pat-drag-spacer {
   display: none !important;
 }
+
+/* Final header/state tuning: preserve hit targets, avoid overlap, and keep
+   defeated rows consistent regardless of their alternating card position. */
+.pat-header-top {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 0.28rem;
+}
+.pat-brand {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pat-brand-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pat-header-controls {
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  flex: 0 0 auto;
+  grid-template-columns: max-content 1.5rem;
+  grid-template-rows: 1.48rem 1.48rem;
+  grid-template-areas:
+    "mode settings"
+    ". menu";
+  gap: 0.08rem 0.14rem;
+  align-items: center;
+  justify-content: end;
+  box-sizing: border-box;
+}
+.pat-header-controls > .pat-mode-button,
+.pat-header-controls > .pat-header-control {
+  position: relative;
+  box-sizing: border-box;
+}
+.pat-header-controls .pat-mode-button {
+  min-width: max-content;
+  min-height: 1.48rem;
+  padding: 0.08rem 0.34rem;
+}
+.pat-header-controls .pat-header-control {
+  width: 1.48rem;
+  height: 1.48rem;
+}
+.pat-combat-selector-row > .pat-create-combat-control {
+  width: 1.48rem;
+  height: 1.48rem;
+  flex: 0 0 1.48rem;
+  margin-right: 0.02rem;
+}
+.pat-combat-selector-row {
+  min-width: 0;
+  overflow: hidden;
+}
+.pat-combat-tabs {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.pat-combat-tab {
+  flex: 0 0 auto;
+}
+.pat-round-number > span {
+  font-size: 0.75rem;
+  letter-spacing: 0.045em;
+}
+.pat-current-phase > span {
+  font-size: 0.625rem;
+  letter-spacing: 0.045em;
+}
+
+/* Only normal cards alternate. Special states always own their background.
+   Defeated rows get a mild native-like fade without losing their red identity. */
+.pat-phase-list > .pat-combatant:nth-of-type(even):not(.is-defeated):not(.is-hidden) {
+  background: rgba(255, 255, 255, 0.055);
+}
+.pat-phase-list > .pat-combatant.is-defeated,
+.pat-phase-list > .pat-combatant.is-defeated:hover {
+  border-color: rgba(190, 72, 78, 0.62);
+  background: rgba(115, 25, 32, 0.2);
+  opacity: 0.72;
+}
+.pat-phase-list > .pat-combatant.is-defeated .pat-combatant-name {
+  color: #e06a70;
+}
+.pat-phase-list > .pat-combatant.is-defeated.is-hidden,
+.pat-phase-list > .pat-combatant.is-defeated.is-hidden:hover {
+  border-color: rgba(190, 112, 82, 0.72);
+  background: rgba(115, 35, 32, 0.21);
+  opacity: 0.72;
+}
+.pat-phase-list > .pat-combatant.is-hidden:not(.is-defeated),
+.pat-phase-list > .pat-combatant.is-hidden:not(.is-defeated):hover {
+  border-color: rgba(214, 173, 114, 0.58);
+  background: rgba(115, 91, 54, 0.14);
+  opacity: 1;
+}
+
+@media (max-width: 280px) {
+  .pat-header-top {
+    flex-wrap: wrap;
+  }
+  .pat-brand {
+    flex: 1 1 100%;
+  }
+  .pat-header-controls {
+    width: 100%;
+    justify-content: end;
+  }
+}
