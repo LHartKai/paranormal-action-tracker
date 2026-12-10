@@ -112,14 +112,18 @@ async function closeLinkedActionScene(scene) {
   if (!scene.system?.ativa) return;
 
   const closing = (async () => {
+    let result;
     if (typeof game.op2?.encerrarCenaAcao === "function") {
-      return game.op2.encerrarCenaAcao(scene);
+      result = await game.op2.encerrarCenaAcao(scene);
+    } else {
+      result = await scene.update({
+        "system.ativa": false,
+        "system.agiram": [],
+        "system.vistas": []
+      });
     }
-    return scene.update({
-      "system.ativa": false,
-      "system.agiram": [],
-      "system.vistas": []
-    });
+    Hooks.callAll("patActionSceneEnded", scene);
+    return result;
   })();
   endingActionScenes.set(scene, closing);
   try {
