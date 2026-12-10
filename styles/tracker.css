@@ -235,9 +235,12 @@
 .pat-combatant.is-defeated {
   border-color: rgba(175, 55, 62, 0.42);
   background: rgba(115, 25, 32, 0.12);
+  opacity: 0.52;
 }
 .pat-combatant.is-defeated .pat-combatant-name {
   color: #d4545b;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
 }
 .pat-combatant.is-hidden {
   border-style: dashed;
