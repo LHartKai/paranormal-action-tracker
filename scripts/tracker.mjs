@@ -1392,6 +1392,31 @@ export function registerTracker() {
         }
       });
 
+      // Preserve the native Combat Tracker's token interaction for improvised rows.
+      // Phase/control buttons are excluded so their actions are not mistaken for row activation.
+      root.addEventListener("mousedown", event => {
+        if (event.button !== 0) return;
+        const row = event.target instanceof Element
+          ? event.target.closest('.pat-combatant[data-pat-source="native-combat"]')
+          : null;
+        if (!row || event.target instanceof Element && event.target.closest("button, a, input")) return;
+        this._onCombatantMouseDown?.(event, row);
+      });
+      root.addEventListener("pointerover", event => {
+        const row = event.target instanceof Element
+          ? event.target.closest('.pat-combatant[data-pat-source="native-combat"]')
+          : null;
+        if (!row || row.contains(event.relatedTarget)) return;
+        this._onCombatantHoverIn?.(event);
+      });
+      root.addEventListener("pointerout", event => {
+        const row = event.target instanceof Element
+          ? event.target.closest('.pat-combatant[data-pat-source="native-combat"]')
+          : null;
+        if (!row || row.contains(event.relatedTarget)) return;
+        this._onCombatantHoverOut?.(event);
+      });
+
       root.addEventListener("dragstart", event => {
         const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
         if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
