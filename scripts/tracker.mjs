@@ -589,6 +589,10 @@ export function registerTracker() {
       // Preserve native hidden/defeated edits before the OP2 view is restored.
       if (mode === "op2") await importNativeParticipantStates();
       mirror = await syncCombatMirror();
+      mirror ??= [...(game.combats ?? [])].find(candidate =>
+        isMirrorCombat(candidate) &&
+        candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+      ) ?? null;
     }
 
     // In native mode, activate the synchronized mirror so Foundry lists its
@@ -629,7 +633,7 @@ export function registerTracker() {
 
   class ParanormalActionCombatTracker extends NativeTracker {
     static get PARTS() {
-      return isOP2TrackerView(combatForCurrentParts()) ? op2Parts : NativeTracker.PARTS;
+      return isOP2TrackerView() ? op2Parts : NativeTracker.PARTS;
     }
 
     render(options, legacyOptions) {
@@ -1132,9 +1136,6 @@ export function registerTracker() {
       combatForPartsRender = null;
       scheduleTrackerRender(0);
     }
-  });
-  Hooks.on("updateCombat", (combat, changes) => {
-    if (hasAnyChange(changes, [`flags.${MODULE_ID}.trackerMode`])) scheduleTrackerRender(0);
   });
   console.log(MODULE_ID + " | Combat Tracker alternativo registrado");
 }
