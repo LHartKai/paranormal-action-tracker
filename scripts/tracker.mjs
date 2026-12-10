@@ -410,7 +410,7 @@ function nativeCombatForTracker(tracker) {
     ?? null;
   if (viewed && !isMirrorCombat(viewed)) return viewed;
   const combats = [...(game.combats ?? [])].filter(combat => !isMirrorCombat(combat));
-  return combats.find(combat => combat.active) ?? null;
+  return combats.find(combat => combat.active) ?? combats[0] ?? null;
 }
 
 function prepareNativeCombatContext(combat) {
