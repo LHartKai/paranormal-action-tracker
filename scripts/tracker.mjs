@@ -1248,16 +1248,12 @@ export function registerTracker() {
       ? displayedCombat
       : null;
     const selectedMirrorCombat = isMirrorCombat(displayedCombat) ? displayedCombat : null;
-
-    // Prefer the Action Scene belonging to the Combat actually selected in
-    // the tracker. activeScene() is only the fallback for an empty OP2 view;
-    // it may refer to an unrelated encounter on another canvas view.
     const scene = selectedIndependentCombat
       ? null
       : actionSceneForCombat(selectedMirrorCombat) ?? activeScene();
+
     let targetCombat = selectedIndependentCombat ?? selectedMirrorCombat;
     if (scene && !targetCombat) {
-      // Preserve native hidden/defeated edits before the Action Scene view is restored.
       if (mode === "op2") await importNativeParticipantStates(scene);
       targetCombat = await syncCombatMirror();
       targetCombat ??= [...(game.combats ?? [])].find(candidate =>
@@ -1266,43 +1262,8 @@ export function registerTracker() {
       ) ?? null;
     }
 
-    // When returning to the native tracker, select the same Combat in the
-    // Foundry cycle handler. Merely activating a Combat does not guarantee
-    // that CombatEncounters.viewed changes.
-    if (mode === "native" && targetCombat && tracker) {
-      if (targetCombat.scene && targetCombat.scene.id !== canvas?.scene?.id) {
-        await targetCombat.scene.view();
-      }
-
-      // Rebuild the native combat tabs against the now-viewed Scene before
-      // resolving the cycle target. Do not pass the click event from our OP2
-      // button: the Core cycle handler expects a PointerEvent.
-      tracker._patDisplayedCombat = targetCombat;
-      tracker._patCombatForPartsRender = targetCombat;
-      await tracker.render({ force: true });
-      const combatTab = [...(tracker.element?.querySelectorAll('[data-pat-action="activate-combat"]') ?? [])]
-        .find(button => button.dataset.combatId === targetCombat.id);
-      if (combatTab && typeof tracker._onCombatCycle === "function") {
-        const cycleEvent = new PointerEvent("pointerdown", {
-          bubbles: false,
-          cancelable: true,
-          button: 0,
-          buttons: 1,
-          clientX: combatTab.getBoundingClientRect().x + 2,
-          clientY: combatTab.getBoundingClientRect().y + 2
-        });
-        const viewedCombat = await tracker._onCombatCycle(cycleEvent, combatTab);
-        if (viewedCombat?.id !== targetCombat.id) {
-          throw new Error("O Foundry não confirmou a seleção do Combat para o tracker padrão.");
-        }
-      } else if (viewedCombatFor(tracker)?.id !== targetCombat.id) {
-        throw new Error("O Combat selecionado não está disponível nas abas do Combat Tracker.");
-      }
-    }
-
-    // A direct Padrão/OP2 switch assigns the currently selected Combat
-    // to that presentation, including an Action Scene mirror. This saved
-    // assignment is what each client uses when selecting the Combat tab.
+    // Persist this encounter's presentation before rendering. The selected
+    // Combat overrides the world default for every client.
     if (targetCombat) {
       if (mode === "op2" && !isMirrorCombat(targetCombat)) {
         await markAsImprovisedCombat(targetCombat);
@@ -1311,18 +1272,60 @@ export function registerTracker() {
       }
     }
 
-    // Mirrors are activated only when returning to the Foundry tracker.
-    if (mode === "native" && targetCombat && isMirrorCombat(targetCombat) &&
-        !targetCombat.active && targetCombat.combatants?.size) {
-      await targetCombat.activate();
-    }
-
     await game.settings.set(MODULE_ID, "trackerView", mode);
     if (!tracker) return;
-    const renderedCombat = targetCombat ?? viewedCombatFor(tracker);
-    tracker._patDisplayedCombat = renderedCombat;
-    tracker._patCombatForPartsRender = renderedCombat;
+
+    tracker._patDisplayedCombat = targetCombat ?? viewedCombatFor(tracker);
+    tracker._patCombatForPartsRender = tracker._patDisplayedCombat;
+
+    if (mode === "native" && targetCombat) {
+      // An explicitly linked Combat may be absent from the native tracker
+      // until its Scene is viewed. Unlinked OP2 mirrors remain available.
+      if (targetCombat.scene && targetCombat.scene.id !== canvas?.scene?.id) {
+        await targetCombat.scene.view();
+      }
+
+      // Render the actual Core tracker first. Cycling a custom OP2 tab before
+      // this point can target the wrong button and advance away from an
+      // encounter that was already selected.
+      await tracker.render({ force: true });
+
+      const currentlyViewed = viewedCombatFor(tracker);
+      if (currentlyViewed?.id !== targetCombat.id) {
+        const nativeTab = [
+          ...(tracker.element?.querySelectorAll(
+            '[data-action="cycleCombat"], [data-action="cycle-combat"], [data-combat-id]'
+          ) ?? [])
+        ].find(button => button.dataset.combatId === targetCombat.id);
+
+        if (!nativeTab || typeof tracker._onCombatCycle !== "function") {
+          throw new Error("A aba nativa do Combat selecionado não foi encontrada.");
+        }
+
+        const bounds = nativeTab.getBoundingClientRect();
+        const cycleEvent = new PointerEvent("pointerdown", {
+          bubbles: false,
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+          clientX: bounds.x + Math.min(4, bounds.width / 2),
+          clientY: bounds.y + Math.min(4, bounds.height / 2)
+        });
+        const viewedCombat = await tracker._onCombatCycle(cycleEvent, nativeTab);
+        if (viewedCombat?.id !== targetCombat.id) {
+          throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
+        }
+      }
+
+      tracker._patDisplayedCombat = targetCombat;
+      tracker._patCombatForPartsRender = targetCombat;
+      await tracker.render({ force: true });
+      refreshFoundryNativeTurnMarkers(targetCombat);
+      return;
+    }
+
     await tracker.render({ force: true });
+    if (targetCombat) refreshActivePhaseTurnMarkers(targetCombat);
   }
 
   const op2Parts = {
