@@ -1223,7 +1223,13 @@ function prepareContext(scene, combat) {
         uuid,
         combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
-        img: actor.img || "icons/svg/mystery-man.svg",
+        // Use the same image precedence as native Combatant rows: token/
+        // Combatant texture first, then its stored image, then the Actor portrait.
+        // This keeps Action Scene mirrors visually identical to converted Combats.
+        img: mirrorCombatant?.texture?.src
+          ?? mirrorCombatant?.img
+          ?? actor.img
+          ?? "icons/svg/mystery-man.svg",
         status: state.defeated ? "Derrotado" : actions.length ? "Já agiu" : "Aguardando",
         statusDetail: actionPhases.join(", "),
         isActed: actions.length > 0,
