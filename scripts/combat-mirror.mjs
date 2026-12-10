@@ -177,6 +177,28 @@ async function findMirror(scene) {
 }
 
 /**
+ * End an Action Scene through the Combat mirror when one exists. Foundry's
+ * native Combat.endCombat() keeps its confirmation dialog and the deleteCombat
+ * hook below then closes the linked Action Scene. If a legacy/partial scene has
+ * no mirror document, use the system's normal Action Scene end routine.
+ */
+export async function endActionSceneCombat(scene) {
+  if (!game.user?.isGM || !scene || scene.type !== "cena-acao" || !scene.system?.ativa) return;
+  const mirror = await findMirror(scene);
+  if (mirror?.endCombat) return mirror.endCombat();
+
+  if (typeof game.op2?.encerrarCenaAcao === "function") {
+    return game.op2.encerrarCenaAcao(scene);
+  }
+
+  return scene.update({
+    "system.ativa": false,
+    "system.agiram": [],
+    "system.vistas": []
+  });
+}
+
+/**
  * Keep a native Combat/Combatant representation of the active OP2 Action Scene.
  * The Action Scene remains authoritative; this is a compatibility mirror only.
  * Only the GM writes world-level Combat documents.
