@@ -829,6 +829,36 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   }
 }
 
+function refreshFoundryNativeTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
+  if (!combat || !canvas?.ready || !canvas.scene) return;
+  const encounters = game?.combats;
+  if (!encounters) return;
+  const priorViewed = Object.getOwnPropertyDescriptor(encounters, "viewed");
+  const priorActive = Object.getOwnPropertyDescriptor(combat, "active");
+  try {
+    Object.defineProperty(encounters, "viewed", {
+      configurable: true,
+      enumerable: false,
+      value: combat
+    });
+    Object.defineProperty(combat, "active", {
+      configurable: true,
+      enumerable: false,
+      value: true
+    });
+    for (const token of canvas.tokens?.placeables ?? []) {
+      token._refreshTurnMarker?.();
+    }
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível restaurar o marcador nativo do Foundry.", error);
+  } finally {
+    if (priorActive) Object.defineProperty(combat, "active", priorActive);
+    else delete combat.active;
+    if (priorViewed) Object.defineProperty(encounters, "viewed", priorViewed);
+    else delete encounters.viewed;
+  }
+}
+
 function trackerPresentationForCombat(combat) {
   if (!combat) return "native";
   if (isMirrorCombat(combat)) return "op2";
@@ -1507,6 +1537,7 @@ export function registerTracker() {
         }
         this._bindPATEvents();
       } else {
+        refreshFoundryNativeTurnMarkers(this._patDisplayedCombat ?? combat);
         // Match v0.3.13: always offer the return button in native mode.
         // The native tracker may have no viewed Combat yet, so visibility must
         // not depend on this.viewed being an active OP2 mirror.
@@ -1563,6 +1594,11 @@ export function registerTracker() {
           : null;
         if (createButton && game.user?.isGM && trackerViewMode() === "op2") {
           this._patCreateImprovisedPending = true;
+          clearTimeout(this._patCreateImprovisedTimeout);
+          this._patCreateImprovisedTimeout = setTimeout(() => {
+            this._patCreateImprovisedPending = false;
+            this._patCreateImprovisedTimeout = null;
+          }, 5000);
         }
       }, true);
 
@@ -1938,6 +1974,13 @@ export function registerTracker() {
     invalidateActiveSceneCache();
     scheduleTrackerRender();
   });
+  Hooks.on("canvasReady", () => {
+    const tracker = ui?.combat;
+    const combat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
+    if (isOP2TrackerView()) refreshActivePhaseTurnMarkers(combat);
+    else refreshFoundryNativeTurnMarkers(combat);
+  });
+
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;
     if (key === `${MODULE_ID}.trackerView`) {
@@ -1959,6 +2002,8 @@ export function registerTracker() {
     const tracker = ui?.combat;
     if (tracker?._patCreateImprovisedPending && game.user?.isGM) {
       tracker._patCreateImprovisedPending = false;
+      clearTimeout(tracker._patCreateImprovisedTimeout);
+      tracker._patCreateImprovisedTimeout = null;
       void (async () => {
         try {
           await markAsImprovisedCombat(combat);
