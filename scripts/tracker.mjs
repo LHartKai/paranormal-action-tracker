@@ -744,7 +744,27 @@ function activePhaseCombatantIds(combat) {
  */
 function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   if (!isOP2TrackerView() || !combat || !canvas?.ready || !canvas.scene) return;
-  if (game?.combat?.id !== combat.id) return;
+
+  // In v14, game.combat is a shortcut for game.combats.viewed. The native
+  // token marker reads game.combat.combatant, so temporarily expose the
+  // encounter being rendered and refresh every token against its own
+  // Combatant. The original collection and Combat accessors are restored
+  // synchronously after each core marker refresh.
+  const encounters = game?.combats;
+  if (!encounters) return;
+  const priorViewed = Object.getOwnPropertyDescriptor(encounters, "viewed");
+  try {
+    Object.defineProperty(encounters, "viewed", {
+      configurable: true,
+      enumerable: false,
+      value: combat
+    });
+  } catch (error) {
+    if (game?.combat?.id !== combat.id) {
+      console.warn(MODULE_ID + " | não foi possível selecionar temporariamente o Combat para atualizar os marcadores.", error);
+      return;
+    }
+  }
 
   const phaseCombatantIds = activePhaseCombatantIds(combat);
   const combatantsByTokenId = new Map(
@@ -753,25 +773,30 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
       .map(combatant => [combatant.tokenId, combatant])
   );
 
-  for (const token of canvas.tokens?.placeables ?? []) {
-    const combatant = combatantsByTokenId.get(token.document?.id);
-    const prior = Object.getOwnPropertyDescriptor(combat, "combatant");
-    try {
-      Object.defineProperty(combat, "combatant", {
-        configurable: true,
-        enumerable: false,
-        value: combatant && phaseCombatantIds.has(combatant.id) ? combatant : null
-      });
-      token._refreshTurnMarker?.();
-    } catch (error) {
-      console.warn(MODULE_ID + " | não foi possível atualizar o marcador de fase do token.", {
-        tokenId: token.document?.id,
-        error
-      });
-    } finally {
-      if (prior) Object.defineProperty(combat, "combatant", prior);
-      else delete combat.combatant;
+  try {
+    for (const token of canvas.tokens?.placeables ?? []) {
+      const combatant = combatantsByTokenId.get(token.document?.id);
+      const priorCombatant = Object.getOwnPropertyDescriptor(combat, "combatant");
+      try {
+        Object.defineProperty(combat, "combatant", {
+          configurable: true,
+          enumerable: false,
+          value: combatant && phaseCombatantIds.has(combatant.id) ? combatant : null
+        });
+        token._refreshTurnMarker?.();
+      } catch (error) {
+        console.warn(MODULE_ID + " | não foi possível atualizar o marcador de fase do token.", {
+          tokenId: token.document?.id,
+          error
+        });
+      } finally {
+        if (priorCombatant) Object.defineProperty(combat, "combatant", priorCombatant);
+        else delete combat.combatant;
+      }
     }
+  } finally {
+    if (priorViewed) Object.defineProperty(encounters, "viewed", priorViewed);
+    else delete encounters.viewed;
   }
 }
 
