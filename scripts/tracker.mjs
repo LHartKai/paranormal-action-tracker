@@ -1873,6 +1873,57 @@ export function registerTracker() {
           return;
         }
 
+        if ([
+          "start-combat",
+          "previous-round",
+          "previous-phase",
+          "end-combat",
+          "next-phase",
+          "next-round"
+        ].includes(action)) {
+          if (!game.user?.isGM) return;
+          const selectedEncounter = this._patDisplayedCombat
+            ?? this._patCombatForPartsRender
+            ?? viewedCombatFor(this)
+            ?? nativeCombatForTracker(this);
+          const selectedScene = selectedEncounter
+            ? isMirrorCombat(selectedEncounter) ? actionSceneForCombat(selectedEncounter) : null
+            : activeScene();
+
+          try {
+            if (action === "start-combat") {
+              if (selectedScene) {
+                ui.notifications.info("A Cena de Ação já está ativa.");
+              } else if (selectedEncounter && !isMirrorCombat(selectedEncounter)) {
+                await startNativeCombat(selectedEncounter);
+              }
+            } else if (action === "previous-round") {
+              if (selectedScene) await setActionSceneRound(selectedScene, -1);
+              else await setNativeCombatRound(selectedEncounter, -1);
+            } else if (action === "previous-phase") {
+              if (selectedScene) await previousActionScenePhase(selectedScene);
+              else await previousNativeCombatPhase(selectedEncounter);
+            } else if (action === "end-combat") {
+              await endSelectedEncounter(this, selectedEncounter, selectedScene);
+            } else if (action === "next-phase") {
+              if (selectedScene) await nextActionScenePhase(selectedScene);
+              else await advanceNativeCombatPhase(selectedEncounter);
+            } else if (action === "next-round") {
+              if (selectedScene) await setActionSceneRound(selectedScene, 1);
+              else await setNativeCombatRound(selectedEncounter, 1);
+            }
+          } catch (error) {
+            console.error(MODULE_ID + " | falha ao executar controle de combate", {
+              action,
+              combatId: selectedEncounter?.id ?? null,
+              sceneUuid: selectedScene?.uuid ?? null,
+              error
+            });
+            ui.notifications.error("Paranormal Action Tracker: não foi possível executar essa ação de combate.");
+          }
+          return;
+        }
+
         const row = button.closest(".pat-combatant");
         if (row?.dataset.patSource === "native-combat") {
           const nativeCombat = this._patDisplayedCombat ?? nativeCombatForTracker(this);
