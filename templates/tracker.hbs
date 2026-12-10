@@ -8,7 +8,7 @@
           <span class="pat-phase-indicator"><i class="fa-solid fa-grip-lines"></i></span>
           <span class="pat-phase-title">{{phase.label}}</span>
           <span class="pat-phase-count">{{phase.count}}</span>
-          {{#if phase.isCurrent}}{{#unless @root.isNativeCombat}}<span class="pat-current-badge">Atual</span>{{/unless}}{{/if}}
+          {{#if phase.isCurrent}}<span class="pat-current-badge">Atual</span>{{/if}}
         </div>
 
         <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
@@ -58,12 +58,6 @@
                   <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
                     <i class="fa-solid fa-bullseye"></i>
                   </button>
-                  <span class="pat-initiative-badge" title="Iniciativa">{{participant.initiativeLabel}}</span>
-                  {{#if participant.canControl}}
-                    <button type="button" class="pat-combatant-control" data-pat-action="remove-native" title="Remover do combate" aria-label="Remover do combate">
-                      <i class="fa-solid fa-minus"></i>
-                    </button>
-                  {{/if}}
                 </span>
               {{else}}
                 {{#if participant.canControl}}
