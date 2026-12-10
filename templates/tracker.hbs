@@ -8,16 +8,23 @@
           <span class="pat-phase-indicator"><i class="fa-solid fa-grip-lines"></i></span>
           <span class="pat-phase-title">{{phase.label}}</span>
           <span class="pat-phase-count">{{phase.count}}</span>
-          {{#if phase.isCurrent}}<span class="pat-current-badge">Atual</span>{{/if}}
+          {{#if phase.isCurrent}}{{#unless @root.isNativeCombat}}<span class="pat-current-badge">Atual</span>{{/unless}}{{/if}}
         </div>
 
         <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
           {{#each phase.participants as |participant|}}
-            <div class="pat-combatant combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}" data-pat-participant data-participant-uuid="{{participant.uuid}}" data-combatant-id="{{participant.combatantId}}" {{#if participant.canDrag}}draggable="true"{{/if}}>
+            <div
+              class="pat-combatant {{#if participant.isCurrent}}is-current{{/if}} {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
+              data-pat-participant
+              data-pat-source="{{#if @root.isNativeCombat}}native-combat{{else}}action-scene{{/if}}"
+              data-participant-uuid="{{participant.uuid}}"
+              data-actor-uuid="{{participant.actorUuid}}"
+              data-combatant-id="{{participant.combatantId}}"
+              {{#if participant.canDrag}}draggable="true"{{/if}}>
               {{#if participant.canDrag}}
                 <span class="pat-drag-handle" title="Arrastar participante"><i class="fa-solid fa-grip-vertical"></i></span>
               {{else}}
-                <span class="pat-drag-spacer"></span>
+                {{#unless @root.isNativeCombat}}<span class="pat-drag-spacer"></span>{{/unless}}
               {{/if}}
               <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
               <span class="pat-combatant-info">
@@ -32,34 +39,62 @@
                 {{/if}}
               </span>
 
-              {{#if participant.canControl}}
+              {{#if @root.isNativeCombat}}
                 <span class="pat-combatant-controls">
-                  <button type="button" class="pat-combatant-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-acted" data-participant-uuid="{{participant.uuid}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
-                    <i class="fa-solid fa-check"></i>
-                  </button>
-                  <button type="button" class="pat-combatant-control {{#if participant.isHidden}}is-active is-hidden{{/if}}" data-pat-action="toggle-hidden" data-participant-uuid="{{participant.uuid}}" title="{{participant.hiddenTitle}}" aria-label="{{participant.hiddenTitle}}">
-                    <i class="fa-solid {{#if participant.isHidden}}fa-eye-slash{{else}}fa-eye{{/if}}"></i>
-                  </button>
-                  <button type="button" class="pat-combatant-control {{#if participant.isDefeated}}is-active is-defeated{{/if}}" data-pat-action="toggle-defeated" data-participant-uuid="{{participant.uuid}}" title="{{participant.defeatedTitle}}" aria-label="{{participant.defeatedTitle}}">
-                    <i class="fa-solid fa-skull"></i>
-                  </button>
-                  <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" data-participant-uuid="{{participant.uuid}}" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                  {{#if participant.canControl}}
+                    <button type="button" class="pat-combatant-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-acted" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
+                      <i class="fa-solid fa-check"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control {{#if participant.isHidden}}is-active is-hidden{{/if}}" data-pat-action="toggle-hidden" title="{{participant.hiddenTitle}}" aria-label="{{participant.hiddenTitle}}">
+                      <i class="fa-solid {{#if participant.isHidden}}fa-eye-slash{{else}}fa-eye{{/if}}"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control {{#if participant.isDefeated}}is-active is-defeated{{/if}}" data-pat-action="toggle-defeated" title="{{participant.defeatedTitle}}" aria-label="{{participant.defeatedTitle}}">
+                      <i class="fa-solid fa-skull"></i>
+                    </button>
+                  {{else}}
+                    {{#if participant.isHidden}}<i class="fa-solid fa-eye-slash pat-readonly-hidden" title="Oculto para jogadores"></i>{{/if}}
+                    {{#if participant.isDefeated}}<i class="fa-solid fa-skull pat-readonly-defeated" title="Derrotado"></i>{{/if}}
+                  {{/if}}
+                  <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
                     <i class="fa-solid fa-bullseye"></i>
                   </button>
+                  <span class="pat-initiative-badge" title="Iniciativa">{{participant.initiativeLabel}}</span>
+                  {{#if participant.canControl}}
+                    <button type="button" class="pat-combatant-control" data-pat-action="remove-native" title="Remover do combate" aria-label="Remover do combate">
+                      <i class="fa-solid fa-minus"></i>
+                    </button>
+                  {{/if}}
                 </span>
               {{else}}
-                <span class="pat-combatant-controls pat-combatant-controls--readonly">
-                  {{#if participant.isActed}}<i class="fa-solid fa-check pat-readonly-acted" title="Já agiu"></i>{{/if}}
-                  {{#if participant.isHidden}}<i class="fa-solid fa-eye-slash pat-readonly-hidden" title="Oculto para jogadores"></i>{{/if}}
-                  {{#if participant.isDefeated}}<i class="fa-solid fa-skull pat-readonly-defeated" title="Derrotado"></i>{{/if}}
-                  <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" data-participant-uuid="{{participant.uuid}}" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
-                    <i class="fa-solid fa-bullseye"></i>
-                  </button>
-                </span>
+                {{#if participant.canControl}}
+                  <span class="pat-combatant-controls">
+                    <button type="button" class="pat-combatant-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-acted" data-participant-uuid="{{participant.uuid}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
+                      <i class="fa-solid fa-check"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control {{#if participant.isHidden}}is-active is-hidden{{/if}}" data-pat-action="toggle-hidden" data-participant-uuid="{{participant.uuid}}" title="{{participant.hiddenTitle}}" aria-label="{{participant.hiddenTitle}}">
+                      <i class="fa-solid {{#if participant.isHidden}}fa-eye-slash{{else}}fa-eye{{/if}}"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control {{#if participant.isDefeated}}is-active is-defeated{{/if}}" data-pat-action="toggle-defeated" data-participant-uuid="{{participant.uuid}}" title="{{participant.defeatedTitle}}" aria-label="{{participant.defeatedTitle}}">
+                      <i class="fa-solid fa-skull"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" data-participant-uuid="{{participant.uuid}}" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                      <i class="fa-solid fa-bullseye"></i>
+                    </button>
+                  </span>
+                {{else}}
+                  <span class="pat-combatant-controls pat-combatant-controls--readonly">
+                    {{#if participant.isActed}}<i class="fa-solid fa-check pat-readonly-acted" title="Já agiu"></i>{{/if}}
+                    {{#if participant.isHidden}}<i class="fa-solid fa-eye-slash pat-readonly-hidden" title="Oculto para jogadores"></i>{{/if}}
+                    {{#if participant.isDefeated}}<i class="fa-solid fa-skull pat-readonly-defeated" title="Derrotado"></i>{{/if}}
+                    <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" data-participant-uuid="{{participant.uuid}}" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                      <i class="fa-solid fa-bullseye"></i>
+                    </button>
+                  </span>
+                {{/if}}
               {{/if}}
             </div>
           {{else}}
-            <div class="pat-phase-empty">Nenhum participante nesta fase</div>
+            <div class="pat-phase-empty">{{#if @root.isNativeCombat}}Nenhum combatente neste combate{{else}}Nenhum participante nesta fase{{/if}}</div>
           {{/each}}
           {{#if canControl}}
             <div class="pat-drop-hint"><i class="fa-solid fa-arrow-down"></i> Soltar nesta fase</div>
@@ -74,8 +109,8 @@
   {{else}}
     <div class="pat-no-scene">
       <i class="fa-solid fa-hourglass-start"></i>
-      <strong>Nenhum combate ativo</strong>
-      <span>Inicie uma Cena de Ação do tipo Combate no sistema Ordem Paranormal 2.</span>
+      <strong>Nenhum combate disponível</strong>
+      <span>Crie um combate no Foundry ou inicie uma Cena de Ação do tipo Combate no Ordem Paranormal 2.</span>
     </div>
   {{/if}}
 </div>

@@ -6,6 +6,7 @@ const SYSTEM_ID = "ordem-paranormal-2e";
 let syncing = false;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
+const endingActionScenes = new WeakMap();
 
 const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
 
@@ -62,7 +63,9 @@ function combatantDataFor(scene, uuid, actor, round) {
     img: actor?.img ?? "icons/svg/mystery-man.svg",
     initiative: 0,
     hidden: participantState.hidden ?? Boolean(token?.hidden),
-    defeated: participantState.defeated ?? Boolean(actor?.statuses?.has?.("dead")),
+    defeated: participantState.defeated ?? Boolean(
+      actor?.statuses?.has?.(CONFIG.specialStatusEffects?.DEFEATED ?? "dead")
+    ),
     roundJoined: Math.max(1, Number(round) || 1),
     type: "base",
     flags: {
@@ -92,14 +95,83 @@ async function deactivateMirrors() {
   );
   for (const combat of mirrors) {
     if (combat.active) await combat.update({ active: false });
-    // Keep each Combat's tracker preference. Ending one Action Scene must not
-    // silently rewrite the user's per-Combat display choice.
+    // The world-wide tracker view preference is stored in game settings and is
+    // intentionally unaffected when an Action Scene ends.
   }
 }
 
 async function deleteMirrorWithoutEndingScene(combat) {
   intentionalMirrorDeletes.add(combat);
   await combat.delete();
+}
+
+async function closeLinkedActionScene(scene) {
+  if (!game.user?.isGM || !scene) return;
+  const pending = endingActionScenes.get(scene);
+  if (pending) return pending;
+  if (!scene.system?.ativa) return;
+
+  const closing = (async () => {
+    let result;
+    if (typeof game.op2?.encerrarCenaAcao === "function") {
+      result = await game.op2.encerrarCenaAcao(scene);
+    } else {
+      result = await scene.update({
+        "system.ativa": false,
+        "system.agiram": [],
+        "system.vistas": []
+      });
+    }
+    Hooks.callAll("patActionSceneEnded", scene);
+    return result;
+  })();
+  endingActionScenes.set(scene, closing);
+  try {
+    return await closing;
+  } finally {
+    if (endingActionScenes.get(scene) === closing) endingActionScenes.delete(scene);
+  }
+}
+
+const MIRROR_END_COMBAT_GUARD = Symbol.for("paranormal-action-tracker.mirror-end-combat-scene-sync");
+
+function installMirrorEndCombatSceneSync() {
+  const prototype = globalThis.Combat?.prototype;
+  const original = prototype?.endCombat;
+  if (typeof original !== "function") {
+    console.warn(MODULE_ID + " | Combat.endCombat indisponível; o encerramento da Cena de Ação pelo menu nativo não poderá ser sincronizado.");
+    return false;
+  }
+  if (original[MIRROR_END_COMBAT_GUARD]) return true;
+
+  const wrapped = async function (...args) {
+    const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
+    if (source !== "action-scene-mirror") return original.apply(this, args);
+
+    const sceneUuid = this.getFlag?.(MODULE_ID, "sourceSceneUuid")
+      ?? this.flags?.[MODULE_ID]?.sourceSceneUuid;
+    const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
+    const result = await original.apply(this, args);
+
+    // Core End Combat empties the tracker after confirmation but may retain
+    // the Combat document. Close only the Action Scene linked to this mirror.
+    const isEmpty = (this.combatants?.size ?? [...(this.combatants ?? [])].length) === 0;
+    if (sceneUuid && hadCombatants && isEmpty) {
+      let scene = null;
+      try { scene = fromUuidSync(sceneUuid); }
+      catch (error) {
+        console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação após End Combat nativo.", error);
+      }
+      if (scene) await closeLinkedActionScene(scene);
+    }
+    return result;
+  };
+
+  Object.defineProperty(wrapped, MIRROR_END_COMBAT_GUARD, { value: true });
+  Object.defineProperty(wrapped, "original", { value: original });
+  prototype.endCombat = wrapped;
+  console.info(MODULE_ID + " | End Combat nativo sincronizado com a Cena de Ação dos espelhos OP2.");
+  return true;
 }
 
 async function endActionSceneForDeletedMirror(combat) {
@@ -117,17 +189,7 @@ async function endActionSceneForDeletedMirror(combat) {
     console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação ao encerrar o espelho.", error);
     return;
   }
-  if (!scene?.system?.ativa) return;
-
-  if (typeof game.op2?.encerrarCenaAcao === "function") {
-    await game.op2.encerrarCenaAcao(scene);
-  } else {
-    await scene.update({
-      "system.ativa": false,
-      "system.agiram": [],
-      "system.vistas": []
-    });
-  }
+  await closeLinkedActionScene(scene);
 }
 
 async function createMirror(scene, participantData) {
@@ -147,7 +209,6 @@ async function createMirror(scene, participantData) {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
         source: "action-scene-mirror",
-        trackerMode: "op2",
         sceneLinkChoiceMade: false
       }
     }
@@ -178,12 +239,36 @@ async function findMirror(scene) {
 }
 
 /**
+ * End an Action Scene through its mirrored Combat. Keep Foundry's native
+ * confirmation dialog, then close the Action Scene after the encounter was
+ * actually ended. Combat.endCombat() may empty the tracker without deleting
+ * the parent Combat document, so a deleteCombat hook alone is insufficient.
+ */
+export async function endActionSceneCombat(scene) {
+  if (!game.user?.isGM || !scene || scene.type !== "cena-acao" || !scene.system?.ativa) return;
+
+  const mirror = await findMirror(scene);
+  if (mirror?.endCombat) {
+    const combatantCount = mirror.combatants?.size ?? [...(mirror.combatants ?? [])].length;
+    await mirror.endCombat();
+
+    const stillExists = game.combats?.get(mirror.id) === mirror;
+    const hasBeenEmptied = combatantCount > 0 && (mirror.combatants?.size ?? 0) === 0;
+    // If the dialog was cancelled, the Combat remains populated and the
+    // linked Action Scene must stay active.
+    if (stillExists && !hasBeenEmptied) return;
+  }
+
+  await closeLinkedActionScene(scene);
+}
+
+/**
  * Keep a native Combat/Combatant representation of the active OP2 Action Scene.
  * The Action Scene remains authoritative; this is a compatibility mirror only.
  * Only the GM writes world-level Combat documents.
  */
 export async function syncCombatMirror() {
-  if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return;
+  if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return null;
   if (syncing) {
     pending = true;
     return;
@@ -194,7 +279,7 @@ export async function syncCombatMirror() {
     const scene = activeActionScene();
     if (!scene) {
       await deactivateMirrors();
-      return;
+      return null;
     }
 
     const round = Math.max(1, Number(scene.system.rodada) || 1);
@@ -212,7 +297,7 @@ export async function syncCombatMirror() {
     // OP2 and can trigger Foundry's turn lifecycle with no current Combatant.
     if (!participantData.length) {
       await deactivateMirrors();
-      return;
+      return null;
     }
 
     let combat = await findMirror(scene);
@@ -282,11 +367,13 @@ export async function syncCombatMirror() {
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
     }
 
-    // Do not activate the mirror automatically. The native CombatTracker owns
-    // viewed-combat navigation, while OP2 phase resolution remains in the Action Scene.
+    // Keep background synchronization passive. The explicit native-mode
+    // switch activates this returned Combat after selecting native mode.
+    return combat;
   } catch (error) {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
     ui.notifications?.error("Paranormal Action Tracker: não foi possível atualizar o espelho do combate nativo. Consulte o console.");
+    return null;
   } finally {
     syncing = false;
     if (pending) {
@@ -320,6 +407,7 @@ function hasRelevantSceneChange(changes) {
 
 export function registerCombatMirror() {
   installMirrorTurnEventGuard();
+  installMirrorEndCombatSceneSync();
   // Keep one native Combat entry for every active Action Scene, regardless of
   // which tracker view is selected for that Combat. Native CombatTracker then
   // lists OP2 mirrors beside ordinary native encounters.
@@ -350,9 +438,8 @@ export function registerCombatMirror() {
  * Pull visibility/defeated toggles made from the native Combat Tracker back into
  * the Action Scene flags before returning to OP2 mode.
  */
-export async function importNativeParticipantStates() {
+export async function importNativeParticipantStates(scene = activeActionScene()) {
   if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return;
-  const scene = activeActionScene();
   if (!scene) return;
   const combat = await findMirror(scene);
   if (!combat) return;

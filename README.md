@@ -10,7 +10,7 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 
 - Tracker OP2 alternativo registrado a partir de `CONFIG.ui.combat`.
 - Alternância entre o tracker OP2 e o tracker nativo do Foundry.
-- **A escolha do tracker é individual por Combat**: cada espelho OP2 guarda `flags.paranormal-action-tracker.trackerMode`. Um encontro pode usar a visão OP2 enquanto outros continuam no Combat Tracker nativo.
+- **A escolha do tracker é global para o mundo**: o Mestre alterna entre Paranormal Tracker e Combat Tracker padrão, e todos os jogadores recebem a mesma visualização. A alternância não depende de Combat selecionado nem de Cena de Ação ativa.
 - Jogadores não veem nem podem acionar os controles de alternância.
 - Interface OP2 vertical, fina e adequada à sidebar.
 - As três fases ficam **sempre expandidas**, uma abaixo da outra: **Geral**, **Ataques à Distância** e **Corpo a Corpo**.
@@ -30,6 +30,8 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 - O espelho nativo é criado e mantido para cada Cena de Ação de combate ativa, independentemente da visão selecionada. O documento `Combat` é criado primeiro e os `Combatants` são adicionados em seguida. O ciclo de eventos de turno é ignorado exclusivamente para Combats identificados como espelhos OP2, pois a resolução é simultânea por fase.
 - A sincronização mantém o espelho atualizado ao iniciar/alterar a Cena de Ação. Combats comuns continuam com o cabeçalho nativo. Nos espelhos OP2, o cabeçalho OP2 original é preservado e recebe os controles nativos; a faixa de navegação reutiliza os próprios botões nativos do Foundry.
 - Apenas o GM escreve no espelho, reorganiza participantes e controla o avanço.
+- No Combat Tracker nativo, o botão **Abrir OP2 Tracker** aparece sempre para o GM, como na v0.3.13, mesmo quando ainda não há um Combat espelhado selecionado. O botão localiza o espelho pela Cena de Ação ativa, sem depender de `this.viewed`.
+- Ao escolher o Combat Tracker nativo, o módulo sincroniza os participantes e ativa o Combat espelhado para que as fichas realmente apareçam na lista padrão. A sincronização em segundo plano continua sem ativar Combats automaticamente.
 
 ### Auditoria de desempenho
 
@@ -42,19 +44,29 @@ Alvos de compatibilidade: Foundry VTT v13 e v14. O manifesto declara `compatibil
 - O workflow `Validate Module` roda em push/PR sem publicar releases e verifica sintaxe, controles e proteções contra regressões de desempenho.
 - Estas são otimizações verificadas por inspeção estática e CI; ainda é necessário comparar FPS/CPU e tempo de render em uma sessão real do Foundry antes de quantificar o ganho.
 
-### Como funciona a seleção por Combat
+### Como funciona a alternância global
 
-A Cena de Ação do Ordem Paranormal 2 continua sendo a **fonte de verdade** para participantes, fase, rodada e ações realizadas. O documento nativo `Combat` é um espelho que permite ao Combat Tracker do Foundry listar o encontro junto aos Combats convencionais.
+A configuração de mundo `trackerView` define a apresentação padrão quando nenhum Combat está selecionado. Os dois controles permanecem disponíveis: **Padrão** dentro do Paranormal Tracker e **Abrir OP2 Tracker** dentro do tracker nativo. Ambos funcionam mesmo sem Cena de Ação ou Combat ativo. Cada Combat guarda sua apresentação em `flags.paranormal-action-tracker.trackerPresentation`: espelhos de Cena de Ação e Combats improvisados usam OP2 por padrão; Combats convencionais usam o tracker nativo. A apresentação salva no Combat tem prioridade quando ele está selecionado. Clicar em uma aba do seletor muda a visualização daquele cliente sem exigir escrita em configuração global nem permissão de GM. A alternância entre trackers é feita pelos dois botões dedicados; o menu contextual do Combat mantém apenas ações do encontro e **End Combat**, sem uma segunda opção redundante de alternância.
 
-Nos espelhos OP2, o cabeçalho visual original do módulo é mantido: marca OP2, nome do combate, rodada e fase continuam no mesmo layout. Acrescentamos a ele **Padrão/OP2**, **Combat Tracker Settings**, **Create Combat** e o menu de três pontos. Os botões numerados chamam o handler nativo `CombatTracker._onCombatCycle` para mudar o encontro visualizado, sem implementar uma ativação paralela. Os três pontos abrem um `ContextMenu` nativo em posicionamento fixo relativo ao botão, limitado ao viewport, com Edit Name, Reset Initiative, Clear Movement Histories, Link/Unlink Viewed Scene e End Combat, além da opção de alternar a visão daquele Combat. Combats convencionais continuam usando o cabeçalho nativo.
+Quando existe uma Cena de Ação ativa do tipo Combate, ela continua sendo a **fonte de verdade** para participantes, fase, rodada e ações realizadas. O documento nativo `Combat` é sincronizado como espelho para permitir que os mesmos participantes também apareçam no Combat Tracker padrão. Ao clicar em **Padrão**, o módulo seleciona primeiro o espelho correspondente pelo ciclo nativo do Foundry e só então troca a apresentação daquele Combat para o tracker padrão. Ocultar/derrotar são sincronizados entre os dois trackers e a Cena de Ação vinculada.
 
-Espelhos OP2 são criados sem vínculo de cena para permanecerem disponíveis em qualquer cena, como os Combats nativos novos. Espelhos antigos que o módulo vinculava automaticamente são migrados uma vez para esse padrão. O menu nativo permite vincular/desvincular cada Combat de uma cena específica.
+O seletor de Combats fica em uma linha própria logo abaixo dos controles do cabeçalho do OP2. Ele lista todos os Combats disponíveis na coleção do mundo, inclusive os que não pertencem à Cena de Ação atualmente ativa. Cada aba identifica a apresentação atribuída: **OP2** ou **Foundry**. Ao clicar em uma aba, o módulo ativa o Combat e troca automaticamente para o tracker associado.
+
+Combats improvisados recebem as mesmas ferramentas de condução das Cenas OP2: **Já agiu**, ocultar/mostrar, derrotar, ping, remover combatente, menu contextual, movimentação entre fases e avanço de fase. Todos os combatentes existentes começam em **Geral** e podem ser arrastados para **Ataques à Distância** e **Corpo a Corpo**. A fase atual, a organização e as marcações de ação são salvas no próprio Combat (`trackerPresentation`, `improvisedCurrentPhase`, `improvisedPhaseRound`, `improvisedPhaseLayout`, `improvisedActed`). Combats criados pelo botão **+** dentro do Paranormal Tracker já recebem a apresentação OP2. Não é criada Cena de Ação nem Combat espelhado para improvisados.
+
+Antes de iniciar, o footer mostra apenas o botão grande **Iniciar combate**. Depois que o combate começa, o footer apresenta cinco controles, nessa ordem: **Rodada anterior**, **Fase anterior**, **Encerrar combate**, **Próxima fase** e **Próxima rodada**. Os botões de rodada usam `Combat.previousRound()`/`Combat.nextRound()` no improvisado; as fases mudam a flag de fase sem avançar automaticamente a rodada. Em **Corpo a Corpo**, **Próxima rodada** usa `Combat.nextRound()` e reinicia a fase em Geral e as marcações de ação. Nas Cenas OP2, o fim da rodada continua usando `game.op2.avancarCena()` para preservar o processamento do sistema.
+
+O estado **Nenhum combate disponível** só aparece quando não há Cena de Ação ativa nem Combat nativo disponível/selecionado. Nenhum Combat artificial é criado para preencher o tracker.
+
+No modo OP2, o marcador nativo do Foundry é atualizado para aparecer atrás dos tokens que ainda não foram marcados como **Já agiu** na rodada e que pertencem à fase ativa. Ao marcar um participante como **Já agiu**, o marcador dele desaparece imediatamente; ao iniciar a próxima rodada, as marcações são limpas. Ao retornar ao tracker padrão, os marcadores voltam ao comportamento nativo de um turno por vez; o módulo usa o Combat atualmente visualizado sem alterar artificialmente seu estado `active`.
+
+Os controles de ocultar/derrotar chamam os handlers nativos do Foundry: ocultar também atualiza `TokenDocument.hidden`, e derrotar aplica o status especial configurado pelo sistema em `CONFIG.specialStatusEffects.DEFEATED`, com overlay de caveira. Quando o Combat é espelhado de uma Cena, essas ações atualizam também o estado do participante na Cena de Ação, independentemente de qual tracker foi usado. Nomes de participantes derrotados ficam vermelhos, riscados e com opacidade reduzida no layout OP2. O menu contextual do cabeçalho e o menu de participantes fecham ao clicar fora, pressionar Escape ou atualizar o tracker, removendo os listeners temporários para evitar sobreposição e travamento. O arrasto entre fases ignora o pan nativo do Foundry até confirmar que o gesto é um clique, sem movimento. **End Combat** preserva a confirmação nativa do Foundry; depois que o Combat espelhado é efetivamente esvaziado ou removido, a Cena de Ação vinculada também é encerrada e a lista é atualizada sem exigir F5. Em um Combat improvisado, **End Combat** encerra somente aquele Combat.
 
 **Importante:** adicionar/remover participantes de um espelho OP2 deve ser feito no tracker OP2 ou na ficha da Cena de Ação. Alterações de iniciativa no espelho não alteram a Cena de Ação; o modelo OP2 continua sendo simultâneo por fase, não por turnos individuais.
 
 ### Limitações e testes pendentes
 
-- Teste real no Foundry v14.365, incluindo alternância de tracker por Combat vista por GM e jogadores, navegação entre Combats OP2 e convencionais, Create Combat, configurações, menus nativos, reload do mundo, tokens vinculados e não vinculados, atores sem token e múltiplas instâncias do mesmo NPC.
+- Teste real no Foundry v14.365, incluindo alternância global com e sem Cena de Ação ativa, propagação da visualização para GM e jogadores, navegação entre Combats OP2 e convencionais, Create Combat, configurações, menus nativos, reload do mundo, tokens vinculados e não vinculados, atores sem token e múltiplas instâncias do mesmo NPC.
 - Testar no Foundry v14.365 a ordenação alfabética em cada fase, o menu de contexto com botão direito, controles de ação, ocultar/mostrar para um jogador conectado, derrotado, ping compartilhado, efeitos ativos, rolagem da raiz da parte `tracker` e alternância entre abas da sidebar sem persistência visual; conferir também tokens sem vínculo, atores sem token e NPCs duplicados.
 - A integração com módulos de terceiros permanece fora do escopo.
 - Your Turn!, Carousel Combat Tracker e demais integrações externas continuam adiados.
@@ -66,13 +78,13 @@ Copie a pasta `paranormal-action-tracker` para:
 
 `Data/modules/paranormal-action-tracker`
 
-Ative o módulo em um mundo que use `ordem-paranormal-2e` e abra a aba Combate. Nos espelhos OP2, o cabeçalho visual anterior é preservado e os novos controles são adicionados a ele; no tracker nativo, a faixa `Abrir OP2 Tracker` volta a aparecer para o GM. Combats comuns continuam com o cabeçalho nativo. A navegação usa o handler nativo de ciclo para trocar o combate visualizado. O botão **Padrão** ou a opção equivalente no menu de três pontos alterna somente o Combat atual para o tracker nativo.
+Ative o módulo em um mundo que use `ordem-paranormal-2e` e abra a aba Combate. O GM encontra **Abrir OP2 Tracker** no topo do tracker padrão e **Padrão** no cabeçalho OP2. Os dois botões alternam a visualização global do mundo, mesmo sem Cena de Ação ativa. Com Cena de Ação ou Combat OP2 selecionado, são exibidos os participantes e fases OP2. Com Combat convencional selecionado, seus participantes entram inicialmente em Geral e podem ser organizados nas três fases, com estados e controles persistidos no próprio Combat. Antes de começar, o botão **Iniciar combate** usa o ciclo nativo do Foundry; depois, **Avançar fase** e **Próxima rodada** conduzem o encontro improvisado. Se não houver Cena de Ação nem Combat, o tracker mostra o estado vazio. **End Combat** no espelho OP2 encerra a Cena vinculada; em um Combat convencional, encerra apenas aquele combate.
 
 ## Arquitetura
 
 - A Cena de Ação original continua sendo a fonte de verdade.
 - O módulo não modifica os arquivos do sistema Ordem Paranormal 2.
-- A escolha do tracker fica na flag de cada Combat espelhado, compartilhada com todos os jogadores.
+- A escolha do tracker fica na configuração de mundo `trackerView`, compartilhada com todos os jogadores.
 - O layout visual usa flags próprias do módulo.
 - Um Combat/Combatants nativo espelha os participantes para a interface padrão, sem converter as fases simultâneas em turnos convencionais.
 
