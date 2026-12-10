@@ -198,8 +198,11 @@
   min-height: 2.9rem;
 }
 .pat-combatant.is-defeated {
-  opacity: 0.48;
-  filter: grayscale(0.8);
+  border-color: rgba(175, 55, 62, 0.42);
+  background: rgba(115, 25, 32, 0.12);
+}
+.pat-combatant.is-defeated .pat-combatant-name {
+  color: #d4545b;
 }
 .pat-combatant.is-hidden {
   border-style: dashed;
