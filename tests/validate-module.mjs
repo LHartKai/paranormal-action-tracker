@@ -52,7 +52,7 @@ const checks = [
   [header.includes('class="pat-combat-tabs"') && tracker.includes("(this.combats ?? []).map") && tracker.includes('action === "activate-combat"'), "OP2 header lists every Combat available to the native tracker and can switch encounters"],
   [tracker.includes("await this._onCombatCycle(event, button)") && tracker.includes("this._patCombatForPartsRender = nextCombat"), "combat navigation delegates selection to Foundry's native cycle handler"],
   [tracker.includes('this._patCombatHeaderMenu.element?.classList.add("pat-combat-header-menu")') && !tracker.includes('classes: ["pat-combat-header-menu"]'), "viewport menu sizing is applied to the rendered ContextMenu element"],
-  [tracker.includes('combat.setFlag(MODULE_ID, "trackerMode", mode)') && mirror.includes('trackerMode: "op2"'), "tracker choice is stored per mirrored Combat"],
+  [tracker.includes('targetCombat.setFlag(MODULE_ID, "trackerMode", mode)') && mirror.includes('trackerMode: "op2"'), "tracker choice is stored per mirrored Combat"],
   [!mirror.slice(mirror.indexOf("async function createMirror"), mirror.indexOf("async function findMirror")).includes("scene:") && mirror.includes("sceneLinkChoiceMade"), "OP2 mirrors are unlinked by default and allow native scene linking"],
   [mirror.includes("await combat.update({ scene: null })") && mirror.includes('combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true)'), "legacy auto-linked mirrors are migrated once to unlinked Combats"],
   [!mirror.includes('compare("initiative", 0)') && !mirror.includes('combat.name !== scene.name'), "native Reset Initiative and Edit Name are not overwritten by mirror sync"],
