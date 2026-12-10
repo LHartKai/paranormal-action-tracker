@@ -112,20 +112,19 @@
 }
 .pat-phase.is-current {
   border-color: var(--pat-phase-border, #9b3940);
-  background: var(--pat-phase-wash, rgba(155, 57, 64, 0.12));
+  background: rgba(0, 0, 0, 0.12);
   box-shadow: inset 3px 0 var(--pat-phase-accent, #9b3940);
 }
 .pat-phase.is-current .pat-phase-heading {
-  background: var(--pat-phase-wash, rgba(155, 57, 64, 0.12));
+  background: rgba(255, 255, 255, 0.025);
 }
-.pat-phase.is-current .pat-phase-title,
 .pat-phase.is-current .pat-current-badge {
   color: var(--pat-phase-accent, #e4a3a4);
 }
 .pat-phase.is-current .pat-phase-count {
   border: 1px solid var(--pat-phase-border, #9b3940);
-  background: var(--pat-phase-wash, rgba(155, 57, 64, 0.12));
-  color: var(--pat-phase-accent, #e4a3a4);
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--color-text-light-2, #ddd);
 }
 .pat-phase-heading {
   min-height: 2.25rem;
@@ -192,8 +191,20 @@
 .pat-combatant-status.has-detail { color: #c5a6a4; }
 .pat-phase-empty { padding: 0.62rem 0.4rem; color: var(--color-text-light-5, #999); font-size: 0.72rem; font-style: italic; text-align: center; }
 .pat-drop-hint { display: none; min-height: 1.85rem; align-items: center; justify-content: center; gap: 0.35rem; margin-top: 0.12rem; border: 1px dashed transparent; border-radius: 2px; color: var(--color-text-light-5, #999); font-size: 0.68rem; }
-.pat-phase-list.is-drop-target { outline: 1px dashed #9a464b; outline-offset: -2px; background: rgba(125, 34, 40, 0.12); }
-.pat-phase-list.is-drop-target .pat-drop-hint { display: flex; border-color: #9a464b; color: #e5b3b3; }
+.pat-phase.is-drop-target {
+  outline: 2px dashed var(--pat-phase-accent, #9a464b);
+  outline-offset: -4px;
+  background: rgba(125, 34, 40, 0.075);
+  box-shadow: inset 0 0 0 2px var(--pat-phase-wash, rgba(125, 34, 40, 0.08));
+}
+.pat-phase.is-drop-target .pat-phase-heading {
+  background: rgba(255, 255, 255, 0.045);
+}
+.pat-phase.is-drop-target .pat-drop-hint {
+  display: flex;
+  border-color: var(--pat-phase-border, #9a464b);
+  color: var(--pat-phase-accent, #e5b3b3);
+}
 .pat-drag-help { margin: 0.18rem 0.12rem; color: var(--color-text-light-5, #929292); font-size: 0.65rem; line-height: 1.4; }
 .pat-no-scene { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 1.4rem 0.8rem; color: var(--color-text-light-4, #aaa); text-align: center; }
 .pat-no-scene > i { color: #a64a4f; font-size: 1.35rem; }
