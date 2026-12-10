@@ -1,5 +1,6 @@
 import {
-  syncCombatMirror, getMirrorCombatant, importNativeParticipantStates
+  syncCombatMirror, getMirrorCombatant, importNativeParticipantStates,
+  endActionSceneCombat
 } from "./combat-mirror.mjs";
 import {
   readParticipantState, writeParticipantState, deleteParticipantState
@@ -811,8 +812,34 @@ export function registerTracker() {
     }
 
     _getCombatContextOptions() {
-      const entries = super._getCombatContextOptions?.() ?? [];
+      let entries = super._getCombatContextOptions?.() ?? [];
       const op2 = trackerViewMode() === "op2";
+      const scene = activeScene();
+      const viewed = viewedCombatFor(this);
+      const endLinkedScene = Boolean(scene && (op2 || isMirrorCombat(viewed)));
+
+      if (endLinkedScene) {
+        const endLabel = game.i18n.localize("COMBAT.EndCombat");
+        const normalizedEndLabel = String(endLabel).trim().toLocaleLowerCase();
+        entries = entries.filter(entry => {
+          const label = String(entry?.label ?? "").replace(/<[^>]*>/g, "").trim().toLocaleLowerCase();
+          return ![
+            normalizedEndLabel,
+            "combat.endcombat",
+            "end combat",
+            "encerrar combate",
+            "finalizar combate"
+          ].includes(label);
+        });
+        entries.push({
+          label: endLabel,
+          icon: "fa-solid fa-skull",
+          group: "paranormal-action-tracker",
+          visible: () => Boolean(game.user?.isGM && activeScene()?.uuid === scene.uuid),
+          onClick: async () => endActionSceneCombat(scene)
+        });
+      }
+
       return [
         ...entries,
         {
@@ -830,6 +857,7 @@ export function registerTracker() {
       const tracker = this;
       const currentScene = () => activeScene() ?? actionSceneForCombat(viewedCombatFor(tracker));
       const currentUuid = target => participantUuid(target);
+      const isActionSceneRow = target => contextRow(target)?.dataset.patSource !== "native-combat";
       const isGM = () => Boolean(game.user?.isGM);
       const moveTo = (target, phaseKey) => {
         const row = contextRow(target);
@@ -848,14 +876,14 @@ export function registerTracker() {
           label: "Abrir ficha",
           icon: "fa-solid fa-address-card",
           group: "op2-actions",
-          visible: target => Boolean(currentUuid(target) && resolveActor(currentUuid(target), currentScene())?.sheet),
+          visible: target => isActionSceneRow(target) && Boolean(currentUuid(target) && resolveActor(currentUuid(target), currentScene())?.sheet),
           onClick: (_event, target) => resolveActor(currentUuid(target), currentScene())?.sheet?.render(true)
         },
         {
           label: "Marcar / desmarcar como já agiu",
           icon: "fa-solid fa-check",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(),
+          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(),
           onClick: (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -866,7 +894,7 @@ export function registerTracker() {
           label: "Ocultar / mostrar para os jogadores",
           icon: "fa-solid fa-eye-slash",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(),
+          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -877,7 +905,7 @@ export function registerTracker() {
           label: "Marcar / desmarcar como derrotado",
           icon: "fa-solid fa-skull",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(),
+          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -888,7 +916,7 @@ export function registerTracker() {
           label: "Mover para Geral",
           icon: "fa-solid fa-list",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
+          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "geral",
           onClick: (_event, target) => moveTo(target, "geral")
         },
@@ -896,7 +924,7 @@ export function registerTracker() {
           label: "Mover para Ataques à Distância",
           icon: "fa-solid fa-crosshairs",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
+          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "distancia",
           onClick: (_event, target) => moveTo(target, "distancia")
         },
@@ -904,7 +932,7 @@ export function registerTracker() {
           label: "Mover para Corpo a Corpo",
           icon: "fa-solid fa-hand-fist",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
+          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "corpo",
           onClick: (_event, target) => moveTo(target, "corpo")
         },
@@ -912,7 +940,7 @@ export function registerTracker() {
           label: "Remover da Cena de Ação",
           icon: "fa-solid fa-user-minus",
           group: "op2-danger",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(),
+          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView(),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -1058,6 +1086,42 @@ export function registerTracker() {
             );
           } catch (error) {
             console.error(MODULE_ID + " | não foi possível abrir o menu contextual do combate.", error);
+          }
+          return;
+        }
+
+        const row = button.closest(".pat-combatant");
+        if (row?.dataset.patSource === "native-combat") {
+          const nativeCombat = this._patDisplayedCombat ?? nativeCombatForTracker(this);
+          const combatantId = row.dataset.combatantId;
+          const combatant = nativeCombat?.combatants?.get(combatantId)
+            ?? [...(nativeCombat?.combatants ?? [])].find(entry => entry.id === combatantId)
+            ?? null;
+
+          if (action === "ping") {
+            const tokenUuid = row.dataset.actorUuid;
+            if (tokenUuid) {
+              try {
+                await pingParticipant(this, tokenUuid, null);
+              } catch (error) {
+                console.error(MODULE_ID + " | falha ao pingar combatente nativo", { combatantId, error });
+                ui.notifications.error("Paranormal Action Tracker: não foi possível pingar este combatente.");
+              }
+            }
+            return;
+          }
+
+          if (!game.user?.isGM || !combatant) return;
+          if (action === "toggle-hidden" || action === "toggle-defeated") {
+            const key = action === "toggle-hidden" ? "hidden" : "defeated";
+            try {
+              await combatant.update({ [key]: !Boolean(combatant[key]) });
+              scheduleTrackerRender(0);
+            } catch (error) {
+              console.error(MODULE_ID + " | falha ao alterar estado do Combatant nativo", { action, combatantId, error });
+              ui.notifications.error("Paranormal Action Tracker: não foi possível alterar esse estado.");
+            }
+            return;
           }
           return;
         }
