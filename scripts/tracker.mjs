@@ -415,7 +415,12 @@ function nativeCombatForTracker(tracker) {
 
 function nativeCombatantOrder(combat) {
   const sortedTurns = Array.isArray(combat?.turns) ? [...combat.turns] : [];
-  return sortedTurns.length ? sortedTurns : [...(combat?.combatants ?? [])];
+  const seen = new Set(sortedTurns.map(combatant => combatant.id));
+  // Combat.turns can omit participants whose initiative has not been rolled.
+  // Keep those entries visible after the sorted turn order instead of hiding
+  // them from the improvised OP2 tracker.
+  const unrolled = [...(combat?.combatants ?? [])].filter(combatant => !seen.has(combatant.id));
+  return [...sortedTurns, ...unrolled];
 }
 
 function nativeCombatPhaseLayout(combat) {
