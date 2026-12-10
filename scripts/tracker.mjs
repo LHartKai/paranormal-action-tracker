@@ -399,6 +399,85 @@ function phaseLayout(scene) {
   return { round, phases };
 }
 
+function nativeCombatForTracker(tracker) {
+  const viewed = viewedCombatFor(tracker);
+  if (viewed && !isMirrorCombat(viewed)) return viewed;
+  const combats = [...(game.combats ?? [])].filter(combat => !isMirrorCombat(combat));
+  return combats.find(combat => combat.active) ?? null;
+}
+
+function prepareNativeCombatContext(combat) {
+  const turns = Array.isArray(combat?.turns)
+    ? [...combat.turns]
+    : [...(combat?.combatants ?? [])];
+  const currentCombatant = combat?.combatant
+    ?? (Number.isInteger(combat?.turn) ? turns[combat.turn] : null);
+
+  const participants = turns.map((combatant, index) => {
+    const actor = combatant.actor ?? null;
+    const hidden = Boolean(combatant.hidden);
+    if (!game.user?.isGM && hidden) return null;
+
+    const initiative = combatant.initiative;
+    const initiativeLabel = initiative === null || initiative === undefined
+      ? "—"
+      : String(initiative);
+
+    return {
+      uuid: actor?.uuid ?? combatant.uuid ?? "",
+      actorUuid: combatant.token?.uuid ?? actor?.uuid ?? "",
+      combatantId: combatant.id,
+      name: combatant.name ?? actor?.name ?? "Combatente",
+      img: combatant.texture?.src ?? combatant.img ?? actor?.img ?? "icons/svg/mystery-man.svg",
+      status: combatant.defeated
+        ? "Derrotado"
+        : combatant === currentCombatant
+          ? "Vez atual"
+          : initiative === null || initiative === undefined
+            ? "Sem iniciativa"
+            : "Na ordem",
+      statusDetail: initiative === null || initiative === undefined
+        ? ""
+        : "Iniciativa " + initiativeLabel,
+      initiativeLabel,
+      isActed: false,
+      isCurrent: combatant === currentCombatant,
+      isHidden: hidden,
+      isDefeated: Boolean(combatant.defeated),
+      effects: getStatusIcons(actor),
+      canDrag: false,
+      canControl: Boolean(game.user?.isGM),
+      actedTitle: "",
+      hiddenTitle: hidden
+        ? "Mostrar no Combat Tracker para os jogadores"
+        : "Ocultar no Combat Tracker para os jogadores",
+      defeatedTitle: combatant.defeated
+        ? "Desmarcar como derrotado"
+        : "Marcar como derrotado",
+      order: index
+    };
+  }).filter(Boolean);
+
+  return {
+    hasScene: true,
+    isNativeCombat: true,
+    canControl: Boolean(game.user?.isGM),
+    sceneName: combat?.name ?? "Combate do Foundry",
+    round: combat?.round ?? 0,
+    currentPhaseLabel: currentCombatant?.name ?? "Sem turno selecionado",
+    currentTurnLabel: currentCombatant?.name ?? "Sem turno selecionado",
+    isLastPhase: false,
+    phases: [{
+      key: "native",
+      label: "Combatentes",
+      isCurrent: true,
+      count: participants.length,
+      participants
+    }],
+    dragHint: ""
+  };
+}
+
 function prepareContext(scene, combat) {
   if (!scene) return {
     hasScene: false,
@@ -646,9 +725,8 @@ export function registerTracker() {
     async _prepareContext(options) {
       if (!isOP2TrackerView()) return super._prepareContext(options);
 
-      // The active Action Scene is the source of truth when one exists. If
-      // there is none, render the OP2 empty state rather than falling back to
-      // the native Combat view or requiring a synthetic mirror Combat.
+      // Prefer the Action Scene when one is active. Otherwise adapt the Combat
+      // currently selected in Foundry to the Paranormal Tracker's compact layout.
       const scene = activeScene();
       const mirror = scene
         ? [...(game.combats ?? [])].find(entry =>
@@ -656,16 +734,34 @@ export function registerTracker() {
             entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
           ) ?? null
         : null;
-      const context = prepareContext(scene, mirror);
-      context.combatTabs = scene
-        ? (this.combats ?? []).filter(isMirrorCombat).map((entry, index) => ({
-            id: entry.id,
-            label: String(index + 1),
-            isViewed: entry.id === mirror?.id,
-            title: entry.name ?? ("Combate " + (index + 1)),
-            mode: trackerViewMode()
-          }))
-        : [];
+      const nativeCombat = scene ? null : nativeCombatForTracker(this);
+
+      let context;
+      if (scene) {
+        context = prepareContext(scene, mirror);
+        this._patDisplayedCombat = mirror;
+        context.combatTabs = (this.combats ?? []).filter(isMirrorCombat).map((entry, index) => ({
+          id: entry.id,
+          label: String(index + 1),
+          isViewed: entry.id === mirror?.id,
+          title: entry.name ?? ("Combate " + (index + 1)),
+          mode: trackerViewMode()
+        }));
+      } else if (nativeCombat) {
+        context = prepareNativeCombatContext(nativeCombat);
+        this._patDisplayedCombat = nativeCombat;
+        context.combatTabs = (this.combats ?? []).filter(entry => !isMirrorCombat(entry)).map((entry, index) => ({
+          id: entry.id,
+          label: String(index + 1),
+          isViewed: entry.id === nativeCombat.id,
+          title: entry.name ?? ("Combate " + (index + 1)),
+          mode: trackerViewMode()
+        }));
+      } else {
+        context = prepareContext(null, null);
+        this._patDisplayedCombat = null;
+        context.combatTabs = [];
+      }
       return context;
     }
 
