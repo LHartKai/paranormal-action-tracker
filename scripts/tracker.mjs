@@ -1278,6 +1278,28 @@ export function registerTracker() {
         });
       }
 
+      if (viewed && !isMirrorCombat(viewed)) {
+        const assignedMode = trackerPresentationForCombat(viewed);
+        const nextAssignedMode = assignedMode === "op2" ? "native" : "op2";
+        entries.push({
+          label: nextAssignedMode === "op2"
+            ? "Usar Paranormal Tracker neste combate"
+            : "Usar Combat Tracker padrão neste combate",
+          icon: nextAssignedMode === "op2" ? "fa-solid fa-layer-group" : "fa-solid fa-list-ol",
+          group: "paranormal-action-tracker",
+          visible: () => Boolean(game.user?.isGM),
+          onClick: async () => {
+            if (nextAssignedMode === "op2") await markAsImprovisedCombat(viewed);
+            else await viewed.setFlag(MODULE_ID, "trackerPresentation", "native");
+            await game.settings.set(MODULE_ID, "trackerView", nextAssignedMode);
+            this._patDisplayedCombat = viewed;
+            this._patCombatForPartsRender = viewed;
+            await this.render({ force: true });
+            refreshActivePhaseTurnMarkers(viewed);
+          }
+        });
+      }
+
       return [
         ...entries,
         {
