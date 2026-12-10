@@ -394,7 +394,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -732,8 +732,19 @@
 
 /* Tighten the scene title separator and give the phase cards more width. */
 .pat-round-scroll {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  flex-direction: column;
   gap: 0.3rem;
-  padding: 0.4rem 0.28rem 0.48rem;
+  padding: 0.4rem 0.1rem 0.48rem;
+}
+.pat-round-scroll > .pat-phase {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  flex: 0 0 auto;
 }
 .pat-combatant-drag-region {
   gap: 0.42rem;
