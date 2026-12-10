@@ -1293,15 +1293,20 @@ function prepareContext(scene, combat) {
       const actions = actionsByActor.get(uuid) ?? [];
       const actionPhases = [...new Set(actions.map(entry => PHASE_LABELS[entry.fase]).filter(Boolean))];
       const mirrorCombatant = mirrorCombatants.get(uuid);
+      // Action Scene participants may be stored as Actor UUIDs while the native
+      // Combatant is backed by a placed TokenDocument. Prefer that same token
+      // texture so both tracker origins render the exact same portrait source.
+      const participantToken = participantTokenDocuments(uuid, actor).find(document =>
+        document.parent?.id === canvas?.scene?.id
+      ) ?? null;
       return {
         uuid,
         combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
-        // Use the same image precedence as native Combatant rows: token/
-        // Combatant texture first, then its stored image, then the Actor portrait.
-        // This keeps Action Scene mirrors visually identical to converted Combats.
-        img: mirrorCombatant?.texture?.src
+        img: participantToken?.texture?.src
+          ?? mirrorCombatant?.texture?.src
           ?? mirrorCombatant?.img
+          ?? actor.prototypeToken?.texture?.src
           ?? actor.img
           ?? "icons/svg/mystery-man.svg",
         status: state.defeated ? "Derrotado" : actions.length ? "Já agiu" : "Aguardando",
