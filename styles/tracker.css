@@ -163,7 +163,7 @@
 .pat-advance-button {
   display: flex;
   width: 100%;
-  min-height: 2rem;
+  min-height: 2.15rem;
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
@@ -177,6 +177,41 @@
 }
 .pat-advance-button:hover:not(:disabled) { border-color: #c05b60; background: linear-gradient(100deg, #7a2a33, #562027); }
 .pat-advance-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.pat-round-controls {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.22rem;
+}
+.pat-round-control {
+  display: inline-grid;
+  min-width: 0;
+  min-height: 2.15rem;
+  place-items: center;
+  padding: 0.2rem 0.1rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.24);
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.pat-round-control:hover:not(:disabled) {
+  border-color: #a94a50;
+  background: rgba(130, 38, 46, 0.22);
+  color: #fff;
+}
+.pat-round-control--end {
+  border-color: rgba(178, 65, 72, 0.72);
+  background: rgba(112, 28, 35, 0.24);
+  color: #e58b90;
+}
+.pat-round-control--end:hover:not(:disabled) {
+  border-color: #d45b63;
+  background: rgba(132, 33, 42, 0.38);
+  color: #ffe6e7;
+}
+.pat-round-control:disabled { opacity: 0.32; cursor: not-allowed; }
 .pat-footer-note { padding-left: 0.4rem; color: var(--color-text-light-5, #999); font-size: 0.58rem; }
 
 .pat-native-mode-switch {
