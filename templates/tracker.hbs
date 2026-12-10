@@ -59,6 +59,11 @@
                     <i class="fa-solid fa-bullseye"></i>
                   </button>
                   <span class="pat-initiative-badge" title="Iniciativa">{{participant.initiativeLabel}}</span>
+                  {{#if participant.canControl}}
+                    <button type="button" class="pat-combatant-control" data-pat-action="remove-native" title="Remover do combate" aria-label="Remover do combate">
+                      <i class="fa-solid fa-minus"></i>
+                    </button>
+                  {{/if}}
                 </span>
               {{else}}
                 {{#if participant.canControl}}
