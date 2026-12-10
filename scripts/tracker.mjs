@@ -476,8 +476,22 @@ async function toggleNativeCombatActed(combat, combatantId) {
   scheduleTrackerRender(0);
 }
 
+async function startNativeCombat(combat) {
+  if (!game.user?.isGM || !combat || combat.started) return;
+  if (typeof combat.startCombat !== "function") {
+    throw new Error("Combat.startCombat() não está disponível nesta versão do Foundry.");
+  }
+  await combat.startCombat();
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+  await combat.setFlag(MODULE_ID, "improvisedActed", {
+    round: Number(combat.round) || 0,
+    ids: []
+  });
+  scheduleTrackerRender(0);
+}
+
 async function advanceNativeCombatPhase(combat) {
-  if (!game.user?.isGM || !combat) return;
+  if (!game.user?.isGM || !combat || !combat.started) return;
   const current = combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral";
   const index = PHASES.findIndex(phase => phase.key === current);
   const next = PHASES[index + 1];
@@ -585,6 +599,7 @@ function prepareNativeCombatContext(combat) {
   return {
     hasScene: true,
     isNativeCombat: true,
+    isNativeStarted: Boolean(combat?.started),
     canControl: Boolean(game.user?.isGM),
     sceneName: combat?.name ?? "Combate improvisado",
     round: combat?.round ?? 0,
@@ -1282,6 +1297,19 @@ export function registerTracker() {
               ui.notifications.error("Paranormal Action Tracker: não foi possível alterar esse estado.");
             }
             return;
+          }
+          return;
+        }
+
+        if (action === "start-native") {
+          const nativeCombat = this._patDisplayedCombat ?? nativeCombatForTracker(this);
+          if (game.user?.isGM && nativeCombat && !isMirrorCombat(nativeCombat)) {
+            try {
+              await startNativeCombat(nativeCombat);
+            } catch (error) {
+              console.error(MODULE_ID + " | falha ao iniciar o combate improvisado", error);
+              ui.notifications.error("Paranormal Action Tracker: não foi possível iniciar o combate.");
+            }
           }
           return;
         }
