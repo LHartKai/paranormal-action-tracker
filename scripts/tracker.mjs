@@ -712,6 +712,22 @@ function prepareNativeCombatContext(combat) {
   };
 }
 
+async function persistActionSceneStateFromCombatant(combatant, key, value) {
+  const combat = combatant?.parent ?? null;
+  if (!isMirrorCombat(combat) || !["hidden", "defeated"].includes(key)) return;
+
+  const scene = actionSceneForCombat(combat);
+  const uuid = combatant.getFlag?.(MODULE_ID, "participantUuid");
+  if (!scene || !uuid || !(scene.system.participantes ?? []).includes(uuid)) return;
+
+  const states = writeParticipantState(
+    scene.getFlag(MODULE_ID, "participantStates") ?? {},
+    uuid,
+    { [key]: Boolean(value) }
+  );
+  await scene.setFlag(MODULE_ID, "participantStates", states);
+}
+
 function activePhaseCombatantIds(combat) {
   if (!combat) return new Set();
 
@@ -766,6 +782,17 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
     }
   }
 
+  const priorActive = Object.getOwnPropertyDescriptor(combat, "active");
+  try {
+    Object.defineProperty(combat, "active", {
+      configurable: true,
+      enumerable: false,
+      value: true
+    });
+  } catch (_) {
+    // v14's marker path reads the viewed Combat even when it is inactive.
+  }
+
   const phaseCombatantIds = activePhaseCombatantIds(combat);
   const combatantsByTokenId = new Map(
     [...(combat.combatants ?? [])]
@@ -795,6 +822,8 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
       }
     }
   } finally {
+    if (priorActive) Object.defineProperty(combat, "active", priorActive);
+    else delete combat.active;
     if (priorViewed) Object.defineProperty(encounters, "viewed", priorViewed);
     else delete encounters.viewed;
   }
@@ -1178,6 +1207,7 @@ export function registerTracker() {
       if (combatant && Boolean(combatant.hidden) !== nextHidden) {
         await combatant.update({ hidden: nextHidden });
       }
+      await persistActionSceneStateFromCombatant(combatant, "hidden", nextHidden);
     }
 
     async _onToggleDefeatedStatus(combatant) {
@@ -1193,6 +1223,7 @@ export function registerTracker() {
           overlay: true
         });
       }
+      await persistActionSceneStateFromCombatant(combatant, "defeated", defeated);
     }
 
     async _preparePartContext(partId, context, options) {
