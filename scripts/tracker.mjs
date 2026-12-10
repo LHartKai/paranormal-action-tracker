@@ -543,6 +543,7 @@ async function saveNativeCombatMove(combat, combatantId, targetPhase, targetInde
     round: layout.round,
     phases: layout.phases
   });
+  refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
@@ -573,6 +574,7 @@ async function startNativeCombat(combat) {
     round: Number(combat.round) || 0,
     ids: []
   });
+  refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
@@ -604,6 +606,7 @@ async function advanceNativeCombatPhase(combat) {
       ids: []
     });
   }
+  refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
@@ -886,6 +889,11 @@ async function saveMove(scene, payload, targetPhase, targetIndex) {
   const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
   destination.splice(index, 0, payload.uuid);
   await scene.setFlag(MODULE_ID, "phaseLayout", { round: Number(scene.system.rodada) || 0, phases: layout.phases });
+  const mirror = [...(game.combats ?? [])].find(candidate =>
+    isMirrorCombat(candidate) &&
+    candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+  );
+  refreshActivePhaseTurnMarkers(mirror);
   scheduleTrackerRender();
 }
 
