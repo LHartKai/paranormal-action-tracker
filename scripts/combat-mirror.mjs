@@ -54,13 +54,29 @@ function resolveParticipant(uuid) {
 function combatantDataFor(scene, uuid, actor, round) {
   const token = actor?.isToken ? actor.token : null;
   const tokenScene = token?.parent ?? null;
+  // Action Scene participants are frequently Actor UUIDs, not Token UUIDs.
+  // In that case resolve the actual placed token when available, otherwise
+  // use the Actor's prototype-token texture. Actor.img is only the final
+  // fallback, matching Foundry's native Combatant portrait behavior.
+  const placedTokenDocument = token
+    ? null
+    : canvas?.tokens?.placeables?.find(candidate =>
+        candidate.actor?.id === actor?.id ||
+        candidate.document?.actorId === actor?.id
+      )?.document ?? null;
+  const tokenTexture = token?.texture?.src
+    ?? placedTokenDocument?.texture?.src
+    ?? actor?.prototypeToken?.texture?.src
+    ?? actor?.img
+    ?? "icons/svg/mystery-man.svg";
   const participantState = readParticipantState(
     scene.getFlag(MODULE_ID, "participantStates"),
     uuid
   );
   const data = {
     name: actor?.name ?? "Participante",
-    img: actor?.img ?? "icons/svg/mystery-man.svg",
+    img: tokenTexture,
+    texture: { src: tokenTexture },
     initiative: 0,
     hidden: participantState.hidden ?? Boolean(token?.hidden),
     defeated: participantState.defeated ?? Boolean(
