@@ -151,7 +151,7 @@ function actionSceneForCombat(combat) {
   if (!uuid) return null;
   try {
     const scene = fromUuidSync(uuid);
-    return scene?.type === "cena-acao" && scene.system?.tipo === "combate"
+    return scene?.type === "cena-acao" && scene.system?.tipo === "combate" && scene.system?.ativa
       ? scene
       : null;
   } catch (error) {
@@ -1255,7 +1255,12 @@ export function registerTracker() {
       // A conventional Combat explicitly selected in Foundry takes priority
       // over an unrelated active Action Scene. This is what makes improvised
       // Combats independent encounters rather than borrowed Scene data.
-      const viewed = this._patDisplayedCombat ?? viewedCombatFor(this);
+      const viewedCandidate = this._patDisplayedCombat ?? this._patCombatForPartsRender ?? viewedCombatFor(this);
+      // An ended OP2 mirror may remain as an empty Combat document in the
+      // world collection. Do not keep rendering its old Action Scene roster.
+      const viewed = isMirrorCombat(viewedCandidate) && !actionSceneForCombat(viewedCandidate)
+        ? null
+        : viewedCandidate;
       const selectedNativeCombat = viewed && !isMirrorCombat(viewed) ? viewed : null;
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
@@ -2080,6 +2085,30 @@ export function registerTracker() {
     invalidateActiveSceneCache();
     scheduleTrackerRender();
   });
+  Hooks.on("patActionSceneEnded", scene => {
+    // The system's End Combat update may not travel through the regular
+    // updateActor hook on every client. Invalidate cached encounter data and
+    // immediately rebuild the tracker instead of waiting for F5.
+    invalidateActiveSceneCache();
+    const tracker = ui?.combat;
+    const displayed = tracker?._patDisplayedCombat ?? tracker?._patCombatForPartsRender;
+    if (displayed && isMirrorCombat(displayed) &&
+        displayed.getFlag(MODULE_ID, "sourceSceneUuid") === scene?.uuid) {
+      tracker._patDisplayedCombat = null;
+      tracker._patCombatForPartsRender = null;
+      combatForPartsRender = null;
+    }
+    if (tracker?.element) {
+      void tracker.render({ force: true }).then(() => {
+        const combat = tracker._patDisplayedCombat ?? viewedCombatFor(tracker);
+        if (isOP2TrackerView(combat)) refreshActivePhaseTurnMarkers(combat);
+        else refreshFoundryNativeTurnMarkers(combat);
+      }).catch(error => {
+        console.error(MODULE_ID + " | falha ao atualizar o tracker após encerrar a Cena de Ação.", error);
+      });
+    }
+  });
+
   Hooks.on("canvasReady", () => {
     const tracker = ui?.combat;
     const combat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
