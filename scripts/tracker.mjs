@@ -1086,7 +1086,7 @@ export function registerTracker() {
     menu.style.top = Math.round(top) + "px";
   }
 
-  async function setCombatTrackerMode(_combat, mode, sourceTracker = null) {
+  async function setCombatTrackerMode(_combat, mode, sourceTracker = null, event = null) {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
     const tracker = sourceTracker ?? ui?.combat;
@@ -1115,6 +1115,29 @@ export function registerTracker() {
       ) ?? null;
     }
 
+    // When returning to the native tracker, select the same Combat in the
+    // Foundry cycle handler. Merely activating a Combat does not guarantee
+    // that CombatEncounters.viewed changes.
+    if (mode === "native" && targetCombat && tracker) {
+      if (targetCombat.scene && targetCombat.scene.id !== canvas?.scene?.id) {
+        await targetCombat.scene.view();
+      }
+      const combatTab = [...(tracker.element?.querySelectorAll('[data-pat-action="activate-combat"]') ?? [])]
+        .find(button => button.dataset.combatId === targetCombat.id);
+      if (combatTab && typeof tracker._onCombatCycle === "function") {
+        const cycleEvent = event ?? new PointerEvent("pointerdown", {
+          bubbles: false,
+          cancelable: true
+        });
+        const viewedCombat = await tracker._onCombatCycle(cycleEvent, combatTab);
+        if (viewedCombat?.id !== targetCombat.id) {
+          throw new Error("O Foundry não confirmou a seleção do Combat para o tracker padrão.");
+        }
+      } else if (viewedCombatFor(tracker)?.id !== targetCombat.id) {
+        throw new Error("O Combat selecionado não está disponível nas abas do Combat Tracker.");
+      }
+    }
+
     // A direct Padrão/OP2 switch assigns the currently selected Combat
     // to that presentation, including an Action Scene mirror. This saved
     // assignment is what each client uses when selecting the Combat tab.
@@ -1126,12 +1149,8 @@ export function registerTracker() {
       }
     }
 
-    // If the user has explicitly selected an improvised Combat, keep that
-    // encounter selected when changing the global tracker presentation. Only
-    // activate the mirror when the currently displayed view belongs to the
-    // active Action Scene.
-    if (mode === "native" && !selectedIndependentCombat &&
-        targetCombat && isMirrorCombat(targetCombat) &&
+    // Mirrors are activated only when returning to the Foundry tracker.
+    if (mode === "native" && targetCombat && isMirrorCombat(targetCombat) &&
         !targetCombat.active && targetCombat.combatants?.size) {
       await targetCombat.activate();
     }
@@ -1391,7 +1410,7 @@ export function registerTracker() {
           icon: op2 ? "fa-solid fa-list-ol" : "fa-solid fa-layer-group",
           group: "paranormal-action-tracker",
           visible: () => Boolean(game.user?.isGM),
-          onClick: async () => setCombatTrackerMode(null, op2 ? "native" : "op2", this)
+          onClick: async event => setCombatTrackerMode(null, op2 ? "native" : "op2", this, event)
         }
       ];
     }
@@ -1639,7 +1658,7 @@ export function registerTracker() {
         const uuid = button.dataset.participantUuid;
 
         if (action === "switch-native") {
-          if (game.user.isGM) await setCombatTrackerMode(null, "native", this);
+          if (game.user.isGM) await setCombatTrackerMode(null, "native", this, event);
           return;
         }
 
