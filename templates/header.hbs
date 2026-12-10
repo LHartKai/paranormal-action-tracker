@@ -37,17 +37,6 @@
   </div>
 
   <nav class="pat-combat-selector-row" aria-label="Combates disponíveis">
-    {{#if canControl}}
-      <button
-        type="button"
-        class="pat-header-control"
-        data-action="createCombat"
-        title="Create Combat"
-        aria-label="Create Combat">
-        <i class="fa-solid fa-plus"></i>
-      </button>
-    {{/if}}
-
     {{#if combatTabs.length}}
       <div class="pat-combat-tabs">
         {{#each combatTabs as |combat|}}
