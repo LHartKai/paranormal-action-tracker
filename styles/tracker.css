@@ -161,6 +161,9 @@
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.035);
 }
+.pat-phase-list > .pat-combatant:nth-of-type(even) {
+  background: rgba(255, 255, 255, 0.055);
+}
 .pat-combatant-drag-region {
   display: flex;
   min-width: 0;
