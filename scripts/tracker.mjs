@@ -719,13 +719,11 @@ async function previousNativeCombatPhase(combat) {
     await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[index - 1].key);
     await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
   } else {
-    // Previous Phase behaves like Foundry's Previous Turn: wrap from Geral
-    // to Corpo a Corpo in the preceding round.
-    if ((Number(combat.round) || 0) <= 1) return;
-    await combat.previousRound();
-    const round = Number(combat.round) || 0;
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[PHASES.length - 1].key);
-    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
+    // Previous Phase wraps to the prior round's last phase. At round one,
+    // use the same Foundry Previous Round behavior and return to round zero
+    // (the unstarted state) while preserving every Combatant.
+    await setNativeCombatRound(combat, -1);
+    return;
   }
 
   refreshActivePhaseTurnMarkers(combat);
@@ -778,14 +776,10 @@ async function previousActionScenePhase(scene) {
   if (index > 0) {
     await scene.update({ "system.fase": PHASES[index - 1].key });
   } else {
-    // Previous Phase wraps from Geral to Corpo a Corpo in the prior round.
-    const round = Number(scene.system.rodada) || 0;
-    if (round <= 1) return;
-    await scene.update({
-      "system.rodada": round - 1,
-      "system.fase": PHASES[PHASES.length - 1].key,
-      "system.agiram": []
-    });
+    // Previous Phase wraps to the prior round's last phase. At round one,
+    // use the same setup rewind as Previous Round, preserving participants.
+    await setActionSceneRound(scene, -1);
+    return;
   }
 
   const mirror = [...(game.combats ?? [])].find(entry =>
