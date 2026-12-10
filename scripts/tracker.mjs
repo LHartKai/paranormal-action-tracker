@@ -813,30 +813,37 @@ export function registerTracker() {
   async function setCombatTrackerMode(_combat, mode, sourceTracker = null) {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
+    const tracker = sourceTracker ?? ui?.combat;
+    const displayedCombat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
+    const selectedIndependentCombat = displayedCombat && !isMirrorCombat(displayedCombat)
+      ? displayedCombat
+      : null;
+
     const scene = activeScene();
-    let mirror = null;
-    if (scene) {
-      // Preserve native hidden/defeated edits before the OP2 view is restored.
+    let targetCombat = selectedIndependentCombat;
+    if (scene && !selectedIndependentCombat) {
+      // Preserve native hidden/defeated edits before the Action Scene view is restored.
       if (mode === "op2") await importNativeParticipantStates();
-      mirror = await syncCombatMirror();
-      mirror ??= [...(game.combats ?? [])].find(candidate =>
+      targetCombat = await syncCombatMirror();
+      targetCombat ??= [...(game.combats ?? [])].find(candidate =>
         isMirrorCombat(candidate) &&
         candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
       ) ?? null;
     }
 
-    // In native mode, activate the synchronized mirror so Foundry lists its
-    // Combatants. With no active Action Scene this step is intentionally skipped:
-    // the two tracker views remain switchable even when no encounter exists.
-    if (mode === "native" && mirror && !mirror.active && mirror.combatants?.size) {
-      await mirror.activate();
+    // If the user has explicitly selected an improvised Combat, keep that
+    // encounter selected when changing the global tracker presentation. Only
+    // activate the mirror when the currently displayed view belongs to the
+    // active Action Scene.
+    if (mode === "native" && !selectedIndependentCombat &&
+        targetCombat && isMirrorCombat(targetCombat) &&
+        !targetCombat.active && targetCombat.combatants?.size) {
+      await targetCombat.activate();
     }
 
     await game.settings.set(MODULE_ID, "trackerView", mode);
-
-    const tracker = sourceTracker ?? ui?.combat;
     if (!tracker) return;
-    tracker._patCombatForPartsRender = mirror ?? viewedCombatFor(tracker);
+    tracker._patCombatForPartsRender = targetCombat ?? viewedCombatFor(tracker);
     await tracker.render({ force: true });
   }
 
