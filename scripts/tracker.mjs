@@ -169,17 +169,40 @@ function resolveActor(uuid, scene = activeScene()) {
   }
 }
 
+function participantTokenDocuments(uuid, actor = null) {
+  let document = null;
+  try { document = fromUuidSync(uuid); }
+  catch (error) { console.warn(MODULE_ID + " | UUID de participante inválido ao resolver token.", error); }
+
+  if (document?.documentName === "Token") return [document];
+
+  actor ??= actorForDocument(document);
+  if (!actor) return [];
+
+  const documents = new Map();
+  for (const token of canvas?.tokens?.placeables ?? []) {
+    const tokenDocument = token.document;
+    if (tokenDocument && (
+      token.actor?.uuid === actor.uuid ||
+      tokenDocument.actorId === actor.id
+    )) documents.set(tokenDocument.uuid, tokenDocument);
+  }
+  return [...documents.values()];
+}
+
+function actorHasDeadStatus(actor) {
+  const statuses = actor?.statuses;
+  return Boolean(statuses?.has?.("dead") || statuses?.includes?.("dead"));
+}
+
 function getParticipantState(scene, uuid, actor, allStates = null) {
   allStates ??= scene.getFlag(MODULE_ID, "participantStates") ?? {};
   const saved = readParticipantState(allStates, uuid);
-  const statuses = actor?.statuses;
-  const hasDeadStatus = Boolean(statuses?.has?.("dead") || statuses?.includes?.("dead"));
+  const tokenDocuments = participantTokenDocuments(uuid, actor);
+  const tokenHidden = tokenDocuments.some(token => token.hidden);
   return {
-    // Tracker visibility is independent from TokenDocument.hidden.
-    // Like the native Combat Tracker, this flag hides the row from players,
-    // while the GM continues to see and manage the hidden combatant.
-    hidden: saved.hidden ?? Boolean(actor?.token?.hidden),
-    defeated: saved.defeated ?? hasDeadStatus
+    hidden: saved.hidden ?? tokenHidden ?? Boolean(actor?.token?.hidden),
+    defeated: saved.defeated ?? actorHasDeadStatus(actor)
   };
 }
 
@@ -331,21 +354,79 @@ async function toggleActed(scene, uuid) {
   scheduleTrackerRender();
 }
 
-async function toggleParticipantState(_tracker, scene, uuid, key) {
+async function toggleParticipantState(tracker, scene, uuid, key) {
   if (!game.user?.isGM || !["hidden", "defeated"].includes(key)) return;
   if (!(scene.system.participantes ?? []).includes(uuid)) return;
 
-  // The Action Scene is always authoritative. Persist the state there first,
-  // regardless of tracker mode, and only then mirror it into a native Combatant.
   const actor = resolveActor(uuid, scene);
   const current = getParticipantState(scene, uuid, actor);
   const nextValue = !current[key];
+  let combatant = await getMirrorCombatant(scene, uuid);
+
+  // Ensure an active Action Scene has a native mirror so the exact same
+  // Foundry token/defeated handlers can be used from either tracker UI.
+  if (!combatant) {
+    try {
+      const mirror = await syncCombatMirror();
+      combatant = mirror?.combatants?.find(entry =>
+        entry.getFlag(MODULE_ID, "participantUuid") === uuid
+      ) ?? await getMirrorCombatant(scene, uuid);
+    } catch (error) {
+      console.warn(MODULE_ID + " | não foi possível localizar o Combatant espelhado para sincronizar o token.", error);
+    }
+  }
+
+  if (key === "hidden") {
+    const tokenDocuments = participantTokenDocuments(uuid, actor);
+    for (const tokenDocument of tokenDocuments) {
+      if (Boolean(tokenDocument.hidden) !== nextValue) {
+        await tokenDocument.update({ hidden: nextValue });
+      }
+    }
+    if (combatant && Boolean(combatant.hidden) !== nextValue) {
+      await combatant.update({ hidden: nextValue });
+    }
+  } else {
+    if (combatant) {
+      // The Foundry handler sets the Combatant defeated flag and the skull
+      // overlay on its represented token. Align the source value first when
+      // a previous version left the Scene flag and mirror out of sync.
+      if (Boolean(combatant.defeated) !== current.defeated) {
+        await combatant.update({ defeated: current.defeated });
+      }
+      if (typeof tracker?._onToggleDefeatedStatus === "function") {
+        await tracker._onToggleDefeatedStatus(combatant);
+      } else {
+        await combatant.update({ defeated: nextValue });
+        await (combatant.actor ?? actor)?.toggleStatusEffect?.("dead", {
+          active: nextValue,
+          overlay: true
+        });
+      }
+      if (Boolean(combatant.defeated) !== nextValue) {
+        await combatant.update({ defeated: nextValue });
+      }
+      const representedActor = combatant.actor ?? actor;
+      if (actorHasDeadStatus(representedActor) !== nextValue) {
+        await representedActor?.toggleStatusEffect?.("dead", {
+          active: nextValue,
+          overlay: true
+        });
+      }
+    } else {
+      // Fallback for a participant whose mirror could not be materialized.
+      await actor?.toggleStatusEffect?.("dead", {
+        active: nextValue,
+        overlay: true
+      });
+    }
+  }
+
   const states = writeParticipantState(
     scene.getFlag(MODULE_ID, "participantStates") ?? {},
     uuid,
     { [key]: nextValue }
   );
-
   const updatedScene = await scene.setFlag(MODULE_ID, "participantStates", states);
   const persistedStates =
     updatedScene?.getFlag?.(MODULE_ID, "participantStates")
@@ -359,17 +440,7 @@ async function toggleParticipantState(_tracker, scene, uuid, key) {
     );
   }
 
-  // Keep a pre-existing native mirror in sync without delegating the state
-  // change back to CombatTracker handlers that may consult native turn state.
-  const combatant = await getMirrorCombatant(scene, uuid);
-  if (combatant) {
-    try {
-      await combatant.update({ [key]: nextValue });
-    } catch (error) {
-      console.warn(MODULE_ID + " | estado salvo na Cena de Ação, mas não foi possível atualizar o Combatant espelhado.", error);
-    }
-  }
-
+  refreshActivePhaseTurnMarkers(combatant?.parent);
   scheduleTrackerRender();
 }
 
