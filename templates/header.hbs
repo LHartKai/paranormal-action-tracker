@@ -54,9 +54,10 @@
         {{#each combatTabs as |combat|}}
           <button
             type="button"
-            class="pat-combat-tab {{#if combat.isViewed}}is-active{{/if}}"
+            class="pat-combat-tab {{#if combat.isViewed}}is-active{{/if}} {{#if combat.isOP2}}is-op2{{else}}is-native{{/if}}"
             data-pat-action="activate-combat"
             data-combat-id="{{combat.id}}"
+            data-tracker-presentation="{{combat.presentation}}"
             title="{{combat.title}}"
             aria-label="Abrir {{combat.title}}">
             {{combat.label}}
