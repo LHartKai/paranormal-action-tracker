@@ -524,6 +524,58 @@ export function registerTracker() {
     return contextRow(target)?.dataset.participantUuid ?? null;
   }
 
+  // Prefer the Combat the tracker instance is actually displaying. game.combat
+  // is a useful fallback while the sidebar is being initialized or re-rendered.
+  function viewedCombatFor(tracker) {
+    return tracker?.viewed
+      ?? ui?.combat?.viewed
+      ?? game?.combat
+      ?? tracker?.combats?.find(combat => combat?.active)
+      ?? null;
+  }
+
+  function constrainContextMenuToViewport(menu, target, event = null, anchor = "target") {
+    if (!menu) return;
+
+    const margin = 8;
+    const viewportWidth = Math.max(1, window.innerWidth || document.documentElement.clientWidth);
+    const viewportHeight = Math.max(1, window.innerHeight || document.documentElement.clientHeight);
+
+    menu.style.position = "fixed";
+    menu.style.boxSizing = "border-box";
+    menu.style.maxWidth = Math.max(1, viewportWidth - margin * 2) + "px";
+    menu.style.maxHeight = Math.max(1, viewportHeight - margin * 2) + "px";
+    menu.style.overflowX = "hidden";
+    menu.style.overflowY = "auto";
+    menu.style.overscrollBehavior = "contain";
+    menu.style.right = "auto";
+    menu.style.bottom = "auto";
+    menu.style.transform = "none";
+
+    const bounds = menu.getBoundingClientRect();
+    const width = Math.min(bounds.width || menu.offsetWidth, viewportWidth - margin * 2);
+    const height = Math.min(bounds.height || menu.offsetHeight, viewportHeight - margin * 2);
+    let left = margin;
+    let top = margin;
+
+    if (anchor === "cursor" && event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      left = event.clientX;
+      top = event.clientY;
+      if (left + width > viewportWidth - margin) left = event.clientX - width;
+      if (top + height > viewportHeight - margin) top = event.clientY - height;
+    } else if (target?.getBoundingClientRect) {
+      const targetBounds = target.getBoundingClientRect();
+      left = targetBounds.right - width;
+      top = targetBounds.bottom + margin;
+      if (top + height > viewportHeight - margin) top = targetBounds.top - height - margin;
+    }
+
+    left = Math.max(margin, Math.min(left, viewportWidth - width - margin));
+    top = Math.max(margin, Math.min(top, viewportHeight - height - margin));
+    menu.style.left = Math.round(left) + "px";
+    menu.style.top = Math.round(top) + "px";
+  }
+
   async function setCombatTrackerMode(combat, mode, sourceTracker = null) {
     if (!game.user?.isGM || !isMirrorCombat(combat)) return;
     if (!["op2", "native"].includes(mode)) return;
@@ -557,7 +609,7 @@ export function registerTracker() {
   };
 
   function combatForCurrentParts() {
-    return combatForPartsRender ?? ui?.combat?.viewed ?? game.combat ?? null;
+    return combatForPartsRender ?? viewedCombatFor(ui?.combat);
   }
 
   class ParanormalActionCombatTracker extends NativeTracker {
@@ -567,7 +619,7 @@ export function registerTracker() {
 
     render(options, legacyOptions) {
       combatForPartsRender =
-        this._patCombatForPartsRender ?? this.viewed ?? combatForCurrentParts();
+        this._patCombatForPartsRender ?? viewedCombatFor(this);
       this._patCombatForPartsRender = null;
       return super.render(options, legacyOptions);
     }
@@ -593,22 +645,48 @@ export function registerTracker() {
 
     async _onFirstRender(context, options) {
       await super._onFirstRender(context, options);
-      if (!this._patCombatantContextMenu) {
-        this._patCombatantContextMenu = this._createContextMenu(
-          () => this._getEntryContextOptions(),
-          ".pat-combatant",
-          {
-            container: this.element,
-            hookName: "getPATCombatantContextOptions",
-            parentClassHooks: false
-          }
-        );
+      if (this._patCombatantContextMenu) return;
+
+      const ContextMenu = foundry.applications?.ux?.ContextMenu;
+      if (!ContextMenu) {
+        console.error(MODULE_ID + " | ContextMenu nativo do Foundry indisponível.");
+        return;
       }
+
+      // Keep the module hook while using a fixed, cursor-anchored menu. This
+      // prevents the sidebar's narrow/scrolling container from clipping it.
+      const menuItems = this._getEntryContextOptions();
+      Hooks.callAll("getPATCombatantContextOptions", this.element, menuItems);
+      const menu = new ContextMenu(
+        this.element,
+        ".pat-combatant",
+        menuItems,
+        {
+          eventName: "contextmenu",
+          fixed: true,
+          relative: "cursor",
+          closeOnSelect: true,
+          jQuery: false
+        }
+      );
+
+      const renderMenu = menu.render.bind(menu);
+      menu.render = async (target, renderOptions = {}) => {
+        await renderMenu(target, renderOptions);
+        menu.element?.classList.add("pat-combatant-context-menu");
+        constrainContextMenuToViewport(
+          menu.element,
+          target,
+          renderOptions.event,
+          "cursor"
+        );
+      };
+      this._patCombatantContextMenu = menu;
     }
 
     _getCombatContextOptions() {
       const entries = super._getCombatContextOptions?.() ?? [];
-      const combat = this.viewed;
+      const combat = viewedCombatFor(this);
       if (!isMirrorCombat(combat)) return entries;
       const op2 = trackerModeForCombat(combat) === "op2";
       return [
@@ -617,8 +695,16 @@ export function registerTracker() {
           label: op2 ? "Usar Combat Tracker nativo" : "Usar Combat Tracker OP2",
           icon: op2 ? "fa-solid fa-list-ol" : "fa-solid fa-layer-group",
           group: "paranormal-action-tracker",
-          visible: () => Boolean(game.user?.isGM && isMirrorCombat(this.viewed)),
-          onClick: async () => setCombatTrackerMode(combat, op2 ? "native" : "op2", this)
+          visible: () => Boolean(game.user?.isGM && isMirrorCombat(viewedCombatFor(this))),
+          onClick: async () => {
+            const selectedCombat = viewedCombatFor(this) ?? combat;
+            const selectedMode = trackerModeForCombat(selectedCombat);
+            await setCombatTrackerMode(
+              selectedCombat,
+              selectedMode === "op2" ? "native" : "op2",
+              this
+            );
+          }
         }
       ];
     }
@@ -626,7 +712,7 @@ export function registerTracker() {
     _getEntryContextOptions() {
       const entries = super._getEntryContextOptions?.() ?? [];
       const tracker = this;
-      const currentScene = () => actionSceneForCombat(tracker.viewed);
+      const currentScene = () => actionSceneForCombat(viewedCombatFor(tracker));
       const currentUuid = target => participantUuid(target);
       const isGM = () => Boolean(game.user?.isGM);
       const moveTo = (target, phaseKey) => {
@@ -653,7 +739,7 @@ export function registerTracker() {
           label: "Marcar / desmarcar como já agiu",
           icon: "fa-solid fa-check",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)),
           onClick: (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -664,7 +750,7 @@ export function registerTracker() {
           label: "Ocultar / mostrar para os jogadores",
           icon: "fa-solid fa-eye-slash",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -675,7 +761,7 @@ export function registerTracker() {
           label: "Marcar / desmarcar como derrotado",
           icon: "fa-solid fa-skull",
           group: "op2-actions",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -686,7 +772,7 @@ export function registerTracker() {
           label: "Mover para Geral",
           icon: "fa-solid fa-list",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "geral",
           onClick: (_event, target) => moveTo(target, "geral")
         },
@@ -694,7 +780,7 @@ export function registerTracker() {
           label: "Mover para Ataques à Distância",
           icon: "fa-solid fa-crosshairs",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "distancia",
           onClick: (_event, target) => moveTo(target, "distancia")
         },
@@ -702,7 +788,7 @@ export function registerTracker() {
           label: "Mover para Corpo a Corpo",
           icon: "fa-solid fa-hand-fist",
           group: "op2-phases",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed) &&
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "corpo",
           onClick: (_event, target) => moveTo(target, "corpo")
         },
@@ -710,7 +796,7 @@ export function registerTracker() {
           label: "Remover da Cena de Ação",
           icon: "fa-solid fa-user-minus",
           group: "op2-danger",
-          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(tracker.viewed),
+          visible: target => isGM() && Boolean(currentUuid(target)) && isOP2Combat(viewedCombatFor(tracker)),
           onClick: async (_event, target) => {
             const scene = currentScene();
             const uuid = currentUuid(target);
@@ -735,13 +821,14 @@ export function registerTracker() {
       await super._onRender(context, options);
       this._syncOP2TabLayout();
 
-      if (isOP2Combat(this.viewed)) {
+      const combat = viewedCombatFor(this);
+      if (isOP2Combat(combat)) {
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
         if (this._patCombatantContextMenu) {
           this._patCombatantContextMenu.menuItems = this._getEntryContextOptions();
         }
         this._bindPATEvents();
-      } else if (isMirrorCombat(this.viewed)) {
+      } else if (isMirrorCombat(combat)) {
         this._addModeButton();
       } else {
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
@@ -772,7 +859,7 @@ export function registerTracker() {
 
       // Restore the precise v0.3.13 flex layout only while the OP2 tracker is
       // the active sidebar tab. The inactive tab and popout remain native.
-      const enabled = isOP2Combat(this.viewed) && this.active && !this.isPopout;
+      const enabled = isOP2Combat(viewedCombatFor(this)) && this.active && !this.isPopout;
       root.classList.toggle("pat-op2-layout", enabled);
     }
 
@@ -796,7 +883,7 @@ export function registerTracker() {
         if (!button) return;
         event.preventDefault();
         const action = button.dataset.patAction;
-        const combat = this.viewed;
+        const combat = viewedCombatFor(this);
         const scene = actionSceneForCombat(combat);
         const uuid = button.dataset.participantUuid;
 
@@ -840,9 +927,14 @@ export function registerTracker() {
               }
             );
             await this._patCombatHeaderMenu.render(button);
-            // ContextMenu's fixed mode positions the element against the
-            // viewport. Apply our size constraints to the actual menu element.
+            // Clamp the rendered fixed menu after Foundry has measured it.
             this._patCombatHeaderMenu.element?.classList.add("pat-combat-header-menu");
+            constrainContextMenuToViewport(
+              this._patCombatHeaderMenu.element,
+              button,
+              null,
+              "target"
+            );
           } catch (error) {
             console.error(MODULE_ID + " | não foi possível abrir o menu contextual do combate.", error);
           }
@@ -930,25 +1022,37 @@ export function registerTracker() {
 
     _addModeButton() {
       const root = this.element;
-      const combat = this.viewed;
-      if (!root || !game.user?.isGM || !isMirrorCombat(combat)) return;
+      const combat = viewedCombatFor(this);
+      if (!root) return;
 
-      const host = root.querySelector(".window-content") ?? root;
-      let wrapper = host.querySelector(":scope > .pat-native-mode-switch");
-      if (wrapper) return;
+      const existing = root.querySelector(".pat-native-mode-switch");
+      if (!game.user?.isGM || !isMirrorCombat(combat)) {
+        existing?.remove();
+        return;
+      }
 
-      wrapper = document.createElement("div");
+      // Insert into the actual ApplicationV2 header PART. The old
+      // .window-content selector belongs to framed applications and is not
+      // guaranteed to exist for the sidebar CombatTracker.
+      const host = applicationPart(this, "header")
+        ?? root.querySelector(".window-content")
+        ?? root;
+      if (existing?.parentElement === host) return;
+      existing?.remove();
+
+      const wrapper = document.createElement("div");
       wrapper.className = "pat-native-mode-switch";
       wrapper.innerHTML =
-        "<span>Espelho da Cena de Ação OP2 · edite participantes no tracker OP2</span>" +
-        "<button type='button' class='pat-switch-button'>Abrir OP2 Tracker</button>";
-      host.prepend(wrapper);
+        "<span>Combate OP2 espelhado</span>" +
+        "<button type='button' class='pat-switch-button' aria-label='Abrir OP2 Tracker'>Abrir OP2 Tracker</button>";
+      host.append(wrapper);
 
       wrapper.querySelector("button")?.addEventListener("click", async event => {
         event.preventDefault();
         event.stopPropagation();
-        if (!game.user?.isGM || !isMirrorCombat(this.viewed)) return;
-        await setCombatTrackerMode(this.viewed, "op2", this);
+        const selectedCombat = viewedCombatFor(this);
+        if (!game.user?.isGM || !isMirrorCombat(selectedCombat)) return;
+        await setCombatTrackerMode(selectedCombat, "op2", this);
       });
     }
   }
