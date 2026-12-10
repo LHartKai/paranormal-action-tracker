@@ -712,29 +712,58 @@ async function previousNativeCombatPhase(combat) {
   if (!game.user?.isGM || !combat?.started) return;
   const current = nativeCombatPhase(combat);
   const index = PHASES.findIndex(phase => phase.key === current);
-  if (index <= 0) return;
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[index - 1].key);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+
+  if (index > 0) {
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[index - 1].key);
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+  } else {
+    // Previous Phase behaves like Foundry's Previous Turn: wrap from Geral
+    // to Corpo a Corpo in the preceding round.
+    if ((Number(combat.round) || 0) <= 1) return;
+    await combat.previousRound();
+    const round = Number(combat.round) || 0;
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[PHASES.length - 1].key);
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
+  }
+
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
 async function advanceNativeCombatPhase(combat) {
   if (!game.user?.isGM || !combat?.started) return;
-  const round = Number(combat.round) || 0;
   const current = nativeCombatPhase(combat);
   const index = PHASES.findIndex(phase => phase.key === current);
   const next = PHASES[index + 1];
-  if (!next) return;
+
+  if (!next) {
+    // Next Phase behaves like Foundry's Next Turn: wrap from Corpo a Corpo
+    // to Geral in the following round.
+    await setNativeCombatRound(combat, 1);
+    return;
+  }
 
   await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", next.key);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
 async function setNativeCombatRound(combat, direction) {
   if (!game.user?.isGM || !combat?.started || ![-1, 1].includes(direction)) return;
+
+  if (direction < 0 && (Number(combat.round) || 0) <= 1) {
+    // Round 1 -> round 0 is Foundry's unstarted state. Keep the Combatants
+    // and initiative scores; do not call End Combat, which empties the list.
+    await combat.update({ round: 0, turn: null });
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", 0);
+    await combat.setFlag(MODULE_ID, "improvisedActed", { round: 0, ids: [] });
+    refreshActivePhaseTurnMarkers(combat);
+    scheduleTrackerRender(0);
+    return;
+  }
+
   if (direction < 0) await combat.previousRound();
   else await combat.nextRound();
 
@@ -749,8 +778,20 @@ async function setNativeCombatRound(combat, direction) {
 async function previousActionScenePhase(scene) {
   if (!game.user?.isGM || !scene?.system?.ativa) return;
   const index = PHASES.findIndex(phase => phase.key === scene.system.fase);
-  if (index <= 0) return;
-  await scene.update({ "system.fase": PHASES[index - 1].key });
+
+  if (index > 0) {
+    await scene.update({ "system.fase": PHASES[index - 1].key });
+  } else {
+    // Previous Phase wraps from Geral to Corpo a Corpo in the prior round.
+    const round = Number(scene.system.rodada) || 0;
+    if (round <= 1) return;
+    await scene.update({
+      "system.rodada": round - 1,
+      "system.fase": PHASES[PHASES.length - 1].key,
+      "system.agiram": []
+    });
+  }
+
   const mirror = [...(game.combats ?? [])].find(entry =>
     isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
   );
@@ -761,10 +802,13 @@ async function previousActionScenePhase(scene) {
 async function nextActionScenePhase(scene) {
   if (!game.user?.isGM || !scene?.system?.ativa) return;
   const index = PHASES.findIndex(phase => phase.key === scene.system.fase);
-  if (index < 0 || index >= PHASES.length - 1) return;
+  if (index < 0) return;
   if (typeof game.op2?.avancarCena !== "function") {
     throw new Error("A função de avanço da Cena de Ação não está disponível.");
   }
+
+  // The system owns phase transitions and full end-of-round processing.
+  // At Corpo a Corpo, avancarCena naturally starts the next round in Geral.
   await game.op2.avancarCena(scene);
   scheduleTrackerRender(0);
 }
@@ -772,12 +816,23 @@ async function nextActionScenePhase(scene) {
 async function setActionSceneRound(scene, direction) {
   if (!game.user?.isGM || !scene?.system?.ativa || ![-1, 1].includes(direction)) return;
   if (direction < 0) {
-    const rodada = Math.max(0, (Number(scene.system.rodada) || 0) - 1);
-    await scene.update({
-      "system.rodada": rodada,
-      "system.fase": "geral",
-      "system.agiram": []
-    });
+    const currentRound = Number(scene.system.rodada) || 0;
+    if (currentRound <= 1) {
+      // Match the OP2 system's "Parar" behavior: return to scene setup
+      // without ending the scene or clearing its participants.
+      await scene.update({
+        "system.ativa": false,
+        "system.rodada": 0,
+        "system.fase": "",
+        "system.agiram": []
+      });
+    } else {
+      await scene.update({
+        "system.rodada": currentRound - 1,
+        "system.fase": PHASES[0].key,
+        "system.agiram": []
+      });
+    }
   } else {
     // Reuse the system's full end-of-round processing (conditions, effects,
     // announcements and acted reset) rather than only incrementing the number.
@@ -787,6 +842,7 @@ async function setActionSceneRound(scene, direction) {
     }
     await game.op2.avancarCena(scene);
   }
+
   const mirror = [...(game.combats ?? [])].find(entry =>
     isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
   );
@@ -810,8 +866,6 @@ async function endSelectedEncounter(tracker, combat, scene) {
 
 function prepareNativeCombatContext(combat) {
   const turns = nativeCombatantOrder(combat);
-  const currentCombatant = combat?.combatant
-    ?? (Number.isInteger(combat?.turn) ? turns[combat.turn] : null);
   const layout = nativeCombatPhaseLayout(combat);
   const phaseRound = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
   const currentPhase = phaseRound === layout.round
@@ -851,17 +905,15 @@ function prepareNativeCombatContext(combat) {
           ? "Derrotado"
           : hasActed
             ? "Já agiu"
-            : combatant === currentCombatant
-              ? "Vez atual"
-              : initiative === null || initiative === undefined
-                ? "Aguardando"
-                : "Na ordem",
+            : initiative === null || initiative === undefined
+              ? "Aguardando"
+              : "Na ordem",
         statusDetail: initiative === null || initiative === undefined
           ? ""
           : "Iniciativa " + initiativeLabel,
         initiativeLabel,
         isActed: hasActed,
-        isCurrent: combatant === currentCombatant,
+        isCurrent: false,
         isHidden: hidden,
         isDefeated: Boolean(combatant.defeated),
         effects: getStatusIcons(actor),
@@ -902,7 +954,6 @@ function prepareNativeCombatContext(combat) {
     round: combat?.round ?? 0,
     currentPhaseKey: currentPhase,
     currentPhaseLabel: PHASE_LABELS[currentPhase] ?? PHASE_LABELS.geral,
-    currentTurnLabel: currentCombatant?.name ?? "Sem turno selecionado",
     isFirstPhase: phaseIndex <= 0,
     isLastPhase: phaseIndex === PHASES.length - 1,
     isFirstRound: Number(combat?.round) <= 1,
@@ -2112,6 +2163,11 @@ export function registerTracker() {
       // until pointerup and suppress it if the pointer moved or dragstart fired.
       root.addEventListener("pointerdown", event => {
         if (event.button !== 0 || !(event.target instanceof Element)) return;
+        if (event.target.closest('.pat-drag-handle[draggable="true"]')) {
+          this._patPendingRowActivation = null;
+          event.stopPropagation();
+          return;
+        }
         const row = event.target.closest('.pat-combatant[data-pat-source="native-combat"]');
         if (!row || event.target.closest("button, a, input")) return;
         this._patPendingRowActivation = {
