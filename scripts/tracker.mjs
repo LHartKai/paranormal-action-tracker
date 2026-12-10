@@ -625,7 +625,7 @@ export function registerTracker() {
     }
 
     async _prepareContext(options) {
-      const combat = combatForCurrentParts() ?? this.viewed;
+      const combat = combatForCurrentParts() ?? viewedCombatFor(this);
       if (!isOP2Combat(combat)) return super._prepareContext(options);
       const context = prepareContext(actionSceneForCombat(combat), combat);
       context.combatTabs = (this.combats ?? []).map((entry, index) => ({
@@ -639,7 +639,7 @@ export function registerTracker() {
     }
 
     async _preparePartContext(partId, context, options) {
-      if (isOP2Combat(combatForCurrentParts() ?? this.viewed)) return context;
+      if (isOP2Combat(combatForCurrentParts() ?? viewedCombatFor(this))) return context;
       return super._preparePartContext(partId, context, options);
     }
 
@@ -979,7 +979,7 @@ export function registerTracker() {
       root.addEventListener("dragstart", event => {
         const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
         if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
-        if (!game.user.isGM || !event.dataTransfer || !isOP2Combat(this.viewed)) return;
+        if (!game.user.isGM || !event.dataTransfer || !isOP2Combat(viewedCombatFor(this))) return;
         event.dataTransfer.setData("text/plain", JSON.stringify({
           uuid: row.dataset.participantUuid,
           sourcePhase: row.closest("[data-pat-phase]")?.dataset.patPhase,
@@ -991,7 +991,7 @@ export function registerTracker() {
       root.addEventListener("dragend", () => root.querySelectorAll(".is-dragging, .is-drop-target").forEach(el => el.classList.remove("is-dragging", "is-drop-target")));
       root.addEventListener("dragover", event => {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
-        if (!zone || !game.user.isGM || !isOP2Combat(this.viewed)) return;
+        if (!zone || !game.user.isGM || !isOP2Combat(viewedCombatFor(this))) return;
         event.preventDefault();
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
         zone.classList.add("is-drop-target");
@@ -1002,7 +1002,7 @@ export function registerTracker() {
       });
       root.addEventListener("drop", async event => {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
-        if (!zone || !game.user.isGM || !isOP2Combat(this.viewed)) return;
+        if (!zone || !game.user.isGM || !isOP2Combat(viewedCombatFor(this))) return;
         event.preventDefault();
         zone.classList.remove("is-drop-target");
         const payload = parsePayload(event);
@@ -1015,7 +1015,7 @@ export function registerTracker() {
           const sourceIndex = rows.findIndex(row => row.dataset.participantUuid === payload.uuid);
           if (!payload.copy && sourceIndex >= 0 && sourceIndex < index) index -= 1;
         }
-        const scene = actionSceneForCombat(this.viewed);
+        const scene = actionSceneForCombat(viewedCombatFor(this));
         if (scene) await saveMove(scene, payload, targetPhase, index);
       });
     }
