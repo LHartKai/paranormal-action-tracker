@@ -1268,6 +1268,10 @@ export function registerTracker() {
           }
 
           if (!game.user?.isGM || !combatant) return;
+          if (action === "toggle-acted") {
+            await toggleNativeCombatActed(nativeCombat, combatantId);
+            return;
+          }
           if (action === "toggle-hidden" || action === "toggle-defeated") {
             const key = action === "toggle-hidden" ? "hidden" : "defeated";
             try {
@@ -1278,6 +1282,19 @@ export function registerTracker() {
               ui.notifications.error("Paranormal Action Tracker: não foi possível alterar esse estado.");
             }
             return;
+          }
+          return;
+        }
+
+        if (action === "advance-native") {
+          const nativeCombat = this._patDisplayedCombat ?? nativeCombatForTracker(this);
+          if (game.user?.isGM && nativeCombat && !isMirrorCombat(nativeCombat)) {
+            try {
+              await advanceNativeCombatPhase(nativeCombat);
+            } catch (error) {
+              console.error(MODULE_ID + " | falha ao avançar fase do combate improvisado", error);
+              ui.notifications.error("Paranormal Action Tracker: não foi possível avançar a fase.");
+            }
           }
           return;
         }
