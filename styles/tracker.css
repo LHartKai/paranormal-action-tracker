@@ -425,6 +425,19 @@
   color: #f4dedd;
   box-shadow: inset 0 -2px #a83c45;
 }
+.pat-combat-tab.is-op2:not(.is-active) { color: #e4b4b4; }
+.pat-combat-tab.is-native:not(.is-active) { color: #b5c9d8; }
+.pat-combat-tab.is-op2:not(.is-active)::after,
+.pat-combat-tab.is-native:not(.is-active)::after {
+  display: inline-block;
+  width: 0.28rem;
+  height: 0.28rem;
+  margin-left: 0.18rem;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+  opacity: 0.55;
+}
 .pat-combat-menu-trigger {
   flex: 0 0 auto;
 }
