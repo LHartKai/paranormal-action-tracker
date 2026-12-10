@@ -1538,7 +1538,9 @@ export function registerTracker() {
 
       const combat = viewedCombatFor(this);
       if (isOP2TrackerView()) {
-        refreshActivePhaseTurnMarkers(this._patDisplayedCombat ?? combat);
+        const markerCombat = this._patDisplayedCombat
+          ?? (activeScene() ? (isMirrorCombat(combat) ? combat : null) : combat);
+        refreshActivePhaseTurnMarkers(markerCombat);
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
         if (this._patCombatantContextMenu) {
           this._patCombatantContextMenu.menuItems = this._getPATCombatantContextOptions();
@@ -2043,8 +2045,14 @@ export function registerTracker() {
     refreshActivePhaseTurnMarkers(combat);
   });
   Hooks.on("deleteCombat", combat => refreshIfDisplayedCombat(combat));
-  Hooks.on("createCombatant", combatant => refreshIfDisplayedCombat(combatant?.parent));
-  Hooks.on("deleteCombatant", combatant => refreshIfDisplayedCombat(combatant?.parent));
+  Hooks.on("createCombatant", combatant => {
+    refreshIfDisplayedCombat(combatant?.parent);
+    refreshActivePhaseTurnMarkers(combatant?.parent);
+  });
+  Hooks.on("deleteCombatant", combatant => {
+    refreshIfDisplayedCombat(combatant?.parent);
+    refreshActivePhaseTurnMarkers(combatant?.parent);
+  });
   Hooks.on("updateCombatant", (combatant, changes) => {
     if (!hasAnyChange(changes, ["name", "img", "texture", "initiative", "hidden", "defeated"])) return;
     refreshIfDisplayedCombat(combatant?.parent);
