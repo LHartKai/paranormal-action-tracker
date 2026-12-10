@@ -2264,6 +2264,9 @@ export function registerTracker() {
           this._patPendingRowActivation.dragged = true;
         }
         if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
+        // Keep the tracker drag gesture inside its own UI; it is phase ordering,
+        // not a Foundry canvas/token drag operation.
+        event.stopPropagation();
         if (!game.user.isGM || !event.dataTransfer || !isOP2TrackerView()) return;
         event.dataTransfer.setData("text/plain", JSON.stringify({
           uuid: row.dataset.participantUuid,
@@ -2278,6 +2281,7 @@ export function registerTracker() {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
         if (!zone || !game.user.isGM || !isOP2TrackerView()) return;
         event.preventDefault();
+        event.stopPropagation();
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
         zone.classList.add("is-drop-target");
       });
@@ -2289,6 +2293,7 @@ export function registerTracker() {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
         if (!zone || !game.user.isGM || !isOP2TrackerView()) return;
         event.preventDefault();
+        event.stopPropagation();
         zone.classList.remove("is-drop-target");
         const payload = parsePayload(event);
         if (!payload) return;
