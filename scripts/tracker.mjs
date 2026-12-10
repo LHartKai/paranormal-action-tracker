@@ -1331,6 +1331,45 @@ export function registerTracker() {
       ?? null;
   }
 
+  // Foundry v14's CombatTracker.combats only contains encounters applicable to
+  // the currently viewed Canvas Scene. The OP2 selector intentionally lists
+  // every encounter for the GM, so temporarily expose the selected document to
+  // the native cycle handler when it is outside that scene-filtered collection.
+  async function selectCombatThroughNativeCycle(tracker, event, target, combat) {
+    if (!tracker || !combat || typeof tracker._onCombatCycle !== "function") {
+      throw new Error("O seletor nativo de combates do Foundry não está disponível.");
+    }
+
+    const current = [...(tracker.combats ?? [])];
+    const selectable = current.some(entry => entry.id === combat.id)
+      ? current
+      : [...current, combat];
+    const priorDescriptor = Object.getOwnPropertyDescriptor(tracker, "combats");
+    let installed = false;
+
+    if (!current.some(entry => entry.id === combat.id)) {
+      Object.defineProperty(tracker, "combats", {
+        configurable: true,
+        enumerable: false,
+        get: () => selectable
+      });
+      installed = true;
+    }
+
+    try {
+      const viewed = await tracker._onCombatCycle(event, target);
+      if (viewed?.id !== combat.id) {
+        throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
+      }
+      return viewed;
+    } finally {
+      if (installed) {
+        if (priorDescriptor) Object.defineProperty(tracker, "combats", priorDescriptor);
+        else delete tracker.combats;
+      }
+    }
+  }
+
   function constrainContextMenuToViewport(menu, target, event = null, anchor = "target") {
     if (!menu) return;
 
@@ -1431,10 +1470,7 @@ export function registerTracker() {
           clientX: bounds.x + Math.min(4, bounds.width / 2),
           clientY: bounds.y + Math.min(4, bounds.height / 2)
         });
-        const viewed = await tracker._onCombatCycle(cycleEvent, op2Tab);
-        if (viewed?.id !== targetCombat.id) {
-          throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
-        }
+        await selectCombatThroughNativeCycle(tracker, cycleEvent, op2Tab, targetCombat);
       }
 
       await targetCombat.setFlag(MODULE_ID, "trackerPresentation", "native");
@@ -1954,15 +1990,7 @@ export function registerTracker() {
               await linkedScene.view();
             }
 
-            const availableCombat = (this.combats ?? []).find(entry => entry.id === nextCombat.id);
-            if (!availableCombat) {
-              throw new Error("O Combat selecionado não está disponível no Combat Tracker da Scene atual.");
-            }
-
-            const viewedCombat = await this._onCombatCycle(event, button);
-            if (!viewedCombat || viewedCombat.id !== nextCombat.id) {
-              throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
-            }
+            await selectCombatThroughNativeCycle(this, event, button, nextCombat);
 
             const nextMode = trackerPresentationForCombat(nextCombat);
 
