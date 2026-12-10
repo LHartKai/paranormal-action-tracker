@@ -772,6 +772,21 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   }
 }
 
+function combatsForTracker(tracker) {
+  const entries = new Map();
+  for (const combat of tracker?.combats ?? []) entries.set(combat.id, combat);
+
+  // The Foundry tracker getter limits its list to Combats applicable to the
+  // viewed canvas Scene. The OP2 selector also exposes every world Combat to
+  // the GM so independent encounters from other scenes are not hidden.
+  if (game.user?.isGM) {
+    for (const combat of game.combats?.contents ?? game.combats ?? []) {
+      if (combat?.id) entries.set(combat.id, combat);
+    }
+  }
+  return [...entries.values()];
+}
+
 function prepareContext(scene, combat) {
   if (!scene) return {
     hasScene: false,
@@ -1047,7 +1062,7 @@ export function registerTracker() {
       if (nativeCombat) {
         context = prepareNativeCombatContext(nativeCombat);
         this._patDisplayedCombat = nativeCombat;
-        context.combatTabs = (this.combats ?? []).map((entry, index) => ({
+        context.combatTabs = combatsForTracker(this).map((entry, index) => ({
           id: entry.id,
           label: String(index + 1),
           isViewed: entry.id === nativeCombat.id,
@@ -1057,7 +1072,7 @@ export function registerTracker() {
       } else if (scene) {
         context = prepareContext(scene, mirror);
         this._patDisplayedCombat = mirror;
-        context.combatTabs = (this.combats ?? []).map((entry, index) => ({
+        context.combatTabs = combatsForTracker(this).map((entry, index) => ({
           id: entry.id,
           label: String(index + 1),
           isViewed: entry.id === mirror?.id,
