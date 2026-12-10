@@ -700,6 +700,69 @@ function prepareNativeCombatContext(combat) {
   };
 }
 
+function activePhaseCombatantIds(combat) {
+  if (!combat) return new Set();
+
+  if (isMirrorCombat(combat)) {
+    const scene = actionSceneForCombat(combat);
+    if (!scene) return new Set();
+    const phase = scene.system.fase;
+    const participantUuids = new Set(phaseLayout(scene).phases[phase] ?? []);
+    return new Set(
+      [...(combat.combatants ?? [])]
+        .filter(combatant => participantUuids.has(combatant.getFlag(MODULE_ID, "participantUuid")))
+        .map(combatant => combatant.id)
+    );
+  }
+
+  const layout = nativeCombatPhaseLayout(combat);
+  const phaseRound = Number(combat.getFlag(MODULE_ID, "improvisedPhaseRound"));
+  const currentPhase = phaseRound === layout.round
+    ? combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
+    : "geral";
+  return new Set(layout.phases[currentPhase] ?? []);
+}
+
+/**
+ * Let Foundry's own Token._refreshTurnMarker render its normal marker for each
+ * member of the currently active OP2 phase. We temporarily override only the
+ * viewed Combat accessor during each synchronous token refresh, then restore
+ * it immediately. This reuses the core marker animation, tint, visibility,
+ * and token-specific settings.
+ */
+function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
+  if (!isOP2TrackerView() || !combat || !canvas?.ready || !canvas.scene) return;
+  if (game?.combat?.id !== combat.id) return;
+
+  const phaseCombatantIds = activePhaseCombatantIds(combat);
+  const combatantsByTokenId = new Map(
+    [...(combat.combatants ?? [])]
+      .filter(combatant => combatant.tokenId)
+      .map(combatant => [combatant.tokenId, combatant])
+  );
+
+  for (const token of canvas.tokens?.placeables ?? []) {
+    const combatant = combatantsByTokenId.get(token.document?.id);
+    const prior = Object.getOwnPropertyDescriptor(combat, "combatant");
+    try {
+      Object.defineProperty(combat, "combatant", {
+        configurable: true,
+        enumerable: false,
+        value: combatant && phaseCombatantIds.has(combatant.id) ? combatant : null
+      });
+      token._refreshTurnMarker?.();
+    } catch (error) {
+      console.warn(MODULE_ID + " | não foi possível atualizar o marcador de fase do token.", {
+        tokenId: token.document?.id,
+        error
+      });
+    } finally {
+      if (prior) Object.defineProperty(combat, "combatant", prior);
+      else delete combat.combatant;
+    }
+  }
+}
+
 function prepareContext(scene, combat) {
   if (!scene) return {
     hasScene: false,
@@ -1000,6 +1063,37 @@ export function registerTracker() {
       return context;
     }
 
+    async _onToggleHidden(combatant) {
+      const nextHidden = !Boolean(combatant?.hidden);
+      await super._onToggleHidden(combatant);
+
+      // The native tracker normally hides only the Combatant entry. OP2 also
+      // hides the actual TokenDocument so players cannot still see the token
+      // on the canvas, regardless of which tracker button was clicked.
+      const tokenDocument = combatant?.token;
+      if (tokenDocument && Boolean(tokenDocument.hidden) !== nextHidden) {
+        await tokenDocument.update({ hidden: nextHidden });
+      }
+      if (combatant && Boolean(combatant.hidden) !== nextHidden) {
+        await combatant.update({ hidden: nextHidden });
+      }
+    }
+
+    async _onToggleDefeatedStatus(combatant) {
+      await super._onToggleDefeatedStatus(combatant);
+
+      // Preserve the Foundry handler's Combatant update and ensure the
+      // configured dead status remains as the visible skull token overlay.
+      const actor = combatant?.actor;
+      const defeated = Boolean(combatant?.defeated);
+      if (actor && actorHasDeadStatus(actor) !== defeated) {
+        await actor.toggleStatusEffect("dead", {
+          active: defeated,
+          overlay: true
+        });
+      }
+    }
+
     async _preparePartContext(partId, context, options) {
       if (isOP2TrackerView()) return context;
       return super._preparePartContext(partId, context, options);
@@ -1239,6 +1333,7 @@ export function registerTracker() {
 
       const combat = viewedCombatFor(this);
       if (isOP2TrackerView()) {
+        refreshActivePhaseTurnMarkers(this._patDisplayedCombat ?? combat);
         this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
         if (this._patCombatantContextMenu) {
           this._patCombatantContextMenu.menuItems = this._getPATCombatantContextOptions();
