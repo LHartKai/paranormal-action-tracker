@@ -392,9 +392,8 @@ export function registerCombatMirror() {
  * Pull visibility/defeated toggles made from the native Combat Tracker back into
  * the Action Scene flags before returning to OP2 mode.
  */
-export async function importNativeParticipantStates() {
+export async function importNativeParticipantStates(scene = activeActionScene()) {
   if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return;
-  const scene = activeActionScene();
   if (!scene) return;
   const combat = await findMirror(scene);
   if (!combat) return;
