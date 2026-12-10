@@ -8,36 +8,38 @@
           <span class="pat-phase-indicator"><i class="fa-solid fa-grip-lines"></i></span>
           <span class="pat-phase-title">{{phase.label}}</span>
           <span class="pat-phase-count">{{phase.count}}</span>
-          {{#if phase.isCurrent}}{{#unless @root.isNativeCombat}}<span class="pat-current-badge">Atual</span>{{/unless}}{{/if}}
+          {{#if phase.isCurrent}}<span class="pat-current-badge">Atual</span>{{/if}}
         </div>
 
         <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
           {{#each phase.participants as |participant|}}
             <div
-              class="pat-combatant {{#if participant.isCurrent}}is-current{{/if}} {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
+              class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
               data-pat-participant
               data-pat-source="{{#if @root.isNativeCombat}}native-combat{{else}}action-scene{{/if}}"
               data-participant-uuid="{{participant.uuid}}"
               data-actor-uuid="{{participant.actorUuid}}"
               data-combatant-id="{{participant.combatantId}}"
-              {{#if participant.canDrag}}draggable="true"{{/if}}>
-              {{#if participant.canDrag}}
-                <span class="pat-drag-handle" title="Arrastar participante"><i class="fa-solid fa-grip-vertical"></i></span>
-              {{else}}
-                {{#unless @root.isNativeCombat}}<span class="pat-drag-spacer"></span>{{/unless}}
-              {{/if}}
-              <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
-              <span class="pat-combatant-info">
-                <span class="pat-combatant-name">{{participant.name}}</span>
-                <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}{{#if participant.isHidden}} · Oculto para jogadores{{/if}}</span>
-                {{#if participant.effects.length}}
-                  <span class="pat-combatant-effects" aria-label="Efeitos ativos">
-                    {{#each participant.effects as |effect|}}
-                      <img class="pat-effect-icon" src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
-                    {{/each}}
-                  </span>
+              >
+              <div class="pat-combatant-drag-region" {{#if participant.canDrag}}draggable="true" title="Arraste para outra fase"{{/if}}>
+                {{#if participant.canDrag}}
+                  <span class="pat-drag-handle" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>
+                {{else}}
+                  {{#unless @root.isNativeCombat}}<span class="pat-drag-spacer"></span>{{/unless}}
                 {{/if}}
-              </span>
+                <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
+                <span class="pat-combatant-info">
+                  <span class="pat-combatant-name">{{participant.name}}</span>
+                  <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}{{#if participant.isHidden}} · Oculto para jogadores{{/if}}</span>
+                  {{#if participant.effects.length}}
+                    <span class="pat-combatant-effects" aria-label="Efeitos ativos">
+                      {{#each participant.effects as |effect|}}
+                        <img class="pat-effect-icon" src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
+                      {{/each}}
+                    </span>
+                  {{/if}}
+                </span>
+              </div>
 
               {{#if @root.isNativeCombat}}
                 <span class="pat-combatant-controls">
@@ -58,12 +60,6 @@
                   <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
                     <i class="fa-solid fa-bullseye"></i>
                   </button>
-                  <span class="pat-initiative-badge" title="Iniciativa">{{participant.initiativeLabel}}</span>
-                  {{#if participant.canControl}}
-                    <button type="button" class="pat-combatant-control" data-pat-action="remove-native" title="Remover do combate" aria-label="Remover do combate">
-                      <i class="fa-solid fa-minus"></i>
-                    </button>
-                  {{/if}}
                 </span>
               {{else}}
                 {{#if participant.canControl}}

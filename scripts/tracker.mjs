@@ -20,6 +20,7 @@ const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
 });
 const BOUND = new WeakSet();
 const CLEANED_LAYOUT = new WeakSet();
+const AUTO_ADVANCE_PENDING = new WeakSet();
 let combatForPartsRender = null;
 let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
@@ -145,15 +146,19 @@ function isOP2TrackerView(combat = null) {
     : trackerViewMode() === "op2";
 }
 
-function actionSceneForCombat(combat) {
+function actionSceneForCombat(combat, includePrepared = false) {
   if (!isMirrorCombat(combat)) return null;
   const uuid = combat.getFlag(MODULE_ID, "sourceSceneUuid");
   if (!uuid) return null;
   try {
     const scene = fromUuidSync(uuid);
-    return scene?.type === "cena-acao" && scene.system?.tipo === "combate" && scene.system?.ativa
-      ? scene
-      : null;
+    if (scene?.type !== "cena-acao" || scene.system?.tipo !== "combate") return null;
+    const hasCombatants = (combat.combatants?.size ?? [...(combat.combatants ?? [])].length) > 0;
+    const preparedForRestart = scene.getFlag?.(MODULE_ID, "preparedForRestart") === true;
+    // An inactive Scene is eligible for Start Combat only when the tracker
+    // explicitly rewound it to setup. Ending it from the OP2 Scene menu must
+    // not leave a stale mirror that looks like a prepared encounter.
+    return scene.system?.ativa || (includePrepared && preparedForRestart && hasCombatants) ? scene : null;
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação do Combat espelhado.", error);
     return null;
@@ -458,6 +463,39 @@ function getStatusIcons(actor) {
   return [...icons.values()].slice(0, 8);
 }
 
+async function advanceActionScenePhaseIfComplete(scene) {
+  if (!game.user?.isGM || !scene?.system?.ativa || AUTO_ADVANCE_PENDING.has(scene)) return false;
+  if (!PHASE_LABELS[scene.system.fase] || typeof game.op2?.avancarCena !== "function") return false;
+
+  const startingRound = Number(scene.system.rodada) || 0;
+  let transitions = 0;
+  AUTO_ADVANCE_PENDING.add(scene);
+  try {
+    // Empty phases and phases whose participants are all defeated are complete
+    // too. Skip them in sequence, then stop at the first phase with someone
+    // able to act or as soon as the OP2 system starts the next round.
+    while (transitions < PHASES.length && scene.system.ativa) {
+      const phase = scene.system.fase;
+      if (!PHASE_LABELS[phase]) break;
+      const participants = phaseLayout(scene).phases[phase] ?? [];
+      const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
+      const complete = participants.every(uuid => {
+        if (acted.has(uuid)) return true;
+        const actor = resolveActor(uuid, scene);
+        return getParticipantState(scene, uuid, actor).defeated;
+      });
+      if (!complete) break;
+
+      await game.op2.avancarCena(scene);
+      transitions += 1;
+      if ((Number(scene.system.rodada) || 0) !== startingRound) break;
+    }
+    return transitions > 0;
+  } finally {
+    AUTO_ADVANCE_PENDING.delete(scene);
+  }
+}
+
 async function toggleActed(scene, uuid) {
   if (!game.user?.isGM || !(scene.system.participantes ?? []).includes(uuid)) return;
   const current = scene.system.agiram ?? [];
@@ -466,6 +504,7 @@ async function toggleActed(scene, uuid) {
     ? current.filter(entry => entry.ator !== uuid)
     : [...current, { ator: uuid, fase: scene.system.fase ?? "" }];
   await scene.update({ "system.agiram": next });
+  await advanceActionScenePhaseIfComplete(scene);
 
   const mirror = [...(game.combats ?? [])].find(candidate =>
     isMirrorCombat(candidate) &&
@@ -570,6 +609,9 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
     );
   }
 
+  if (key === "defeated" && nextValue) {
+    await advanceActionScenePhaseIfComplete(scene);
+  }
   refreshActivePhaseTurnMarkers(combatant?.parent);
   scheduleTrackerRender();
 }
@@ -664,8 +706,43 @@ async function saveNativeCombatMove(combat, combatantId, targetPhase, targetInde
     round: layout.round,
     phases: layout.phases
   });
+  await advanceNativeCombatPhaseIfComplete(combat);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
+}
+
+async function advanceNativeCombatPhaseIfComplete(combat) {
+  if (!game.user?.isGM || !combat?.started || AUTO_ADVANCE_PENDING.has(combat)) return false;
+  const startingRound = Number(combat.round) || 0;
+  let transitions = 0;
+  AUTO_ADVANCE_PENDING.add(combat);
+  try {
+    // Skip empty/all-defeated phases, but never chain into a second round.
+    while (transitions < PHASES.length && combat.started) {
+      const layout = nativeCombatPhaseLayout(combat);
+      const phase = nativeCombatPhase(combat);
+      const combatantIds = layout.phases[phase] ?? [];
+      const actedRecord = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
+      const acted = new Set(
+        actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
+          ? actedRecord.ids
+          : []
+      );
+      const combatantsById = new Map(layout.combatants.map(combatant => [combatant.id, combatant]));
+      const complete = combatantIds.every(id => {
+        const combatant = combatantsById.get(id);
+        return Boolean(combatant && (acted.has(id) || combatant.defeated));
+      });
+      if (!complete) break;
+
+      await advanceNativeCombatPhase(combat);
+      transitions += 1;
+      if ((Number(combat.round) || 0) !== startingRound) break;
+    }
+    return transitions > 0;
+  } finally {
+    AUTO_ADVANCE_PENDING.delete(combat);
+  }
 }
 
 async function toggleNativeCombatActed(combat, combatantId) {
@@ -680,6 +757,7 @@ async function toggleNativeCombatActed(combat, combatantId) {
     round,
     ids: [...acted]
   });
+  await advanceNativeCombatPhaseIfComplete(combat);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
@@ -712,34 +790,55 @@ async function previousNativeCombatPhase(combat) {
   if (!game.user?.isGM || !combat?.started) return;
   const current = nativeCombatPhase(combat);
   const index = PHASES.findIndex(phase => phase.key === current);
-  if (index <= 0) return;
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[index - 1].key);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+
+  if (index > 0) {
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[index - 1].key);
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+  } else {
+    // Previous Phase wraps to the prior round's last phase. At round one,
+    // use the same Foundry Previous Round behavior and return to round zero
+    // (the unstarted state) while preserving every Combatant.
+    await setNativeCombatRound(combat, -1);
+    return;
+  }
+
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
 async function advanceNativeCombatPhase(combat) {
   if (!game.user?.isGM || !combat?.started) return;
-  const round = Number(combat.round) || 0;
   const current = nativeCombatPhase(combat);
   const index = PHASES.findIndex(phase => phase.key === current);
   const next = PHASES[index + 1];
-  if (!next) return;
+
+  if (!next) {
+    // Next Phase behaves like Foundry's Next Turn: wrap from Corpo a Corpo
+    // to Geral in the following round.
+    await setNativeCombatRound(combat, 1);
+    return;
+  }
 
   await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", next.key);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
 async function setNativeCombatRound(combat, direction) {
   if (!game.user?.isGM || !combat?.started || ![-1, 1].includes(direction)) return;
+
+  // Delegate round movement to Foundry so its native round/turn hooks and
+  // lifecycle are preserved. Previous Round from round 1 returns to round 0,
+  // which is the native unstarted state, without deleting Combatants.
   if (direction < 0) await combat.previousRound();
   else await combat.nextRound();
 
   const round = Number(combat.round) || 0;
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+  const phase = direction < 0 && round > 0
+    ? PHASES[PHASES.length - 1].key
+    : PHASES[0].key;
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
   await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
   await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
   refreshActivePhaseTurnMarkers(combat);
@@ -749,8 +848,16 @@ async function setNativeCombatRound(combat, direction) {
 async function previousActionScenePhase(scene) {
   if (!game.user?.isGM || !scene?.system?.ativa) return;
   const index = PHASES.findIndex(phase => phase.key === scene.system.fase);
-  if (index <= 0) return;
-  await scene.update({ "system.fase": PHASES[index - 1].key });
+
+  if (index > 0) {
+    await scene.update({ "system.fase": PHASES[index - 1].key });
+  } else {
+    // Previous Phase wraps to the prior round's last phase. At round one,
+    // use the same setup rewind as Previous Round, preserving participants.
+    await setActionSceneRound(scene, -1);
+    return;
+  }
+
   const mirror = [...(game.combats ?? [])].find(entry =>
     isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
   );
@@ -761,10 +868,13 @@ async function previousActionScenePhase(scene) {
 async function nextActionScenePhase(scene) {
   if (!game.user?.isGM || !scene?.system?.ativa) return;
   const index = PHASES.findIndex(phase => phase.key === scene.system.fase);
-  if (index < 0 || index >= PHASES.length - 1) return;
+  if (index < 0) return;
   if (typeof game.op2?.avancarCena !== "function") {
     throw new Error("A função de avanço da Cena de Ação não está disponível.");
   }
+
+  // The system owns phase transitions and full end-of-round processing.
+  // At Corpo a Corpo, avancarCena naturally starts the next round in Geral.
   await game.op2.avancarCena(scene);
   scheduleTrackerRender(0);
 }
@@ -772,12 +882,25 @@ async function nextActionScenePhase(scene) {
 async function setActionSceneRound(scene, direction) {
   if (!game.user?.isGM || !scene?.system?.ativa || ![-1, 1].includes(direction)) return;
   if (direction < 0) {
-    const rodada = Math.max(0, (Number(scene.system.rodada) || 0) - 1);
-    await scene.update({
-      "system.rodada": rodada,
-      "system.fase": "geral",
-      "system.agiram": []
-    });
+    const currentRound = Number(scene.system.rodada) || 0;
+    if (currentRound <= 1) {
+      // Distinguish a rewind to setup from an Action Scene ended through its
+      // own menu. The mirror-sync hook runs on scene.update, so write this flag
+      // first to preserve the roster only for this explicit rewind path.
+      await scene.setFlag(MODULE_ID, "preparedForRestart", true);
+      await scene.update({
+        "system.ativa": false,
+        "system.rodada": 0,
+        "system.fase": "",
+        "system.agiram": []
+      });
+    } else {
+      await scene.update({
+        "system.rodada": currentRound - 1,
+        "system.fase": PHASES[PHASES.length - 1].key,
+        "system.agiram": []
+      });
+    }
   } else {
     // Reuse the system's full end-of-round processing (conditions, effects,
     // announcements and acted reset) rather than only incrementing the number.
@@ -787,6 +910,7 @@ async function setActionSceneRound(scene, direction) {
     }
     await game.op2.avancarCena(scene);
   }
+
   const mirror = [...(game.combats ?? [])].find(entry =>
     isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
   );
@@ -810,8 +934,6 @@ async function endSelectedEncounter(tracker, combat, scene) {
 
 function prepareNativeCombatContext(combat) {
   const turns = nativeCombatantOrder(combat);
-  const currentCombatant = combat?.combatant
-    ?? (Number.isInteger(combat?.turn) ? turns[combat.turn] : null);
   const layout = nativeCombatPhaseLayout(combat);
   const phaseRound = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
   const currentPhase = phaseRound === layout.round
@@ -833,10 +955,6 @@ function prepareNativeCombatContext(combat) {
       const hidden = Boolean(combatant.hidden);
       if (!game.user?.isGM && hidden) return null;
 
-      const initiative = combatant.initiative;
-      const initiativeLabel = initiative === null || initiative === undefined
-        ? "—"
-        : String(initiative);
       const hasActed = acted.has(combatant.id);
 
       return {
@@ -851,17 +969,10 @@ function prepareNativeCombatContext(combat) {
           ? "Derrotado"
           : hasActed
             ? "Já agiu"
-            : combatant === currentCombatant
-              ? "Vez atual"
-              : initiative === null || initiative === undefined
-                ? "Aguardando"
-                : "Na ordem",
-        statusDetail: initiative === null || initiative === undefined
-          ? ""
-          : "Iniciativa " + initiativeLabel,
-        initiativeLabel,
+            : "Aguardando",
+        statusDetail: "",
         isActed: hasActed,
-        isCurrent: combatant === currentCombatant,
+        isCurrent: false,
         isHidden: hidden,
         isDefeated: Boolean(combatant.defeated),
         effects: getStatusIcons(actor),
@@ -876,11 +987,10 @@ function prepareNativeCombatContext(combat) {
           : "Marcar como derrotado",
         order: index
       };
-    }).filter(Boolean).sort((a, b) => {
-      const aTurn = turns.findIndex(combatant => combatant.id === a.combatantId);
-      const bTurn = turns.findIndex(combatant => combatant.id === b.combatantId);
-      return aTurn - bTurn;
-    });
+    }).filter(Boolean).sort((a, b) =>
+      ACTOR_NAME_COLLATOR.compare(a.name, b.name) ||
+      a.combatantId.localeCompare(b.combatantId)
+    );
 
     return {
       key: phase.key,
@@ -902,13 +1012,12 @@ function prepareNativeCombatContext(combat) {
     round: combat?.round ?? 0,
     currentPhaseKey: currentPhase,
     currentPhaseLabel: PHASE_LABELS[currentPhase] ?? PHASE_LABELS.geral,
-    currentTurnLabel: currentCombatant?.name ?? "Sem turno selecionado",
     isFirstPhase: phaseIndex <= 0,
     isLastPhase: phaseIndex === PHASES.length - 1,
     isFirstRound: Number(combat?.round) <= 1,
     phases,
     dragHint: game.user?.isGM
-      ? "Arraste combatentes entre Geral, Ataques à Distância e Corpo a Corpo. Marque quem já agiu em cada fase."
+      ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar dos jogadores, derrotar ou pingar participantes."
       : ""
   };
 }
@@ -974,8 +1083,8 @@ function activePhaseCombatantIds(combat) {
  * it immediately. This reuses the core marker animation, tint, visibility,
  * and token-specific settings.
  */
-function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
-  if (!isOP2TrackerView(combat) || !combat || !canvas?.ready || !canvas.scene) return;
+function refreshActivePhaseTurnMarkers(combat = null) {
+  if (!combat || !isOP2TrackerView(combat) || !canvas?.ready || !canvas.scene) return;
 
   // In v14, game.combat is a shortcut for game.combats.viewed. The native
   // token marker reads game.combat.combatant, so temporarily expose the
@@ -999,21 +1108,64 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   }
 
   const phaseCombatantIds = activePhaseCombatantIds(combat);
+  const allCombatants = [...(combat.combatants ?? [])];
   const combatantsByTokenId = new Map(
-    [...(combat.combatants ?? [])]
+    allCombatants
       .filter(combatant => combatant.tokenId)
       .map(combatant => [combatant.tokenId, combatant])
   );
+  // Action Scene participants are often Actor UUIDs rather than Token UUIDs.
+  // Their mirror Combatants therefore have actorId but no tokenId. Keep those
+  // entries available as a fallback so every rendered token for that Actor
+  // receives the same phase marker as a token-backed/native Combatant.
+  const combatantsByActorId = new Map();
+  const combatantsByActorUuid = new Map();
+  for (const combatant of allCombatants) {
+    if (combatant.tokenId) continue;
+    const actorId = combatant.actorId ?? combatant.actor?.id;
+    if (actorId) {
+      const entries = combatantsByActorId.get(actorId) ?? [];
+      entries.push(combatant);
+      combatantsByActorId.set(actorId, entries);
+    }
+    const actorUuid = combatant.actor?.uuid;
+    if (actorUuid) {
+      const entries = combatantsByActorUuid.get(actorUuid) ?? [];
+      entries.push(combatant);
+      combatantsByActorUuid.set(actorUuid, entries);
+    }
+  }
 
   try {
     for (const token of canvas.tokens?.placeables ?? []) {
-      const combatant = combatantsByTokenId.get(token.document?.id);
+      const tokenDocument = token.document;
+      const directCombatant = combatantsByTokenId.get(tokenDocument?.id);
+      const actorUuid = token.actor?.uuid ?? tokenDocument?.actor?.uuid;
+      const actorId = tokenDocument?.actorId ?? token.actor?.id;
+      const actorCombatant = (actorUuid && combatantsByActorUuid.get(actorUuid)?.[0])
+        ?? (actorId && combatantsByActorId.get(actorId)?.[0])
+        ?? null;
+      const combatant = directCombatant ?? actorCombatant;
+      const isActivePhaseCombatant = Boolean(combatant && phaseCombatantIds.has(combatant.id));
       const priorCombatant = Object.getOwnPropertyDescriptor(combat, "combatant");
       try {
+        // The native marker renderer identifies a token through Combatant.tokenId.
+        // For Actor-backed participants, provide the matching canvas Token ID
+        // through a read-only proxy instead of mutating the Combatant document.
+        const markerCombatant = isActivePhaseCombatant
+          ? directCombatant
+            ? directCombatant
+            : new Proxy(actorCombatant, {
+                get(target, property, receiver) {
+                  if (property === "tokenId") return tokenDocument?.id ?? null;
+                  return Reflect.get(target, property, receiver);
+                }
+              })
+          : null;
         Object.defineProperty(combat, "combatant", {
           configurable: true,
           enumerable: false,
-          value: combatant && phaseCombatantIds.has(combatant.id) ? combatant : null
+          value: markerCombatant
         });
         token._refreshTurnMarker?.();
       } catch (error) {
@@ -1032,7 +1184,7 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   }
 }
 
-function refreshFoundryNativeTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
+function refreshFoundryNativeTurnMarkers(combat = null) {
   if (!combat || !canvas?.ready || !canvas.scene) return;
   const encounters = game?.combats;
   if (!encounters) return;
@@ -1090,7 +1242,7 @@ function combatsForTracker(tracker) {
     if (!combat?.id) return;
     // Ended OP2 mirrors can remain as empty Combat documents. They are not
     // selectable encounters once their Action Scene is inactive.
-    if (isMirrorCombat(combat) && !actionSceneForCombat(combat)) return;
+    if (isMirrorCombat(combat) && !actionSceneForCombat(combat, true)) return;
     entries.set(combat.id, combat);
   };
   for (const combat of tracker?.combats ?? []) add(combat);
@@ -1145,7 +1297,13 @@ function prepareContext(scene, combat) {
         uuid,
         combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
-        img: actor.img || "icons/svg/mystery-man.svg",
+        // Use the same image precedence as native Combatant rows: token/
+        // Combatant texture first, then its stored image, then the Actor portrait.
+        // This keeps Action Scene mirrors visually identical to converted Combats.
+        img: mirrorCombatant?.texture?.src
+          ?? mirrorCombatant?.img
+          ?? actor.img
+          ?? "icons/svg/mystery-man.svg",
         status: state.defeated ? "Derrotado" : actions.length ? "Já agiu" : "Aguardando",
         statusDetail: actionPhases.join(", "),
         isActed: actions.length > 0,
@@ -1178,7 +1336,9 @@ function prepareContext(scene, combat) {
     canControl: game.user.isGM,
     sceneName: scene.name,
     round: scene.system.rodada,
-    currentPhaseLabel: PHASE_LABELS[scene.system.fase] ?? "Fase não identificada",
+    currentPhaseLabel: scene.system.ativa
+      ? PHASE_LABELS[scene.system.fase] ?? "Fase não identificada"
+      : "Não iniciado",
     isFirstPhase: scene.system.fase === PHASES[0].key,
     isLastPhase: scene.system.fase === PHASES[PHASES.length - 1].key,
     isFirstRound: Number(scene.system.rodada) <= 1,
@@ -1206,6 +1366,7 @@ async function saveMove(scene, payload, targetPhase, targetIndex) {
   const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
   destination.splice(index, 0, payload.uuid);
   await scene.setFlag(MODULE_ID, "phaseLayout", { round: Number(scene.system.rodada) || 0, phases: layout.phases });
+  await advanceActionScenePhaseIfComplete(scene);
   const mirror = [...(game.combats ?? [])].find(candidate =>
     isMirrorCombat(candidate) &&
     candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
@@ -1249,6 +1410,45 @@ export function registerTracker() {
       ?? game?.combat
       ?? tracker?.combats?.find(combat => combat?.active)
       ?? null;
+  }
+
+  // Foundry v14's CombatTracker.combats only contains encounters applicable to
+  // the currently viewed Canvas Scene. The OP2 selector intentionally lists
+  // every encounter for the GM, so temporarily expose the selected document to
+  // the native cycle handler when it is outside that scene-filtered collection.
+  async function selectCombatThroughNativeCycle(tracker, event, target, combat) {
+    if (!tracker || !combat || typeof tracker._onCombatCycle !== "function") {
+      throw new Error("O seletor nativo de combates do Foundry não está disponível.");
+    }
+
+    const current = [...(tracker.combats ?? [])];
+    const selectable = current.some(entry => entry.id === combat.id)
+      ? current
+      : [...current, combat];
+    const priorDescriptor = Object.getOwnPropertyDescriptor(tracker, "combats");
+    let installed = false;
+
+    if (!current.some(entry => entry.id === combat.id)) {
+      Object.defineProperty(tracker, "combats", {
+        configurable: true,
+        enumerable: false,
+        get: () => selectable
+      });
+      installed = true;
+    }
+
+    try {
+      const viewed = await tracker._onCombatCycle(event, target);
+      if (viewed?.id !== combat.id) {
+        throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
+      }
+      return viewed;
+    } finally {
+      if (installed) {
+        if (priorDescriptor) Object.defineProperty(tracker, "combats", priorDescriptor);
+        else delete tracker.combats;
+      }
+    }
   }
 
   function constrainContextMenuToViewport(menu, target, event = null, anchor = "target") {
@@ -1306,7 +1506,7 @@ export function registerTracker() {
     const selectedMirrorCombat = isMirrorCombat(displayedCombat) ? displayedCombat : null;
     const scene = selectedIndependentCombat
       ? null
-      : actionSceneForCombat(selectedMirrorCombat) ?? activeScene();
+      : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene();
 
     let targetCombat = selectedIndependentCombat ?? selectedMirrorCombat;
     if (scene && !targetCombat) {
@@ -1351,10 +1551,7 @@ export function registerTracker() {
           clientX: bounds.x + Math.min(4, bounds.width / 2),
           clientY: bounds.y + Math.min(4, bounds.height / 2)
         });
-        const viewed = await tracker._onCombatCycle(cycleEvent, op2Tab);
-        if (viewed?.id !== targetCombat.id) {
-          throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
-        }
+        await selectCombatThroughNativeCycle(tracker, cycleEvent, op2Tab, targetCombat);
       }
 
       await targetCombat.setFlag(MODULE_ID, "trackerPresentation", "native");
@@ -1423,14 +1620,14 @@ export function registerTracker() {
       const viewedCandidate = this._patDisplayedCombat ?? this._patCombatForPartsRender ?? viewedCombatFor(this);
       // An ended OP2 mirror may remain as an empty Combat document in the
       // world collection. Do not keep rendering its old Action Scene roster.
-      const viewed = isMirrorCombat(viewedCandidate) && !actionSceneForCombat(viewedCandidate)
+      const viewed = isMirrorCombat(viewedCandidate) && !actionSceneForCombat(viewedCandidate, true)
         ? null
         : viewedCandidate;
       const selectedNativeCombat = viewed && !isMirrorCombat(viewed) ? viewed : null;
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
         ? null
-        : actionSceneForCombat(selectedMirrorCombat) ?? activeScene();
+        : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene();
       const nativeCombat = selectedNativeCombat
         ?? (!scene ? nativeCombatForTracker(this) : null);
       const mirror = !nativeCombat
@@ -1610,7 +1807,7 @@ export function registerTracker() {
       const currentScene = () => {
         const viewed = tracker._patDisplayedCombat ?? viewedCombatFor(tracker);
         return viewed
-          ? isMirrorCombat(viewed) ? actionSceneForCombat(viewed) : null
+          ? isMirrorCombat(viewed) ? actionSceneForCombat(viewed, true) : null
           : activeScene();
       };
       const currentUuid = target => participantUuid(target);
@@ -1756,13 +1953,21 @@ export function registerTracker() {
     }
 
     async _onRender(context, options) {
-      await super._onRender(context, options);
+      const isOP2Layout = Boolean(
+        context &&
+        Object.prototype.hasOwnProperty.call(context, "hasScene") &&
+        Object.prototype.hasOwnProperty.call(context, "combatTabs")
+      );
+      // The custom OP2 templates do not provide the native CombatTracker
+      // context/parts expected by super._onRender. Run the parent renderer only
+      // when the native Foundry parts are actually being rendered.
+      if (!isOP2Layout) await super._onRender(context, options);
       if (this._patCombatHeaderMenu) void closeCombatHeaderMenu(this);
       if (this._patCombatantContextMenu?.element?.isConnected) closeParticipantContextMenu(this);
       this._syncOP2TabLayout();
 
       const combat = viewedCombatFor(this);
-      if (isOP2TrackerView()) {
+      if (isOP2Layout) {
         const markerCombat = this._patDisplayedCombat
           ?? (activeScene() ? (isMirrorCombat(combat) ? combat : null) : combat);
         refreshActivePhaseTurnMarkers(markerCombat);
@@ -1844,7 +2049,7 @@ export function registerTracker() {
         const action = button.dataset.patAction;
         const combat = this._patDisplayedCombat ?? viewedCombatFor(this);
         const scene = combat
-          ? isMirrorCombat(combat) ? actionSceneForCombat(combat) : null
+          ? isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null
           : activeScene();
         const uuid = button.dataset.participantUuid;
 
@@ -1866,15 +2071,7 @@ export function registerTracker() {
               await linkedScene.view();
             }
 
-            const availableCombat = (this.combats ?? []).find(entry => entry.id === nextCombat.id);
-            if (!availableCombat) {
-              throw new Error("O Combat selecionado não está disponível no Combat Tracker da Scene atual.");
-            }
-
-            const viewedCombat = await this._onCombatCycle(event, button);
-            if (!viewedCombat || viewedCombat.id !== nextCombat.id) {
-              throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
-            }
+            await selectCombatThroughNativeCycle(this, event, button, nextCombat);
 
             const nextMode = trackerPresentationForCombat(nextCombat);
 
@@ -1947,13 +2144,25 @@ export function registerTracker() {
             ?? viewedCombatFor(this)
             ?? nativeCombatForTracker(this);
           const selectedScene = selectedEncounter
-            ? isMirrorCombat(selectedEncounter) ? actionSceneForCombat(selectedEncounter) : null
+            ? isMirrorCombat(selectedEncounter) ? actionSceneForCombat(selectedEncounter, true) : null
             : activeScene();
 
           try {
             if (action === "start-combat") {
               if (selectedScene) {
-                ui.notifications.info("A Cena de Ação já está ativa.");
+                if (selectedScene.system.ativa) {
+                  // A stale Start button can outlive the Scene update in a
+                  // pending render. Re-render from source state instead of
+                  // reporting an error to the user.
+                  scheduleTrackerRender(0);
+                  ui.notifications.info("A Cena de Ação já está ativa.");
+                } else if (typeof game.op2?.iniciarCena === "function") {
+                  await game.op2.iniciarCena(selectedScene);
+                  await selectedScene.setFlag(MODULE_ID, "preparedForRestart", false);
+                  scheduleTrackerRender(0);
+                } else {
+                  throw new Error("A função de início da Cena de Ação não está disponível.");
+                }
               } else if (selectedEncounter && !isMirrorCombat(selectedEncounter)) {
                 await startNativeCombat(selectedEncounter);
               }
@@ -2036,6 +2245,9 @@ export function registerTracker() {
                 const key = action === "toggle-hidden" ? "hidden" : "defeated";
                 await combatant.update({ [key]: !Boolean(combatant[key]) });
               }
+              if (action === "toggle-defeated" && combatant.defeated) {
+                await advanceNativeCombatPhaseIfComplete(nativeCombat);
+              }
               scheduleTrackerRender(0);
             } catch (error) {
               console.error(MODULE_ID + " | falha ao alterar estado do Combatant nativo", { action, combatantId, error });
@@ -2112,6 +2324,11 @@ export function registerTracker() {
       // until pointerup and suppress it if the pointer moved or dragstart fired.
       root.addEventListener("pointerdown", event => {
         if (event.button !== 0 || !(event.target instanceof Element)) return;
+        if (event.target.closest('.pat-combatant-drag-region[draggable="true"]')) {
+          this._patPendingRowActivation = null;
+          event.stopPropagation();
+          return;
+        }
         const row = event.target.closest('.pat-combatant[data-pat-source="native-combat"]');
         if (!row || event.target.closest("button, a, input")) return;
         this._patPendingRowActivation = {
@@ -2156,11 +2373,17 @@ export function registerTracker() {
       });
 
       root.addEventListener("dragstart", event => {
-        const row = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
+        const dragRegion = event.target instanceof Element
+          ? event.target.closest('.pat-combatant-drag-region[draggable="true"]')
+          : null;
+        const row = dragRegion?.closest("[data-pat-participant]") ?? null;
         if (row && this._patPendingRowActivation?.row === row) {
           this._patPendingRowActivation.dragged = true;
         }
         if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
+        // Keep the tracker drag gesture inside its own UI; it is phase ordering,
+        // not a Foundry canvas/token drag operation.
+        event.stopPropagation();
         if (!game.user.isGM || !event.dataTransfer || !isOP2TrackerView()) return;
         event.dataTransfer.setData("text/plain", JSON.stringify({
           uuid: row.dataset.participantUuid,
@@ -2175,6 +2398,7 @@ export function registerTracker() {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
         if (!zone || !game.user.isGM || !isOP2TrackerView()) return;
         event.preventDefault();
+        event.stopPropagation();
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
         zone.classList.add("is-drop-target");
       });
@@ -2186,6 +2410,7 @@ export function registerTracker() {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
         if (!zone || !game.user.isGM || !isOP2TrackerView()) return;
         event.preventDefault();
+        event.stopPropagation();
         zone.classList.remove("is-drop-target");
         const payload = parsePayload(event);
         if (!payload) return;
@@ -2204,7 +2429,7 @@ export function registerTracker() {
         if (nativeCombat) {
           await saveNativeCombatMove(nativeCombat, payload.uuid, targetPhase, index);
         } else {
-          const scene = activeScene() ?? actionSceneForCombat(viewedCombatFor(this));
+          const scene = activeScene() ?? actionSceneForCombat(viewedCombatFor(this), true);
           if (scene) await saveMove(scene, payload, targetPhase, index);
         }
       });

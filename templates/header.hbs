@@ -18,21 +18,10 @@
         </button>
         <button
           type="button"
-          class="pat-header-control"
-          data-action="createCombat"
-          title="Create Combat"
-          aria-label="Create Combat">
-          <i class="fa-solid fa-plus"></i>
-        </button>
-      {{/if}}
-
-      {{#if canControl}}
-        <button
-          type="button"
-          class="pat-header-control"
+          class="pat-header-control pat-settings-control"
           data-action="trackerSettings"
-          title="Combat Tracker Settings"
-          aria-label="Combat Tracker Settings">
+          title="Configurações do Combat Tracker"
+          aria-label="Configurações do Combat Tracker">
           <i class="fa-solid fa-gear"></i>
         </button>
         <button
@@ -47,9 +36,19 @@
     </div>
   </div>
 
-  {{#if combatTabs.length}}
-    <nav class="pat-combat-selector-row" aria-label="Combates disponíveis">
-      <span class="pat-combat-selector-label">COMBATES</span>
+  <nav class="pat-combat-selector-row" aria-label="Combates disponíveis">
+    {{#if canControl}}
+      <button
+        type="button"
+        class="pat-header-control"
+        data-action="createCombat"
+        title="Create Combat"
+        aria-label="Create Combat">
+        <i class="fa-solid fa-plus"></i>
+      </button>
+    {{/if}}
+
+    {{#if combatTabs.length}}
       <div class="pat-combat-tabs">
         {{#each combatTabs as |combat|}}
           <button
@@ -64,30 +63,22 @@
           </button>
         {{/each}}
       </div>
-    </nav>
-  {{/if}}
+    {{else}}
+      <div class="pat-combat-tabs pat-combat-tabs--empty"></div>
+    {{/if}}
+
+  </nav>
 
   {{#if hasScene}}
     <div class="pat-round-panel">
-      {{#if isNativeCombat}}
-        <div class="pat-round-number">
-          <span>RODADA</span>
-          <strong>{{round}}</strong>
-        </div>
-        <div class="pat-current-phase">
-          <span>FASE ATUAL · {{currentPhaseLabel}}</span>
-          <strong>Vez: {{currentTurnLabel}}</strong>
-        </div>
-      {{else}}
-        <div class="pat-round-number">
-          <span>RODADA</span>
-          <strong>{{round}}</strong>
-        </div>
-        <div class="pat-current-phase">
-          <span>FASE ATUAL</span>
-          <strong>{{currentPhaseLabel}}</strong>
-        </div>
-      {{/if}}
+      <div class="pat-round-number">
+        <span>RODADA</span>
+        <strong>{{round}}</strong>
+      </div>
+      <div class="pat-current-phase">
+        <span>FASE ATUAL</span>
+        <strong>{{currentPhaseLabel}}</strong>
+      </div>
     </div>
   {{else}}
     <div class="pat-empty-state">Aguardando uma Cena de Ação ou um combate do Foundry</div>
