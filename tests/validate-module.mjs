@@ -102,6 +102,7 @@ const checks = [
   [!tracker.includes("pat-op2-injected-header") && !tracker.includes("pat-op2-injected-view"), "OP2 content no longer replaces or injects into the native CombatTracker header and parts"],
   [header.includes('class="pat-header"') && header.includes("pat-brand-mark") && header.includes("pat-round-panel"), "original OP2 header branding, round and phase layout are retained"],
   [header.includes('class="pat-brand-name" title="{{brandName}}">{{brandName}}</span>') && tracker.includes('brandName: scene.name || "ACTION TRACKER"'), "Action Scene name replaces ACTION TRACKER in the brand line"],
+  [css.includes(".pat-brand-name") && css.slice(css.lastIndexOf(".pat-brand-name {"), css.indexOf("}", css.lastIndexOf(".pat-brand-name {"))).includes("text-transform: uppercase;"), "brand and Action Scene titles are always displayed in uppercase"],
   [tracker.includes('brandName: "ACTION TRACKER"') && tracker.includes('sceneName: combat?.name ?? "Combate improvisado"') && tracker.includes('sceneName: combat?.name ?? "Cena de Ação indisponível"'), "native and no-Action-Scene contexts keep the ACTION TRACKER brand"],
   [!template.includes("pat-scene-name") && !css.includes(".pat-scene-name"), "standalone Action Scene title row is removed from the tracker body"],
   [tracker.includes('brandName: scene.name || "ACTION TRACKER"') && !tracker.includes("currentTurnLabel:"), "scene brand title does not restore an individual current-turn label"],
