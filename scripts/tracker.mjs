@@ -846,35 +846,39 @@ export function registerTracker() {
     async _prepareContext(options) {
       if (!isOP2TrackerView()) return super._prepareContext(options);
 
-      // Prefer the Action Scene when one is active. Otherwise adapt the Combat
-      // currently selected in Foundry to the Paranormal Tracker's compact layout.
+      // A conventional Combat explicitly selected in Foundry takes priority
+      // over an unrelated active Action Scene. This is what makes improvised
+      // Combats independent encounters rather than borrowed Scene data.
+      const viewed = viewedCombatFor(this);
       const scene = activeScene();
-      const mirror = scene
+      const selectedNativeCombat = viewed && !isMirrorCombat(viewed) ? viewed : null;
+      const nativeCombat = selectedNativeCombat
+        ?? (!scene ? nativeCombatForTracker(this) : null);
+      const mirror = !nativeCombat && scene
         ? [...(game.combats ?? [])].find(entry =>
             isMirrorCombat(entry) &&
             entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
           ) ?? null
         : null;
-      const nativeCombat = scene ? null : nativeCombatForTracker(this);
 
       let context;
-      if (scene) {
-        context = prepareContext(scene, mirror);
-        this._patDisplayedCombat = mirror;
-        context.combatTabs = (this.combats ?? []).filter(isMirrorCombat).map((entry, index) => ({
-          id: entry.id,
-          label: String(index + 1),
-          isViewed: entry.id === mirror?.id,
-          title: entry.name ?? ("Combate " + (index + 1)),
-          mode: trackerViewMode()
-        }));
-      } else if (nativeCombat) {
+      if (nativeCombat) {
         context = prepareNativeCombatContext(nativeCombat);
         this._patDisplayedCombat = nativeCombat;
         context.combatTabs = (this.combats ?? []).filter(entry => !isMirrorCombat(entry)).map((entry, index) => ({
           id: entry.id,
           label: String(index + 1),
           isViewed: entry.id === nativeCombat.id,
+          title: entry.name ?? ("Combate " + (index + 1)),
+          mode: trackerViewMode()
+        }));
+      } else if (scene) {
+        context = prepareContext(scene, mirror);
+        this._patDisplayedCombat = mirror;
+        context.combatTabs = (this.combats ?? []).filter(isMirrorCombat).map((entry, index) => ({
+          id: entry.id,
+          label: String(index + 1),
+          isViewed: entry.id === mirror?.id,
           title: entry.name ?? ("Combate " + (index + 1)),
           mode: trackerViewMode()
         }));
