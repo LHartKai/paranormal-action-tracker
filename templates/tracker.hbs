@@ -14,7 +14,7 @@
         <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
           {{#each phase.participants as |participant|}}
             <div
-              class="pat-combatant combatant {{#if participant.isCurrent}}is-current{{/if}} {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
+              class="pat-combatant {{#if participant.isCurrent}}is-current{{/if}} {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
               data-pat-participant
               data-pat-source="{{#if @root.isNativeCombat}}native-combat{{else}}action-scene{{/if}}"
               data-participant-uuid="{{participant.uuid}}"
