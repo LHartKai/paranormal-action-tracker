@@ -112,15 +112,10 @@ async function deactivateMirrors(preserveScene = null) {
     }
 
     // system.op2.encerrarCenaAcao() only sets system.ativa=false; it does not
-    // call Combat.endCombat(). Empty the compatibility mirror here so ending
-    // an Action Scene from its own menu cannot leave a stale, restartable
-    // Combat in the OP2 selector. A deliberate round-one rewind is preserved
-    // above by the preparedForRestart flag.
-    const combatantIds = [...(combat.combatants ?? [])].map(entry => entry.id);
-    if (combatantIds.length) {
-      await combat.deleteEmbeddedDocuments("Combatant", combatantIds);
-    }
-    if (combat.active) await combat.update({ active: false });
+    // call Combat.endCombat(). Delete the compatibility mirror entirely so
+    // the ended encounter disappears from both OP2 and the native tracker.
+    // A deliberate round-one rewind is preserved above by preparedForRestart.
+    await deleteMirrorWithoutEndingScene(combat);
   }
 }
 
