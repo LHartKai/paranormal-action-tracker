@@ -405,11 +405,10 @@ function getStatusIcons(actor) {
 async function toggleActed(scene, uuid) {
   if (!game.user?.isGM || !(scene.system.participantes ?? []).includes(uuid)) return;
   const current = scene.system.agiram ?? [];
-  const phase = scene.system.fase ?? "";
-  const hasActedThisPhase = current.some(entry => entry.ator === uuid && (entry.fase ?? "") === phase);
-  const next = hasActedThisPhase
-    ? current.filter(entry => !(entry.ator === uuid && (entry.fase ?? "") === phase))
-    : [...current, { ator: uuid, fase: phase }];
+  const hasActed = current.some(entry => entry.ator === uuid);
+  const next = hasActed
+    ? current.filter(entry => entry.ator !== uuid)
+    : [...current, { ator: uuid, fase: scene.system.fase ?? "" }];
   await scene.update({ "system.agiram": next });
 
   const mirror = [...(game.combats ?? [])].find(candidate =>
@@ -803,16 +802,15 @@ function activePhaseCombatantIds(combat) {
     if (!scene) return new Set();
     const phase = scene.system.fase;
     const participantUuids = new Set(phaseLayout(scene).phases[phase] ?? []);
-    const actedThisPhase = new Set(
-      (scene.system.agiram ?? [])
-        .filter(entry => (entry.fase ?? "") === phase)
-        .map(entry => entry.ator)
-    );
+    // OP2 has one standard action per participant per round. Once a
+    // participant acts in any phase, their turn marker must stay hidden in
+    // every later phase until the next round clears system.agiram.
+    const actedThisRound = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
     return new Set(
       [...(combat.combatants ?? [])]
         .filter(combatant => {
           const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-          return participantUuids.has(uuid) && !actedThisPhase.has(uuid);
+          return participantUuids.has(uuid) && !actedThisRound.has(uuid);
         })
         .map(combatant => combatant.id)
     );
