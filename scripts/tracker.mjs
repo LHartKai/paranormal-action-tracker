@@ -782,17 +782,6 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
     }
   }
 
-  const priorActive = Object.getOwnPropertyDescriptor(combat, "active");
-  try {
-    Object.defineProperty(combat, "active", {
-      configurable: true,
-      enumerable: false,
-      value: true
-    });
-  } catch (_) {
-    // v14's marker path reads the viewed Combat even when it is inactive.
-  }
-
   const phaseCombatantIds = activePhaseCombatantIds(combat);
   const combatantsByTokenId = new Map(
     [...(combat.combatants ?? [])]
@@ -822,8 +811,6 @@ function refreshActivePhaseTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
       }
     }
   } finally {
-    if (priorActive) Object.defineProperty(combat, "active", priorActive);
-    else delete combat.active;
     if (priorViewed) Object.defineProperty(encounters, "viewed", priorViewed);
     else delete encounters.viewed;
   }
@@ -834,17 +821,11 @@ function refreshFoundryNativeTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   const encounters = game?.combats;
   if (!encounters) return;
   const priorViewed = Object.getOwnPropertyDescriptor(encounters, "viewed");
-  const priorActive = Object.getOwnPropertyDescriptor(combat, "active");
   try {
     Object.defineProperty(encounters, "viewed", {
       configurable: true,
       enumerable: false,
       value: combat
-    });
-    Object.defineProperty(combat, "active", {
-      configurable: true,
-      enumerable: false,
-      value: true
     });
     for (const token of canvas.tokens?.placeables ?? []) {
       token._refreshTurnMarker?.();
@@ -852,8 +833,6 @@ function refreshFoundryNativeTurnMarkers(combat = viewedCombatFor(ui?.combat)) {
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível restaurar o marcador nativo do Foundry.", error);
   } finally {
-    if (priorActive) Object.defineProperty(combat, "active", priorActive);
-    else delete combat.active;
     if (priorViewed) Object.defineProperty(encounters, "viewed", priorViewed);
     else delete encounters.viewed;
   }
