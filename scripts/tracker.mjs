@@ -145,15 +145,17 @@ function isOP2TrackerView(combat = null) {
     : trackerViewMode() === "op2";
 }
 
-function actionSceneForCombat(combat) {
+function actionSceneForCombat(combat, includePrepared = false) {
   if (!isMirrorCombat(combat)) return null;
   const uuid = combat.getFlag(MODULE_ID, "sourceSceneUuid");
   if (!uuid) return null;
   try {
     const scene = fromUuidSync(uuid);
-    return scene?.type === "cena-acao" && scene.system?.tipo === "combate" && scene.system?.ativa
-      ? scene
-      : null;
+    if (scene?.type !== "cena-acao" || scene.system?.tipo !== "combate") return null;
+    const hasCombatants = (combat.combatants?.size ?? [...(combat.combatants ?? [])].length) > 0;
+    // Previous Round at round one returns this scene to setup. Its mirror keeps
+    // the roster so the tracker can show Start Combat and restart the same scene.
+    return scene.system?.ativa || (includePrepared && hasCombatants) ? scene : null;
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação do Combat espelhado.", error);
     return null;
@@ -1178,7 +1180,7 @@ function combatsForTracker(tracker) {
     if (!combat?.id) return;
     // Ended OP2 mirrors can remain as empty Combat documents. They are not
     // selectable encounters once their Action Scene is inactive.
-    if (isMirrorCombat(combat) && !actionSceneForCombat(combat)) return;
+    if (isMirrorCombat(combat) && !actionSceneForCombat(combat, true)) return;
     entries.set(combat.id, combat);
   };
   for (const combat of tracker?.combats ?? []) add(combat);
@@ -1266,7 +1268,9 @@ function prepareContext(scene, combat) {
     canControl: game.user.isGM,
     sceneName: scene.name,
     round: scene.system.rodada,
-    currentPhaseLabel: PHASE_LABELS[scene.system.fase] ?? "Fase não identificada",
+    currentPhaseLabel: scene.system.ativa
+      ? PHASE_LABELS[scene.system.fase] ?? "Fase não identificada"
+      : "Não iniciado",
     isFirstPhase: scene.system.fase === PHASES[0].key,
     isLastPhase: scene.system.fase === PHASES[PHASES.length - 1].key,
     isFirstRound: Number(scene.system.rodada) <= 1,
@@ -1394,7 +1398,7 @@ export function registerTracker() {
     const selectedMirrorCombat = isMirrorCombat(displayedCombat) ? displayedCombat : null;
     const scene = selectedIndependentCombat
       ? null
-      : actionSceneForCombat(selectedMirrorCombat) ?? activeScene();
+      : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene();
 
     let targetCombat = selectedIndependentCombat ?? selectedMirrorCombat;
     if (scene && !targetCombat) {
@@ -1511,14 +1515,14 @@ export function registerTracker() {
       const viewedCandidate = this._patDisplayedCombat ?? this._patCombatForPartsRender ?? viewedCombatFor(this);
       // An ended OP2 mirror may remain as an empty Combat document in the
       // world collection. Do not keep rendering its old Action Scene roster.
-      const viewed = isMirrorCombat(viewedCandidate) && !actionSceneForCombat(viewedCandidate)
+      const viewed = isMirrorCombat(viewedCandidate) && !actionSceneForCombat(viewedCandidate, true)
         ? null
         : viewedCandidate;
       const selectedNativeCombat = viewed && !isMirrorCombat(viewed) ? viewed : null;
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
         ? null
-        : actionSceneForCombat(selectedMirrorCombat) ?? activeScene();
+        : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene();
       const nativeCombat = selectedNativeCombat
         ?? (!scene ? nativeCombatForTracker(this) : null);
       const mirror = !nativeCombat
@@ -1698,7 +1702,7 @@ export function registerTracker() {
       const currentScene = () => {
         const viewed = tracker._patDisplayedCombat ?? viewedCombatFor(tracker);
         return viewed
-          ? isMirrorCombat(viewed) ? actionSceneForCombat(viewed) : null
+          ? isMirrorCombat(viewed) ? actionSceneForCombat(viewed, true) : null
           : activeScene();
       };
       const currentUuid = target => participantUuid(target);
@@ -1932,7 +1936,7 @@ export function registerTracker() {
         const action = button.dataset.patAction;
         const combat = this._patDisplayedCombat ?? viewedCombatFor(this);
         const scene = combat
-          ? isMirrorCombat(combat) ? actionSceneForCombat(combat) : null
+          ? isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null
           : activeScene();
         const uuid = button.dataset.participantUuid;
 
@@ -2035,13 +2039,19 @@ export function registerTracker() {
             ?? viewedCombatFor(this)
             ?? nativeCombatForTracker(this);
           const selectedScene = selectedEncounter
-            ? isMirrorCombat(selectedEncounter) ? actionSceneForCombat(selectedEncounter) : null
+            ? isMirrorCombat(selectedEncounter) ? actionSceneForCombat(selectedEncounter, true) : null
             : activeScene();
 
           try {
             if (action === "start-combat") {
               if (selectedScene) {
-                ui.notifications.info("A Cena de Ação já está ativa.");
+                if (selectedScene.system.ativa) {
+                  ui.notifications.info("A Cena de Ação já está ativa.");
+                } else if (typeof game.op2?.iniciarCena === "function") {
+                  await game.op2.iniciarCena(selectedScene);
+                } else {
+                  throw new Error("A função de início da Cena de Ação não está disponível.");
+                }
               } else if (selectedEncounter && !isMirrorCombat(selectedEncounter)) {
                 await startNativeCombat(selectedEncounter);
               }
@@ -2297,7 +2307,7 @@ export function registerTracker() {
         if (nativeCombat) {
           await saveNativeCombatMove(nativeCombat, payload.uuid, targetPhase, index);
         } else {
-          const scene = activeScene() ?? actionSceneForCombat(viewedCombatFor(this));
+          const scene = activeScene() ?? actionSceneForCombat(viewedCombatFor(this), true);
           if (scene) await saveMove(scene, payload, targetPhase, index);
         }
       });
