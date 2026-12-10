@@ -1005,14 +1005,14 @@
   font-size: 0.64rem;
 }
 .pat-brand-name {
-  font-size: 0.69rem;
+  font-size: 0.72rem;
   letter-spacing: 0.075em;
 }
 .pat-header-controls {
   position: relative;
   display: grid !important;
-  grid-template-columns: max-content 1.58rem;
-  grid-template-rows: 1.58rem;
+  grid-template-columns: max-content 1.7rem;
+  grid-template-rows: 1.7rem;
   grid-template-areas: "mode settings";
   align-items: center;
   justify-content: end;
@@ -1025,20 +1025,20 @@
 }
 .pat-header-controls .pat-mode-button {
   grid-area: mode;
-  min-height: 1.58rem;
-  height: 1.58rem;
-  padding: 0.1rem 0.38rem;
+  min-height: 1.7rem;
+  height: 1.7rem;
+  padding: 0.11rem 0.4rem;
   font-size: 0.69rem;
 }
 .pat-header-controls .pat-settings-control {
   grid-area: settings;
-  width: 1.58rem;
-  min-width: 1.58rem;
-  max-width: 1.58rem;
-  height: 1.58rem;
-  min-height: 1.58rem;
-  max-height: 1.58rem;
-  flex: 0 0 1.58rem;
+  width: 1.7rem;
+  min-width: 1.7rem;
+  max-width: 1.7rem;
+  height: 1.7rem;
+  min-height: 1.7rem;
+  max-height: 1.7rem;
+  flex: 0 0 1.7rem;
 }
 .pat-header-controls .pat-combat-menu-trigger {
   position: absolute !important;
@@ -1046,13 +1046,13 @@
   right: 0;
   z-index: 2;
   display: inline-grid;
-  width: 1.58rem;
-  min-width: 1.58rem;
-  max-width: 1.58rem;
-  height: 1.58rem;
-  min-height: 1.58rem;
-  max-height: 1.58rem;
-  flex: 0 0 1.58rem;
+  width: 1.7rem;
+  min-width: 1.7rem;
+  max-width: 1.7rem;
+  height: 1.7rem;
+  min-height: 1.7rem;
+  max-height: 1.7rem;
+  flex: 0 0 1.7rem;
   box-sizing: border-box;
   place-items: center;
   margin: 0;
@@ -1063,29 +1063,29 @@
   transform: none;
 }
 .pat-combat-selector-row {
-  min-height: 1.58rem;
-  padding: 0 1.72rem 0 0;
+  min-height: 1.7rem;
+  padding: 0 1.84rem 0 0;
   box-sizing: border-box;
   gap: 0.18rem;
 }
 .pat-combat-selector-row > .pat-create-combat-control {
-  width: 1.58rem;
-  height: 1.58rem;
-  min-width: 1.58rem;
-  min-height: 1.58rem;
-  flex: 0 0 1.58rem;
+  width: 1.7rem;
+  height: 1.7rem;
+  min-width: 1.7rem;
+  min-height: 1.7rem;
+  flex: 0 0 1.7rem;
 }
 .pat-combat-tabs {
   gap: 0.14rem;
 }
 .pat-combat-tab {
   min-width: 1.48rem;
-  height: 1.58rem;
+  height: 1.7rem;
   padding: 0 0.24rem;
   font-size: 0.69rem;
 }
 .pat-combat-tabs--empty {
-  min-height: 1.58rem;
+  min-height: 1.7rem;
 }
 .pat-round-panel {
   margin-top: 0.02rem;
