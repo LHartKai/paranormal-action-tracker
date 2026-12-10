@@ -1297,6 +1297,21 @@ export function registerTracker() {
             await toggleNativeCombatActed(nativeCombat, combatantId);
             return;
           }
+          if (action === "remove-native") {
+            const confirmed = await foundry.applications.api.DialogV2.confirm({
+              window: { title: "Remover combatente" },
+              content: "<p>Remover <strong>" +
+                foundry.utils.escapeHTML(combatant.name ?? "este combatente") +
+                "</strong> deste combate?</p>",
+              rejectClose: false,
+              modal: true
+            });
+            if (confirmed) {
+              await nativeCombat.deleteEmbeddedDocuments("Combatant", [combatantId]);
+              scheduleTrackerRender(0);
+            }
+            return;
+          }
           if (action === "toggle-hidden" || action === "toggle-defeated") {
             const key = action === "toggle-hidden" ? "hidden" : "defeated";
             try {
