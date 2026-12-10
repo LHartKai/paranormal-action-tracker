@@ -89,14 +89,38 @@ function combatantDataFor(scene, uuid, actor, round) {
   return data;
 }
 
-async function deactivateMirrors() {
+async function deactivateMirrors(preserveScene = null) {
   const mirrors = [...(game.combats ?? [])].filter(candidate =>
     candidate.getFlag(MODULE_ID, "source") === "action-scene-mirror"
   );
   for (const combat of mirrors) {
+    const sceneUuid = combat.getFlag(MODULE_ID, "sourceSceneUuid");
+    let scene = null;
+    try {
+      if (sceneUuid) scene = fromUuidSync(sceneUuid);
+    } catch (error) {
+      console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação do espelho durante a limpeza.", error);
+    }
+
+    if (scene?.uuid === preserveScene?.uuid || scene?.system?.ativa) continue;
+
+    const hasCombatants = (combat.combatants?.size ?? [...(combat.combatants ?? [])].length) > 0;
+    const preparedForRestart = scene?.getFlag?.(MODULE_ID, "preparedForRestart") === true;
+    if (preparedForRestart && hasCombatants) {
+      if (combat.active) await combat.update({ active: false });
+      continue;
+    }
+
+    // system.op2.encerrarCenaAcao() only sets system.ativa=false; it does not
+    // call Combat.endCombat(). Empty the compatibility mirror here so ending
+    // an Action Scene from its own menu cannot leave a stale, restartable
+    // Combat in the OP2 selector. A deliberate round-one rewind is preserved
+    // above by the preparedForRestart flag.
+    const combatantIds = [...(combat.combatants ?? [])].map(entry => entry.id);
+    if (combatantIds.length) {
+      await combat.deleteEmbeddedDocuments("Combatant", combatantIds);
+    }
     if (combat.active) await combat.update({ active: false });
-    // The world-wide tracker view preference is stored in game settings and is
-    // intentionally unaffected when an Action Scene ends.
   }
 }
 
@@ -277,9 +301,13 @@ export async function syncCombatMirror() {
   syncing = true;
   try {
     const scene = activeActionScene();
-    if (!scene) {
-      await deactivateMirrors();
-      return null;
+    await deactivateMirrors(scene);
+    if (!scene) return null;
+
+    // A Scene can be restarted from the system's own controls as well as from
+    // this tracker. Once it is active again, it is no longer a prepared rewind.
+    if (scene.getFlag?.(MODULE_ID, "preparedForRestart") === true) {
+      await scene.setFlag(MODULE_ID, "preparedForRestart", false);
     }
 
     const round = Math.max(1, Number(scene.system.rodada) || 1);
