@@ -80,15 +80,6 @@
 .pat-empty-state { color: var(--color-text-light-4, #aaa); font-size: 0.8rem; }
 
 .pat-round-scroll { display: flex; flex-direction: column; gap: 0.48rem; padding: 0.62rem; }
-.pat-scene-name {
-  overflow: hidden;
-  padding: 0.1rem 0.1rem 0.25rem;
-  color: var(--color-text-light-3, #bbb);
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .pat-phase {
   overflow: hidden;
   border: 1px solid var(--color-border-light-2, #5b5050);
@@ -743,12 +734,6 @@
 .pat-round-scroll {
   gap: 0.3rem;
   padding: 0.4rem 0.28rem 0.48rem;
-}
-.pat-scene-name {
-  margin: 0;
-  padding: 0.02rem 0.04rem 0.04rem;
-  font-size: 0.68rem;
-  line-height: 1.1;
 }
 .pat-combatant-drag-region {
   gap: 0.42rem;
