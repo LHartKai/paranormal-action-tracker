@@ -302,45 +302,101 @@ async function panParticipant(tracker, uuid, scene = null) {
 }
 
 function removeCombatHeaderMenuDismissListeners(tracker) {
-  if (tracker?._patCombatHeaderMenuOutsideHandler) {
-    document.removeEventListener("pointerdown", tracker._patCombatHeaderMenuOutsideHandler, true);
-    tracker._patCombatHeaderMenuOutsideHandler = null;
-  }
-  if (tracker?._patCombatHeaderMenuEscapeHandler) {
-    document.removeEventListener("keydown", tracker._patCombatHeaderMenuEscapeHandler, true);
-    tracker._patCombatHeaderMenuEscapeHandler = null;
+  for (const [property, type] of [
+    ["_patCombatHeaderMenuOutsideHandler", "pointerdown"],
+    ["_patCombatHeaderMenuClickHandler", "click"],
+    ["_patCombatHeaderMenuEscapeHandler", "keydown"]
+  ]) {
+    const handler = tracker?.[property];
+    if (!handler) continue;
+    document.removeEventListener(type, handler, true);
+    tracker[property] = null;
   }
 }
 
 async function closeCombatHeaderMenu(tracker) {
   const menu = tracker?._patCombatHeaderMenu;
-  if (!menu) {
-    removeCombatHeaderMenuDismissListeners(tracker);
-    return;
-  }
   tracker._patCombatHeaderMenu = null;
   removeCombatHeaderMenuDismissListeners(tracker);
+  if (!menu) return;
+
+  // ContextMenu is a lightweight DOM widget rather than an ApplicationV2.
+  // Remove the rendered node synchronously so outside-click dismissal never
+  // waits on an animation or a non-existent Application close lifecycle.
+  const element = menu.element;
   try {
-    await menu.close({ animate: false });
+    const closing = menu.close?.({ animate: false });
+    closing?.catch?.(error => console.warn(MODULE_ID + " | falha ao finalizar o menu contextual.", error));
   } catch (error) {
-    console.warn(MODULE_ID + " | falha ao fechar menu contextual do combate.", error);
+    console.warn(MODULE_ID + " | falha ao finalizar o menu contextual.", error);
   }
+  element?.remove();
 }
 
 function installCombatHeaderMenuDismissListeners(tracker, trigger, menu) {
   removeCombatHeaderMenuDismissListeners(tracker);
-  tracker._patCombatHeaderMenuOutsideHandler = event => {
-    const target = event.target;
-    if (menu.element?.contains(target) || trigger.contains(target)) return;
+  const isInside = target => Boolean(
+    target instanceof Node &&
+    (menu.element?.contains(target) || trigger?.contains(target))
+  );
+  const dismissOutside = event => {
+    if (isInside(event.target)) return;
     void closeCombatHeaderMenu(tracker);
   };
+  tracker._patCombatHeaderMenuOutsideHandler = dismissOutside;
+  tracker._patCombatHeaderMenuClickHandler = dismissOutside;
   tracker._patCombatHeaderMenuEscapeHandler = event => {
     if (event.key !== "Escape") return;
     event.preventDefault();
     void closeCombatHeaderMenu(tracker);
   };
   document.addEventListener("pointerdown", tracker._patCombatHeaderMenuOutsideHandler, true);
+  document.addEventListener("click", tracker._patCombatHeaderMenuClickHandler, true);
   document.addEventListener("keydown", tracker._patCombatHeaderMenuEscapeHandler, true);
+}
+
+function removeParticipantContextMenuDismissListeners(tracker) {
+  for (const [property, type] of [
+    ["_patParticipantMenuOutsideHandler", "pointerdown"],
+    ["_patParticipantMenuClickHandler", "click"],
+    ["_patParticipantMenuEscapeHandler", "keydown"]
+  ]) {
+    const handler = tracker?.[property];
+    if (!handler) continue;
+    document.removeEventListener(type, handler, true);
+    tracker[property] = null;
+  }
+}
+
+function closeParticipantContextMenu(tracker) {
+  const menu = tracker?._patCombatantContextMenu;
+  removeParticipantContextMenuDismissListeners(tracker);
+  if (!menu?.element) return;
+  try {
+    const closing = menu.close?.({ animate: false });
+    closing?.catch?.(error => console.warn(MODULE_ID + " | falha ao finalizar menu de participante.", error));
+  } catch (error) {
+    console.warn(MODULE_ID + " | falha ao finalizar menu de participante.", error);
+  }
+  menu.element.remove();
+}
+
+function installParticipantContextMenuDismissListeners(tracker, menu) {
+  removeParticipantContextMenuDismissListeners(tracker);
+  const dismissOutside = event => {
+    if (menu.element?.contains(event.target)) return;
+    closeParticipantContextMenu(tracker);
+  };
+  tracker._patParticipantMenuOutsideHandler = dismissOutside;
+  tracker._patParticipantMenuClickHandler = dismissOutside;
+  tracker._patParticipantMenuEscapeHandler = event => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closeParticipantContextMenu(tracker);
+  };
+  document.addEventListener("pointerdown", tracker._patParticipantMenuOutsideHandler, true);
+  document.addEventListener("click", tracker._patParticipantMenuClickHandler, true);
+  document.addEventListener("keydown", tracker._patParticipantMenuEscapeHandler, true);
 }
 
 function contextRow(target) {
@@ -1501,6 +1557,7 @@ export function registerTracker() {
 
       const renderMenu = menu.render.bind(menu);
       menu.render = async (target, renderOptions = {}) => {
+        closeParticipantContextMenu(this);
         await renderMenu(target, renderOptions);
         menu.element?.classList.add("pat-combatant-context-menu");
         constrainContextMenuToViewport(
@@ -1509,6 +1566,7 @@ export function registerTracker() {
           renderOptions.event,
           "cursor"
         );
+        installParticipantContextMenuDismissListeners(this, menu);
       };
       this._patCombatantContextMenu = menu;
     }
@@ -1702,6 +1760,8 @@ export function registerTracker() {
 
     async _onRender(context, options) {
       await super._onRender(context, options);
+      if (this._patCombatHeaderMenu) void closeCombatHeaderMenu(this);
+      if (this._patCombatantContextMenu?.element?.isConnected) closeParticipantContextMenu(this);
       this._syncOP2TabLayout();
 
       const combat = viewedCombatFor(this);
