@@ -465,24 +465,32 @@ function getStatusIcons(actor) {
 
 async function advanceActionScenePhaseIfComplete(scene) {
   if (!game.user?.isGM || !scene?.system?.ativa || AUTO_ADVANCE_PENDING.has(scene)) return false;
-  const phase = scene.system.fase;
-  if (!PHASE_LABELS[phase] || typeof game.op2?.avancarCena !== "function") return false;
+  if (!PHASE_LABELS[scene.system.fase] || typeof game.op2?.avancarCena !== "function") return false;
 
-  const participants = phaseLayout(scene).phases[phase] ?? [];
-  if (!participants.length) return false;
-
-  const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
-  const complete = participants.every(uuid => {
-    if (acted.has(uuid)) return true;
-    const actor = resolveActor(uuid, scene);
-    return getParticipantState(scene, uuid, actor).defeated;
-  });
-  if (!complete) return false;
-
+  const startingRound = Number(scene.system.rodada) || 0;
+  let transitions = 0;
   AUTO_ADVANCE_PENDING.add(scene);
   try {
-    await game.op2.avancarCena(scene);
-    return true;
+    // Empty phases and phases whose participants are all defeated are complete
+    // too. Skip them in sequence, then stop at the first phase with someone
+    // able to act or as soon as the OP2 system starts the next round.
+    while (transitions < PHASES.length && scene.system.ativa) {
+      const phase = scene.system.fase;
+      if (!PHASE_LABELS[phase]) break;
+      const participants = phaseLayout(scene).phases[phase] ?? [];
+      const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
+      const complete = participants.every(uuid => {
+        if (acted.has(uuid)) return true;
+        const actor = resolveActor(uuid, scene);
+        return getParticipantState(scene, uuid, actor).defeated;
+      });
+      if (!complete) break;
+
+      await game.op2.avancarCena(scene);
+      transitions += 1;
+      if ((Number(scene.system.rodada) || 0) !== startingRound) break;
+    }
+    return transitions > 0;
   } finally {
     AUTO_ADVANCE_PENDING.delete(scene);
   }
@@ -705,28 +713,33 @@ async function saveNativeCombatMove(combat, combatantId, targetPhase, targetInde
 
 async function advanceNativeCombatPhaseIfComplete(combat) {
   if (!game.user?.isGM || !combat?.started || AUTO_ADVANCE_PENDING.has(combat)) return false;
-  const layout = nativeCombatPhaseLayout(combat);
-  const phase = nativeCombatPhase(combat);
-  const combatantIds = layout.phases[phase] ?? [];
-  if (!combatantIds.length) return false;
-
-  const actedRecord = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
-  const acted = new Set(
-    actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
-      ? actedRecord.ids
-      : []
-  );
-  const combatantsById = new Map(layout.combatants.map(combatant => [combatant.id, combatant]));
-  const complete = combatantIds.every(id => {
-    const combatant = combatantsById.get(id);
-    return Boolean(combatant && (acted.has(id) || combatant.defeated));
-  });
-  if (!complete) return false;
-
+  const startingRound = Number(combat.round) || 0;
+  let transitions = 0;
   AUTO_ADVANCE_PENDING.add(combat);
   try {
-    await advanceNativeCombatPhase(combat);
-    return true;
+    // Skip empty/all-defeated phases, but never chain into a second round.
+    while (transitions < PHASES.length && combat.started) {
+      const layout = nativeCombatPhaseLayout(combat);
+      const phase = nativeCombatPhase(combat);
+      const combatantIds = layout.phases[phase] ?? [];
+      const actedRecord = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
+      const acted = new Set(
+        actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
+          ? actedRecord.ids
+          : []
+      );
+      const combatantsById = new Map(layout.combatants.map(combatant => [combatant.id, combatant]));
+      const complete = combatantIds.every(id => {
+        const combatant = combatantsById.get(id);
+        return Boolean(combatant && (acted.has(id) || combatant.defeated));
+      });
+      if (!complete) break;
+
+      await advanceNativeCombatPhase(combat);
+      transitions += 1;
+      if ((Number(combat.round) || 0) !== startingRound) break;
+    }
+    return transitions > 0;
   } finally {
     AUTO_ADVANCE_PENDING.delete(combat);
   }
