@@ -377,6 +377,15 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
   }
 
   if (key === "hidden") {
+    if (combatant && tracker?._onToggleHidden) {
+      // Align a stale mirror flag with the Action Scene state, then delegate
+      // to the same override used by the Foundry-native tracker button.
+      if (Boolean(combatant.hidden) !== current.hidden) {
+        await combatant.update({ hidden: current.hidden });
+      }
+      await tracker._onToggleHidden(combatant);
+    }
+
     const tokenDocuments = participantTokenDocuments(uuid, actor);
     for (const tokenDocument of tokenDocuments) {
       if (Boolean(tokenDocument.hidden) !== nextValue) {
