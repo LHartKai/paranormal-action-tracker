@@ -1007,6 +1007,8 @@
 .pat-brand-name {
   font-size: 0.72rem;
   letter-spacing: 0.075em;
+
+  text-transform: uppercase;
 }
 .pat-header-controls {
   position: relative;
