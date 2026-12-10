@@ -1403,7 +1403,7 @@ export function registerTracker() {
 
       // Preserve the native Combat Tracker's token interaction for improvised rows.
       // Phase/control buttons are excluded so their actions are not mistaken for row activation.
-      root.addEventListener("mousedown", event => {
+      root.addEventListener("pointerdown", event => {
         if (event.button !== 0) return;
         const row = event.target instanceof Element
           ? event.target.closest('.pat-combatant[data-pat-source="native-combat"]')
