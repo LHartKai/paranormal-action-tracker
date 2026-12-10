@@ -3,10 +3,20 @@
     <button
       type="button"
       class="pat-advance-button"
-      data-pat-action="{{#if isNativeCombat}}advance-native{{else}}advance{{/if}}"
+      data-pat-action="{{#if isNativeCombat}}{{#if isNativeStarted}}advance-native{{else}}start-native{{/if}}{{else}}advance{{/if}}"
       {{#unless canControl}}disabled{{/unless}}>
-      <i class="fa-solid fa-forward-step"></i>
-      {{#if isLastPhase}}Próxima rodada{{else}}Avançar fase{{/if}}
+      {{#if isNativeCombat}}
+        {{#if isNativeStarted}}
+          <i class="fa-solid fa-forward-step"></i>
+          {{#if isLastPhase}}Próxima rodada{{else}}Avançar fase{{/if}}
+        {{else}}
+          <i class="fa-solid fa-swords"></i>
+          Iniciar combate
+        {{/if}}
+      {{else}}
+        <i class="fa-solid fa-forward-step"></i>
+        {{#if isLastPhase}}Próxima rodada{{else}}Avançar fase{{/if}}
+      {{/if}}
     </button>
     {{#unless canControl}}
       <span class="pat-footer-note">Apenas o Mestre controla o avanço.</span>
