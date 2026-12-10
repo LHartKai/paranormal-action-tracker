@@ -1,8 +1,8 @@
 .pat-header {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.55rem 0.6rem 0.45rem;
+  gap: 0.52rem;
+  padding: 0.65rem 0.7rem 0.55rem;
   border-bottom: 1px solid var(--color-border-light-primary, #554747);
   background: linear-gradient(110deg, rgba(99, 18, 25, 0.2), transparent 72%);
 }
@@ -19,23 +19,23 @@
 }
 
 .pat-header-top { justify-content: space-between; gap: 0.4rem; }
-.pat-brand { gap: 0.45rem; min-width: 0; }
+.pat-brand { gap: 0.52rem; min-width: 0; }
 .pat-brand-mark {
   display: inline-grid;
   place-items: center;
-  width: 1.8rem;
-  height: 1.8rem;
+  width: 2.3rem;
+  height: 2.3rem;
   border: 1px solid #9c3438;
   border-radius: 3px;
   background: #541a20;
   color: #f0d6d1;
   font-weight: 800;
-  font-size: 0.68rem;
+  font-size: 0.74rem;
   letter-spacing: 0.04em;
 }
 .pat-brand-name {
   color: var(--color-text-light-1, #eee);
-  font-size: 0.7rem;
+  font-size: 0.77rem;
   font-weight: 800;
   letter-spacing: 0.12em;
   white-space: nowrap;
@@ -45,14 +45,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.35rem;
-  min-height: 1.75rem;
-  padding: 0.2rem 0.45rem;
+  gap: 0.4rem;
+  min-height: 1.95rem;
+  padding: 0.24rem 0.52rem;
   border: 1px solid var(--color-border-light-2, #655456);
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.18);
   color: var(--color-text-light-2, #ddd);
-  font-size: 0.67rem;
+  font-size: 0.73rem;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -60,31 +60,31 @@
 .pat-switch-button:hover { border-color: #b04a4f; background: rgba(117, 26, 33, 0.3); }
 
 .pat-round-panel {
-  gap: 0.65rem;
-  padding: 0.45rem 0.5rem;
+  gap: 0.75rem;
+  padding: 0.55rem 0.6rem;
   border-left: 3px solid #9b3039;
   background: rgba(0, 0, 0, 0.18);
 }
 .pat-round-number,
 .pat-current-phase { display: flex; flex-direction: column; min-width: 0; gap: 0.08rem; }
-.pat-round-number { min-width: 3rem; }
+.pat-round-number { min-width: 3.25rem; }
 .pat-round-number > span,
 .pat-current-phase > span {
   color: var(--color-text-light-5, #aaa);
-  font-size: 0.57rem;
+  font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.1em;
 }
-.pat-round-number strong { color: #f0d7d3; font-size: 1.15rem; line-height: 1; }
-.pat-current-phase strong { overflow: hidden; color: var(--color-text-light-1, #eee); font-size: 0.78rem; text-overflow: ellipsis; }
-.pat-empty-state { color: var(--color-text-light-4, #aaa); font-size: 0.72rem; }
+.pat-round-number strong { color: #f0d7d3; font-size: 1.3rem; line-height: 1; }
+.pat-current-phase strong { overflow: hidden; color: var(--color-text-light-1, #eee); font-size: 0.87rem; text-overflow: ellipsis; }
+.pat-empty-state { color: var(--color-text-light-4, #aaa); font-size: 0.8rem; }
 
-.pat-round-scroll { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.45rem; }
+.pat-round-scroll { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.55rem; }
 .pat-scene-name {
   overflow: hidden;
   padding: 0.1rem 0.1rem 0.25rem;
   color: var(--color-text-light-3, #bbb);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -97,23 +97,23 @@
 }
 .pat-phase.is-current { border-color: #9b3940; box-shadow: inset 2px 0 #9b3940; }
 .pat-phase-heading {
-  min-height: 1.9rem;
-  gap: 0.38rem;
-  padding: 0.3rem 0.45rem;
+  min-height: 2.1rem;
+  gap: 0.44rem;
+  padding: 0.36rem 0.52rem;
   user-select: none;
 }
-.pat-phase-indicator { width: 0.7rem; color: var(--color-text-light-4, #aaa); font-size: 0.58rem; text-align: center; }
-.pat-phase-title { flex: 1; color: var(--color-text-light-1, #eee); font-size: 0.75rem; font-weight: 700; }
+.pat-phase-indicator { width: 0.8rem; color: var(--color-text-light-4, #aaa); font-size: 0.65rem; text-align: center; }
+.pat-phase-title { flex: 1; color: var(--color-text-light-1, #eee); font-size: 0.84rem; font-weight: 700; }
 .pat-phase-count {
   display: inline-grid;
-  min-width: 1.25rem;
-  height: 1.2rem;
+  min-width: 1.4rem;
+  height: 1.35rem;
   place-items: center;
   padding: 0 0.25rem;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.08);
   color: var(--color-text-light-3, #ccc);
-  font-size: 0.65rem;
+  font-size: 0.72rem;
   font-weight: 700;
 }
 .pat-current-badge { color: #e4a3a4; font-size: 0.58rem; font-weight: 700; text-transform: uppercase; }
@@ -121,21 +121,21 @@
 .pat-phase--distancia .pat-phase-heading { border-left: 2px solid #4a82ad; }
 .pat-phase--corpo .pat-phase-heading { border-left: 2px solid #a34a43; }
 
-.pat-phase-list { display: flex; flex-direction: column; gap: 2px; padding: 0 0.3rem 0.3rem; }
-.pat-phase + .pat-phase { margin-top: 0.32rem; }
+.pat-phase-list { display: flex; flex-direction: column; gap: 3px; padding: 0 0.35rem 0.35rem; }
+.pat-phase + .pat-phase { margin-top: 0.4rem; }
 .pat-combatant {
-  min-height: 2.65rem;
-  gap: 0.38rem;
-  padding: 0.25rem 0.35rem;
+  min-height: 3.15rem;
+  gap: 0.4rem;
+  padding: 0.3rem 0.42rem;
   border: 1px solid transparent;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.035);
 }
-.pat-combatant[draggable="true"] { cursor: grab; }
-.pat-combatant[draggable="true"]:active { cursor: grabbing; }
+.pat-drag-handle[draggable="true"] { cursor: grab; }
+.pat-drag-handle[draggable="true"]:active { cursor: grabbing; }
 .pat-combatant:hover { border-color: var(--color-border-light-2, #65585a); background: rgba(255, 255, 255, 0.07); }
 .pat-combatant.is-dragging { opacity: 0.38; }
-.pat-drag-handle { width: 0.55rem; color: var(--color-text-light-5, #888); font-size: 0.7rem; text-align: center; }
+.pat-drag-handle { width: 0.65rem; color: var(--color-text-light-5, #888); font-size: 0.78rem; text-align: center; }
 .pat-drag-spacer { width: 0.55rem; }
 .pat-combatant-image {
   flex: 0 0 auto;
@@ -146,10 +146,10 @@
   object-fit: cover;
 }
 .pat-combatant-info { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 0.08rem; }
-.pat-combatant-name { overflow: hidden; color: var(--color-text-light-1, #eee); font-size: 0.73rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.pat-combatant-status { overflow: hidden; color: var(--color-text-light-5, #aaa); font-size: 0.6rem; text-overflow: ellipsis; white-space: nowrap; }
+.pat-combatant-name { overflow: hidden; color: var(--color-text-light-1, #eee); font-size: 0.82rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pat-combatant-status { overflow: hidden; color: var(--color-text-light-5, #aaa); font-size: 0.68rem; text-overflow: ellipsis; white-space: nowrap; }
 .pat-combatant-status.has-detail { color: #c5a6a4; }
-.pat-phase-empty { padding: 0.55rem 0.35rem; color: var(--color-text-light-5, #999); font-size: 0.65rem; font-style: italic; text-align: center; }
+.pat-phase-empty { padding: 0.62rem 0.4rem; color: var(--color-text-light-5, #999); font-size: 0.72rem; font-style: italic; text-align: center; }
 .pat-drop-hint { display: none; min-height: 1.7rem; align-items: center; justify-content: center; gap: 0.3rem; margin-top: 0.1rem; border: 1px dashed transparent; border-radius: 2px; color: var(--color-text-light-5, #999); font-size: 0.62rem; }
 .pat-phase-list.is-drop-target { outline: 1px dashed #9a464b; outline-offset: -2px; background: rgba(125, 34, 40, 0.12); }
 .pat-phase-list.is-drop-target .pat-drop-hint { display: flex; border-color: #9a464b; color: #e5b3b3; }
@@ -159,11 +159,11 @@
 .pat-no-scene strong { color: var(--color-text-light-2, #ddd); font-size: 0.78rem; }
 .pat-no-scene span { max-width: 18rem; font-size: 0.66rem; line-height: 1.4; }
 
-.pat-footer { padding: 0.45rem; border-top: 1px solid var(--color-border-light-primary, #554747); }
+.pat-footer { padding: 0.55rem; border-top: 1px solid var(--color-border-light-primary, #554747); }
 .pat-advance-button {
   display: flex;
   width: 100%;
-  min-height: 2.15rem;
+  min-height: 2.4rem;
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
@@ -257,8 +257,8 @@
 }
 .pat-combatant-control {
   display: inline-grid;
-  width: 1.25rem;
-  height: 1.45rem;
+  width: 1.4rem;
+  height: 1.6rem;
   flex: 0 0 auto;
   place-items: center;
   padding: 0;
@@ -266,7 +266,7 @@
   border-radius: 2px;
   background: transparent;
   color: var(--color-text-light-5, #888);
-  font-size: 0.67rem;
+  font-size: 0.74rem;
   cursor: pointer;
 }
 .pat-combatant-control:hover {
@@ -388,8 +388,8 @@
 }
 .pat-header-control {
   display: inline-grid;
-  width: 1.55rem;
-  height: 1.55rem;
+  width: 1.75rem;
+  height: 1.75rem;
   flex: 0 0 auto;
   place-items: center;
   padding: 0;
@@ -397,7 +397,7 @@
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.18);
   color: var(--color-text-light-2, #ddd);
-  font-size: 0.68rem;
+  font-size: 0.76rem;
   cursor: pointer;
 }
 .pat-header-control:hover {
@@ -406,17 +406,22 @@
   color: var(--color-text-light-1, #eee);
 }
 .pat-header-controls .pat-mode-button {
-  min-height: 1.55rem;
-  padding: 0.12rem 0.3rem;
-  font-size: 0.62rem;
+  min-height: 1.75rem;
+  padding: 0.15rem 0.36rem;
+  font-size: 0.7rem;
 }
 .pat-combat-selector-row {
   display: flex;
   width: 100%;
   min-width: 0;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.28rem;
   padding: 0.08rem 0.02rem 0.02rem;
+}
+.pat-combat-selector-row > .pat-header-control {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
 }
 .pat-combat-selector-label {
   flex: 0 0 auto;
@@ -427,10 +432,10 @@
 }
 .pat-combat-tabs {
   display: flex;
-  width: 100%;
+  width: auto;
   min-width: 0;
   max-width: 100%;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   align-items: center;
   gap: 0.16rem;
   overflow-x: auto;
@@ -440,8 +445,8 @@
 }
 .pat-combat-tab {
   display: inline-grid;
-  min-width: 1.4rem;
-  height: 1.55rem;
+  min-width: 1.55rem;
+  height: 1.75rem;
   flex: 0 0 auto;
   place-items: center;
   padding: 0 0.28rem;
@@ -449,7 +454,7 @@
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.18);
   color: var(--color-text-light-3, #ccc);
-  font-size: 0.62rem;
+  font-size: 0.7rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -475,6 +480,9 @@
   background: currentColor;
   content: "";
   opacity: 0.55;
+}
+.pat-combat-tabs--empty {
+  min-height: 1.75rem;
 }
 .pat-combat-menu-trigger {
   flex: 0 0 auto;
