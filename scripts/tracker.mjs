@@ -1478,5 +1478,37 @@ export function registerTracker() {
       scheduleTrackerRender(0);
     }
   });
+
+  const displayedCombatId = () => {
+    const tracker = ui?.combat;
+    return tracker?._patDisplayedCombat?.id ?? viewedCombatFor(tracker)?.id ?? null;
+  };
+  const refreshIfDisplayedCombat = combat => {
+    if (isOP2TrackerView() && combat?.id && combat.id === displayedCombatId()) {
+      scheduleTrackerRender(0);
+    }
+  };
+  Hooks.on("createCombat", combat => {
+    if (isOP2TrackerView() && (!displayedCombatId() || combat?.id === displayedCombatId())) {
+      scheduleTrackerRender(0);
+    }
+  });
+  Hooks.on("updateCombat", (combat, changes) => {
+    if (!hasAnyChange(changes, [
+      "name", "round", "turn", "active", "combatants",
+      `flags.${MODULE_ID}.improvisedPhaseLayout`,
+      `flags.${MODULE_ID}.improvisedCurrentPhase`,
+      `flags.${MODULE_ID}.improvisedActed`
+    ])) return;
+    refreshIfDisplayedCombat(combat);
+  });
+  Hooks.on("deleteCombat", combat => refreshIfDisplayedCombat(combat));
+  Hooks.on("createCombatant", combatant => refreshIfDisplayedCombat(combatant?.parent));
+  Hooks.on("deleteCombatant", combatant => refreshIfDisplayedCombat(combatant?.parent));
+  Hooks.on("updateCombatant", (combatant, changes) => {
+    if (!hasAnyChange(changes, ["name", "img", "texture", "initiative", "hidden", "defeated"])) return;
+    refreshIfDisplayedCombat(combatant?.parent);
+  });
+
   console.log(MODULE_ID + " | Combat Tracker alternativo registrado");
 }
