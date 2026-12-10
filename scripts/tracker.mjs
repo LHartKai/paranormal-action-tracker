@@ -1,5 +1,5 @@
 import {
-  syncCombatMirror, getMirrorCombatant
+  syncCombatMirror, getMirrorCombatant, importNativeParticipantStates
 } from "./combat-mirror.mjs";
 import {
   readParticipantState, writeParticipantState, deleteParticipantState
@@ -117,15 +117,19 @@ function isMirrorCombat(combat) {
   );
 }
 
-function trackerModeForCombat(combat) {
-  if (!isMirrorCombat(combat)) return "native";
-  return combat.getFlag(MODULE_ID, "trackerMode") === "native" ? "native" : "op2";
+function trackerViewMode() {
+  try {
+    return game.settings.get(MODULE_ID, "trackerView") === "native" ? "native" : "op2";
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível ler o modo global do tracker; usando OP2.", error);
+    return "op2";
+  }
 }
 
-function isOP2Combat(combat) {
-  return game.system?.id === SYSTEM_ID &&
-    isMirrorCombat(combat) &&
-    trackerModeForCombat(combat) === "op2";
+// The display mode is global for the world, just as in v0.3.13. It does not
+// depend on a selected Combat or on an active Action Scene.
+function isOP2Combat() {
+  return game.system?.id === SYSTEM_ID && trackerViewMode() === "op2";
 }
 
 function actionSceneForCombat(combat) {
@@ -576,30 +580,29 @@ export function registerTracker() {
     menu.style.top = Math.round(top) + "px";
   }
 
-  async function setCombatTrackerMode(combat, mode, sourceTracker = null) {
+  async function setCombatTrackerMode(_combat, mode, sourceTracker = null) {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
-    let targetCombat = combat;
-    if (mode === "native") {
-      // v0.3.13 explicitly synchronized and activated the mirror when returning
-      // to Foundry's native tracker. Preserve that behavior: an inactive mirror
-      // is not enough to populate the native Combat Tracker.
-      const syncedCombat = await syncCombatMirror();
-      targetCombat = syncedCombat ?? targetCombat;
+    const scene = activeScene();
+    let mirror = null;
+    if (scene) {
+      // Preserve native hidden/defeated edits before the OP2 view is restored.
+      if (mode === "op2") await importNativeParticipantStates();
+      mirror = await syncCombatMirror();
     }
-    if (!isMirrorCombat(targetCombat)) return;
 
-    await targetCombat.setFlag(MODULE_ID, "trackerMode", mode);
-    if (mode === "native" && !targetCombat.active && targetCombat.combatants?.size) {
-      await targetCombat.activate();
+    // In native mode, activate the synchronized mirror so Foundry lists its
+    // Combatants. With no active Action Scene this step is intentionally skipped:
+    // the two tracker views remain switchable even when no encounter exists.
+    if (mode === "native" && mirror && !mirror.active && mirror.combatants?.size) {
+      await mirror.activate();
     }
+
+    await game.settings.set(MODULE_ID, "trackerView", mode);
 
     const tracker = sourceTracker ?? ui?.combat;
     if (!tracker) return;
-
-    // Set the exact mirror before rendering so the static PARTS getter selects
-    // the intended layout even when the native tracker had no viewed Combat.
-    tracker._patCombatForPartsRender = targetCombat;
+    tracker._patCombatForPartsRender = mirror ?? viewedCombatFor(tracker);
     await tracker.render({ force: true });
   }
 
@@ -637,16 +640,28 @@ export function registerTracker() {
     }
 
     async _prepareContext(options) {
-      const combat = combatForCurrentParts() ?? viewedCombatFor(this);
-      if (!isOP2Combat(combat)) return super._prepareContext(options);
-      const context = prepareContext(actionSceneForCombat(combat), combat);
-      context.combatTabs = (this.combats ?? []).map((entry, index) => ({
-        id: entry.id,
-        label: String(index + 1),
-        isViewed: entry.id === combat.id,
-        title: entry.name ?? ("Combate " + (index + 1)),
-        mode: trackerModeForCombat(entry)
-      }));
+      if (!isOP2Combat()) return super._prepareContext(options);
+
+      // The active Action Scene is the source of truth when one exists. If
+      // there is none, render the OP2 empty state rather than falling back to
+      // the native Combat view or requiring a synthetic mirror Combat.
+      const scene = activeScene();
+      const mirror = scene
+        ? [...(game.combats ?? [])].find(entry =>
+            isMirrorCombat(entry) &&
+            entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+          ) ?? null
+        : null;
+      const context = prepareContext(scene, mirror);
+      context.combatTabs = scene
+        ? (this.combats ?? []).filter(isMirrorCombat).map((entry, index) => ({
+            id: entry.id,
+            label: String(index + 1),
+            isViewed: entry.id === mirror?.id,
+            title: entry.name ?? ("Combate " + (index + 1)),
+            mode: trackerViewMode()
+          }))
+        : [];
       return context;
     }
 
@@ -697,25 +712,15 @@ export function registerTracker() {
 
     _getCombatContextOptions() {
       const entries = super._getCombatContextOptions?.() ?? [];
-      const combat = viewedCombatFor(this);
-      if (!isMirrorCombat(combat)) return entries;
-      const op2 = trackerModeForCombat(combat) === "op2";
+      const op2 = trackerViewMode() === "op2";
       return [
         ...entries,
         {
           label: op2 ? "Usar Combat Tracker nativo" : "Usar Combat Tracker OP2",
           icon: op2 ? "fa-solid fa-list-ol" : "fa-solid fa-layer-group",
           group: "paranormal-action-tracker",
-          visible: () => Boolean(game.user?.isGM && isMirrorCombat(viewedCombatFor(this))),
-          onClick: async () => {
-            const selectedCombat = viewedCombatFor(this) ?? combat;
-            const selectedMode = trackerModeForCombat(selectedCombat);
-            await setCombatTrackerMode(
-              selectedCombat,
-              selectedMode === "op2" ? "native" : "op2",
-              this
-            );
-          }
+          visible: () => Boolean(game.user?.isGM),
+          onClick: async () => setCombatTrackerMode(null, op2 ? "native" : "op2", this)
         }
       ];
     }
@@ -877,7 +882,7 @@ export function registerTracker() {
 
       // Restore the precise v0.3.13 flex layout only while the OP2 tracker is
       // the active sidebar tab. The inactive tab and popout remain native.
-      const enabled = isOP2Combat(viewedCombatFor(this)) && this.active && !this.isPopout;
+      const enabled = isOP2Combat() && this.active && !this.isPopout;
       root.classList.toggle("pat-op2-layout", enabled);
     }
 
@@ -906,9 +911,7 @@ export function registerTracker() {
         const uuid = button.dataset.participantUuid;
 
         if (action === "switch-native") {
-          if (game.user.isGM && isMirrorCombat(combat)) {
-            await setCombatTrackerMode(combat, "native", this);
-          }
+          if (game.user.isGM) await setCombatTrackerMode(null, "native", this);
           return;
         }
 
@@ -1066,33 +1069,9 @@ export function registerTracker() {
         event.stopPropagation();
         if (!game.user?.isGM) return;
 
-        // Resolve by the active Action Scene first, not by this.viewed: in
-        // native mode the mirror may be inactive, leaving this.viewed empty.
-        const currentScene = activeScene();
-        let mirror = currentScene
-          ? [...(game.combats ?? [])].find(candidate =>
-              candidate.getFlag?.(MODULE_ID, "source") === "action-scene-mirror" &&
-              candidate.getFlag?.(MODULE_ID, "sourceSceneUuid") === currentScene.uuid
-            )
-          : null;
-
-        // Keep the button usable if the current tracker has a mirrored OP2
-        // Combat selected, or when the Action Scene is between active rounds.
-        if (!mirror) {
-          const viewed = viewedCombatFor(this);
-          if (isMirrorCombat(viewed)) mirror = viewed;
-        }
-        if (!mirror) {
-          mirror = [...(game.combats ?? [])].find(isMirrorCombat) ?? null;
-        }
-        if (!mirror) mirror = await syncCombatMirror();
-
-        if (!isMirrorCombat(mirror)) {
-          ui.notifications.warn("Não foi possível localizar o Combat espelhado da Cena de Ação.");
-          return;
-        }
-
-        await setCombatTrackerMode(mirror, "op2", this);
+        // This is a global view switch, not a request to select an encounter.
+        // It must work when there is no active Action Scene or mirrored Combat.
+        await setCombatTrackerMode(null, "op2", this);
       });
     }
   }
