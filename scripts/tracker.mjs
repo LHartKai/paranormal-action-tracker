@@ -1587,10 +1587,10 @@ export function registerTracker() {
       scheduleTrackerRender(0);
     }
   };
-  Hooks.on("createCombat", combat => {
-    if (isOP2TrackerView() && (!displayedCombatId() || combat?.id === displayedCombatId())) {
-      scheduleTrackerRender(0);
-    }
+  Hooks.on("createCombat", () => {
+    // Refresh the header tabs as soon as any native or OP2 Combat is created,
+    // without changing which encounter is currently selected.
+    if (isOP2TrackerView()) scheduleTrackerRender(0);
   });
   Hooks.on("updateCombat", (combat, changes) => {
     if (!hasAnyChange(changes, [
