@@ -5,6 +5,7 @@ const mirror = read("scripts/combat-mirror.mjs");
 const css = read("styles/tracker.css");
 const template = read("templates/tracker.hbs");
 const header = read("templates/header.hbs");
+const footer = read("templates/footer.hbs");
 const stateStore = read("scripts/participant-states.mjs");
 const main = read("scripts/main.mjs");
 const readme = read("README.md");
