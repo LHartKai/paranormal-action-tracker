@@ -814,7 +814,9 @@ export function registerTracker() {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
     const tracker = sourceTracker ?? ui?.combat;
-    const displayedCombat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
+    const displayedCombat = trackerViewMode() === "op2" && tracker?._patDisplayedCombat
+      ? tracker._patDisplayedCombat
+      : viewedCombatFor(tracker);
     const selectedIndependentCombat = displayedCombat && !isMirrorCombat(displayedCombat)
       ? displayedCombat
       : null;
