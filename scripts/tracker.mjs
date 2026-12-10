@@ -1043,15 +1043,7 @@ export function registerTracker() {
       if (!root) return;
 
       const existing = root.querySelector(".pat-native-mode-switch");
-      const scene = activeScene();
-      const viewedCombat = viewedCombatFor(this);
-      const hasMirrorForScene = Boolean(scene && [...(game.combats ?? [])].some(candidate =>
-        candidate.getFlag?.(MODULE_ID, "source") === "action-scene-mirror" &&
-        candidate.getFlag?.(MODULE_ID, "sourceSceneUuid") === scene.uuid
-      ));
-      const hasOP2Encounter = Boolean(isMirrorCombat(viewedCombat) || scene || hasMirrorForScene);
-
-      if (!game.user?.isGM || !hasOP2Encounter) {
+      if (!game.user?.isGM) {
         existing?.remove();
         return;
       }
@@ -1074,21 +1066,29 @@ export function registerTracker() {
         event.stopPropagation();
         if (!game.user?.isGM) return;
 
-        // Resolve by the active Action Scene rather than this.viewed: in native
-        // mode the mirror may still be inactive, leaving this.viewed empty.
+        // Resolve by the active Action Scene first, not by this.viewed: in
+        // native mode the mirror may be inactive, leaving this.viewed empty.
         const currentScene = activeScene();
-        if (!currentScene) {
-          ui.notifications.warn("Não há uma Cena de Ação OP2 ativa para abrir.");
-          return;
-        }
+        let mirror = currentScene
+          ? [...(game.combats ?? [])].find(candidate =>
+              candidate.getFlag?.(MODULE_ID, "source") === "action-scene-mirror" &&
+              candidate.getFlag?.(MODULE_ID, "sourceSceneUuid") === currentScene.uuid
+            )
+          : null;
 
-        let mirror = [...(game.combats ?? [])].find(candidate =>
-          candidate.getFlag?.(MODULE_ID, "source") === "action-scene-mirror" &&
-          candidate.getFlag?.(MODULE_ID, "sourceSceneUuid") === currentScene.uuid
-        );
+        // Keep the button usable if the current tracker has a mirrored OP2
+        // Combat selected, or when the Action Scene is between active rounds.
+        if (!mirror) {
+          const viewed = viewedCombatFor(this);
+          if (isMirrorCombat(viewed)) mirror = viewed;
+        }
+        if (!mirror) {
+          mirror = [...(game.combats ?? [])].find(isMirrorCombat) ?? null;
+        }
         if (!mirror) mirror = await syncCombatMirror();
+
         if (!isMirrorCombat(mirror)) {
-          ui.notifications.warn("Não foi possível localizar o Combat espelhado desta Cena de Ação.");
+          ui.notifications.warn("Não foi possível localizar o Combat espelhado da Cena de Ação.");
           return;
         }
 
