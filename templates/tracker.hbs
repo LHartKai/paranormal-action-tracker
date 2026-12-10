@@ -1,17 +1,15 @@
 <div class="pat-round-scroll">
   {{#if hasScene}}
-    <div class="pat-scene-name" title="{{sceneName}}">{{sceneName}}</div>
-
     {{#each phases as |phase|}}
-      <section class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}">
+      <section class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}" data-pat-drop-phase="{{phase.key}}">
         <div class="pat-phase-heading">
           <span class="pat-phase-indicator"><i class="fa-solid fa-grip-lines"></i></span>
           <span class="pat-phase-title">{{phase.label}}</span>
-          <span class="pat-phase-count">{{phase.count}}</span>
           {{#if phase.isCurrent}}<span class="pat-current-badge">Atual</span>{{/if}}
+          <span class="pat-phase-count">{{phase.count}}</span>
         </div>
 
-        <div class="pat-phase-list" data-pat-drop-phase="{{phase.key}}">
+        <div class="pat-phase-list">
           {{#each phase.participants as |participant|}}
             <div
               class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
@@ -22,11 +20,6 @@
               data-combatant-id="{{participant.combatantId}}"
               >
               <div class="pat-combatant-drag-region" {{#if participant.canDrag}}draggable="true" title="Arraste para outra fase"{{/if}}>
-                {{#if participant.canDrag}}
-                  <span class="pat-drag-handle" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i></span>
-                {{else}}
-                  {{#unless @root.isNativeCombat}}<span class="pat-drag-spacer"></span>{{/unless}}
-                {{/if}}
                 <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
                 <span class="pat-combatant-info">
                   <span class="pat-combatant-name">{{participant.name}}</span>
@@ -100,7 +93,7 @@
     {{/each}}
 
     {{#if dragHint}}
-      <p class="pat-drag-help"><i class="fa-solid fa-grip-vertical"></i> {{dragHint}}</p>
+      <p class="pat-drag-help"><i class="fa-solid fa-up-down-left-right"></i> {{dragHint}}</p>
     {{/if}}
   {{else}}
     <div class="pat-no-scene">

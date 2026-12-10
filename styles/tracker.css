@@ -80,15 +80,6 @@
 .pat-empty-state { color: var(--color-text-light-4, #aaa); font-size: 0.8rem; }
 
 .pat-round-scroll { display: flex; flex-direction: column; gap: 0.48rem; padding: 0.62rem; }
-.pat-scene-name {
-  overflow: hidden;
-  padding: 0.1rem 0.1rem 0.25rem;
-  color: var(--color-text-light-3, #bbb);
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .pat-phase {
   overflow: hidden;
   border: 1px solid var(--color-border-light-2, #5b5050);
@@ -112,20 +103,19 @@
 }
 .pat-phase.is-current {
   border-color: var(--pat-phase-border, #9b3940);
-  background: var(--pat-phase-wash, rgba(155, 57, 64, 0.12));
+  background: rgba(0, 0, 0, 0.12);
   box-shadow: inset 3px 0 var(--pat-phase-accent, #9b3940);
 }
 .pat-phase.is-current .pat-phase-heading {
-  background: var(--pat-phase-wash, rgba(155, 57, 64, 0.12));
+  background: rgba(255, 255, 255, 0.025);
 }
-.pat-phase.is-current .pat-phase-title,
 .pat-phase.is-current .pat-current-badge {
   color: var(--pat-phase-accent, #e4a3a4);
 }
 .pat-phase.is-current .pat-phase-count {
   border: 1px solid var(--pat-phase-border, #9b3940);
-  background: var(--pat-phase-wash, rgba(155, 57, 64, 0.12));
-  color: var(--pat-phase-accent, #e4a3a4);
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--color-text-light-2, #ddd);
 }
 .pat-phase-heading {
   min-height: 2.25rem;
@@ -162,6 +152,9 @@
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.035);
 }
+.pat-phase-list > .pat-combatant:nth-of-type(even) {
+  background: rgba(255, 255, 255, 0.055);
+}
 .pat-combatant-drag-region {
   display: flex;
   min-width: 0;
@@ -192,8 +185,20 @@
 .pat-combatant-status.has-detail { color: #c5a6a4; }
 .pat-phase-empty { padding: 0.62rem 0.4rem; color: var(--color-text-light-5, #999); font-size: 0.72rem; font-style: italic; text-align: center; }
 .pat-drop-hint { display: none; min-height: 1.85rem; align-items: center; justify-content: center; gap: 0.35rem; margin-top: 0.12rem; border: 1px dashed transparent; border-radius: 2px; color: var(--color-text-light-5, #999); font-size: 0.68rem; }
-.pat-phase-list.is-drop-target { outline: 1px dashed #9a464b; outline-offset: -2px; background: rgba(125, 34, 40, 0.12); }
-.pat-phase-list.is-drop-target .pat-drop-hint { display: flex; border-color: #9a464b; color: #e5b3b3; }
+.pat-phase.is-drop-target {
+  outline: 2px dashed var(--pat-phase-accent, #9a464b);
+  outline-offset: -4px;
+  background: rgba(125, 34, 40, 0.075);
+  box-shadow: inset 0 0 0 2px var(--pat-phase-wash, rgba(125, 34, 40, 0.08));
+}
+.pat-phase.is-drop-target .pat-phase-heading {
+  background: rgba(255, 255, 255, 0.045);
+}
+.pat-phase.is-drop-target .pat-drop-hint {
+  display: flex;
+  border-color: var(--pat-phase-border, #9a464b);
+  color: var(--pat-phase-accent, #e5b3b3);
+}
 .pat-drag-help { margin: 0.18rem 0.12rem; color: var(--color-text-light-5, #929292); font-size: 0.65rem; line-height: 1.4; }
 .pat-no-scene { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 1.4rem 0.8rem; color: var(--color-text-light-4, #aaa); text-align: center; }
 .pat-no-scene > i { color: #a64a4f; font-size: 1.35rem; }
@@ -274,17 +279,32 @@
   min-height: 3.9rem;
 }
 .pat-combatant.is-defeated {
-  border-color: rgba(175, 55, 62, 0.42);
-  background: rgba(115, 25, 32, 0.12);
-  opacity: 0.52;
+  border-color: rgba(190, 72, 78, 0.62);
+  background: rgba(115, 25, 32, 0.19);
 }
 .pat-combatant.is-defeated .pat-combatant-name {
-  color: #d4545b;
+  color: #e06a70;
   text-decoration: line-through;
   text-decoration-thickness: 1px;
 }
+.pat-combatant.is-defeated .pat-combatant-image {
+  filter: grayscale(0.35);
+}
 .pat-combatant.is-hidden {
   border-style: dashed;
+  border-color: rgba(214, 173, 114, 0.58);
+  background: rgba(115, 91, 54, 0.14);
+}
+.pat-combatant.is-defeated.is-hidden {
+  border-style: dashed;
+  border-color: rgba(190, 112, 82, 0.72);
+  background: rgba(115, 35, 32, 0.2);
+}
+.pat-combatant.is-defeated:hover {
+  background: rgba(115, 25, 32, 0.24);
+}
+.pat-combatant.is-hidden:hover {
+  background: rgba(115, 91, 54, 0.19);
 }
 .pat-combatant-info {
   gap: 0.08rem;
@@ -374,7 +394,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
   -webkit-overflow-scrolling: touch;
 }
 
@@ -612,4 +632,499 @@
 }
 .pat-phase--native .pat-phase-heading {
   border-left: 2px solid #8b343b;
+}
+
+/* Compact OP2 header sized closer to Foundry's native tracker controls. */
+.pat-header {
+  gap: 0.1rem;
+  padding: 0.2rem 0.36rem 0.16rem;
+}
+.pat-header-top {
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 0.2rem;
+}
+.pat-brand {
+  flex: 1 1 auto;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.pat-brand-mark {
+  width: 1.42rem;
+  height: 1.42rem;
+  font-size: 0.6rem;
+}
+.pat-brand-name {
+  font-size: 0.65rem;
+  letter-spacing: 0.07em;
+}
+.pat-header-controls {
+  grid-template-columns: auto 1.5rem;
+  grid-template-rows: 1.48rem 1.48rem;
+  gap: 0.06rem 0.12rem;
+}
+.pat-header-control {
+  width: 1.48rem;
+  height: 1.48rem;
+  font-size: 0.7rem;
+}
+.pat-header-controls .pat-mode-button {
+  min-height: 1.48rem;
+  gap: 0.24rem;
+  padding: 0.08rem 0.34rem;
+  font-size: 0.66rem;
+}
+.pat-combat-selector-row {
+  gap: 0.16rem;
+  padding: 0;
+}
+.pat-combat-tabs {
+  gap: 0.12rem;
+  padding: 0;
+}
+.pat-combat-tab {
+  min-width: 1.38rem;
+  height: 1.48rem;
+  padding: 0 0.22rem;
+  font-size: 0.66rem;
+}
+.pat-combat-tabs--empty {
+  min-height: 1.48rem;
+}
+.pat-round-panel {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 0.42rem;
+  min-height: 1.28rem;
+  padding: 0.08rem 0.3rem;
+  border-left-width: 2px;
+}
+.pat-round-number,
+.pat-current-phase {
+  display: flex !important;
+  flex-flow: row nowrap !important;
+  align-items: baseline;
+  gap: 0.2rem;
+  white-space: nowrap;
+}
+.pat-round-number {
+  min-width: 0;
+}
+.pat-round-number > span,
+.pat-current-phase > span {
+  font-size: 0.49rem;
+  letter-spacing: 0.05em;
+}
+.pat-round-number strong {
+  font-size: 0.82rem;
+  line-height: 1;
+}
+.pat-current-phase strong {
+  font-size: 0.64rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.pat-empty-state {
+  font-size: 0.64rem;
+  line-height: 1.15;
+}
+
+/* Tighten the scene title separator and give the phase cards more width. */
+.pat-round-scroll {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.4rem 0.1rem 0.48rem;
+}
+.pat-round-scroll > .pat-phase {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+}
+.pat-combatant-drag-region {
+  gap: 0.42rem;
+  cursor: grab;
+}
+.pat-combatant-drag-region[draggable="true"]:active {
+  cursor: grabbing;
+}
+.pat-drag-handle,
+.pat-drag-spacer {
+  display: none !important;
+}
+
+/* Final header/state tuning: preserve hit targets, avoid overlap, and keep
+   defeated rows consistent regardless of their alternating card position. */
+.pat-header-top {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 0.28rem;
+}
+.pat-brand {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pat-brand-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pat-header-controls {
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  flex: 0 0 auto;
+  grid-template-columns: max-content 1.5rem;
+  grid-template-rows: 1.48rem 1.48rem;
+  grid-template-areas:
+    "mode settings"
+    ". menu";
+  gap: 0.08rem 0.14rem;
+  align-items: center;
+  justify-content: end;
+  box-sizing: border-box;
+}
+.pat-header-controls > .pat-mode-button,
+.pat-header-controls > .pat-header-control {
+  position: relative;
+  box-sizing: border-box;
+}
+.pat-header-controls .pat-mode-button {
+  min-width: max-content;
+  min-height: 1.48rem;
+  padding: 0.08rem 0.34rem;
+}
+.pat-header-controls .pat-header-control {
+  width: 1.48rem;
+  height: 1.48rem;
+}
+.pat-combat-selector-row > .pat-create-combat-control {
+  width: 1.48rem;
+  height: 1.48rem;
+  flex: 0 0 1.48rem;
+  margin-right: 0.02rem;
+}
+.pat-combat-selector-row {
+  min-width: 0;
+  overflow: hidden;
+}
+.pat-combat-tabs {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.pat-combat-tab {
+  flex: 0 0 auto;
+}
+.pat-round-number > span {
+  font-size: 0.75rem;
+  letter-spacing: 0.045em;
+}
+.pat-current-phase > span {
+  font-size: 0.625rem;
+  letter-spacing: 0.045em;
+}
+
+/* Only normal cards alternate. Special states always own their background.
+   Defeated rows get a mild native-like fade without losing their red identity. */
+.pat-phase-list > .pat-combatant:nth-of-type(even):not(.is-defeated):not(.is-hidden) {
+  background: rgba(255, 255, 255, 0.055);
+}
+.pat-phase-list > .pat-combatant.is-defeated,
+.pat-phase-list > .pat-combatant.is-defeated:hover {
+  border-color: rgba(190, 72, 78, 0.62);
+  background: rgba(115, 25, 32, 0.2);
+  opacity: 0.72;
+}
+.pat-phase-list > .pat-combatant.is-defeated .pat-combatant-name {
+  color: #e06a70;
+}
+.pat-phase-list > .pat-combatant.is-defeated.is-hidden,
+.pat-phase-list > .pat-combatant.is-defeated.is-hidden:hover {
+  border-color: rgba(190, 112, 82, 0.72);
+  background: rgba(115, 35, 32, 0.21);
+  opacity: 0.72;
+}
+.pat-phase-list > .pat-combatant.is-hidden:not(.is-defeated),
+.pat-phase-list > .pat-combatant.is-hidden:not(.is-defeated):hover {
+  border-color: rgba(214, 173, 114, 0.58);
+  background: rgba(115, 91, 54, 0.14);
+  opacity: 1;
+}
+
+@media (max-width: 280px) {
+  .pat-header-top {
+    flex-wrap: wrap;
+  }
+  .pat-brand {
+    flex: 1 1 100%;
+  }
+  .pat-header-controls {
+    width: 100%;
+    justify-content: end;
+  }
+}
+
+
+/* Header controls follow the original OP2 markup: Padrão and Settings
+   share the first row; the menu occupies the second row beneath Settings. */
+.pat-header-top {
+  display: flex !important;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.28rem;
+}
+.pat-brand {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pat-brand-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pat-header-controls {
+  display: grid !important;
+  position: static;
+  width: max-content;
+  min-width: max-content;
+  max-width: none;
+  flex: 0 0 auto;
+  grid-template-columns: max-content 1.48rem;
+  grid-template-rows: 1.48rem 1.48rem;
+  grid-template-areas:
+    "mode settings"
+    ". menu";
+  gap: 0.06rem 0.12rem;
+  align-items: center;
+  justify-content: end;
+  margin: 0 0 0 auto;
+  padding: 0;
+  float: none;
+  inset: auto;
+  transform: none;
+}
+.pat-header-controls .pat-mode-button {
+  grid-area: mode;
+  display: inline-flex;
+  position: static !important;
+  width: max-content;
+  min-width: max-content;
+  min-height: 1.48rem;
+  height: 1.48rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.08rem 0.34rem;
+  float: none;
+  inset: auto;
+  transform: none;
+}
+.pat-header-controls .pat-settings-control {
+  grid-area: settings;
+}
+.pat-header-controls .pat-combat-menu-trigger {
+  grid-area: menu;
+}
+.pat-header-controls .pat-settings-control,
+.pat-header-controls .pat-combat-menu-trigger {
+  display: inline-grid;
+  position: static !important;
+  width: 1.48rem;
+  min-width: 1.48rem;
+  max-width: 1.48rem;
+  height: 1.48rem;
+  min-height: 1.48rem;
+  max-height: 1.48rem;
+  flex: 0 0 1.48rem;
+  box-sizing: border-box;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  float: none;
+  inset: auto;
+  transform: none;
+}
+
+/* Restore the pre-compaction Round / Current Phase presentation.
+   Keep the individual current-turn label removed. */
+.pat-round-panel {
+  gap: 0.75rem;
+  min-height: 0;
+  padding: 0.55rem 0.6rem;
+  border-left: 3px solid #9b3039;
+  background: rgba(0, 0, 0, 0.18);
+}
+.pat-round-number,
+.pat-current-phase {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 0.08rem;
+  white-space: normal;
+}
+.pat-round-number {
+  min-width: 3.25rem;
+}
+.pat-round-number > span,
+.pat-current-phase > span {
+  color: var(--color-text-light-5, #aaa);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.pat-round-number strong {
+  color: #f0d7d3;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+.pat-current-phase strong {
+  overflow: hidden;
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.87rem;
+  text-overflow: ellipsis;
+}
+.pat-empty-state {
+  font-size: 0.8rem;
+}
+
+/* Slightly enlarge the header controls while reclaiming the blank second row.
+   The menu is visually positioned below Settings, but no longer adds a full
+   row to the header's document flow; the combat selector reserves its width. */
+.pat-header {
+  gap: 0.02rem;
+}
+.pat-header-top {
+  height: 1.7rem;
+  min-height: 1.7rem;
+  align-items: center;
+  overflow: visible;
+}
+.pat-brand-mark {
+  width: 1.55rem;
+  height: 1.55rem;
+  font-size: 0.64rem;
+}
+.pat-brand-name {
+  font-size: 0.72rem;
+  letter-spacing: 0.075em;
+
+  text-transform: uppercase;
+}
+.pat-header-controls {
+  position: relative;
+  display: grid !important;
+  grid-template-columns: max-content 1.75rem;
+  grid-template-rows: 1.7rem;
+  grid-template-areas: "mode settings";
+  align-items: center;
+  justify-content: end;
+  gap: 0.08rem 0.14rem;
+  width: max-content;
+  min-width: max-content;
+  flex: 0 0 auto;
+  margin: 0 0 0 auto;
+  padding: 0;
+}
+.pat-header-controls .pat-mode-button {
+  grid-area: mode;
+  min-height: 1.85rem;
+  height: 1.85rem;
+  padding: 0.18rem 0.42rem;
+  font-size: 0.74rem;
+}
+.pat-header-controls .pat-settings-control {
+  grid-area: settings;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  max-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  max-height: 1.75rem;
+  flex: 0 0 1.75rem;
+}
+.pat-header-controls .pat-combat-menu-trigger {
+  position: absolute !important;
+  top: calc(100% + 0.06rem);
+  right: 0;
+  z-index: 2;
+  display: inline-grid;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  max-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  max-height: 1.75rem;
+  flex: 0 0 1.75rem;
+  box-sizing: border-box;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  float: none;
+  inset-block-start: calc(100% + 0.06rem);
+  inset-inline-end: 0;
+  transform: none;
+}
+ .pat-combat-selector-row {
+  min-height: 1.7rem;
+  padding: 0 1.87rem 0 0;
+  box-sizing: border-box;
+  gap: 0.18rem;
+}
+.pat-combat-selector-row > .pat-create-combat-control {
+  width: 1.7rem;
+  height: 1.7rem;
+  min-width: 1.7rem;
+  min-height: 1.7rem;
+  flex: 0 0 1.7rem;
+}
+.pat-combat-tabs {
+  gap: 0.14rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.pat-combat-tab {
+  min-width: 1.48rem;
+  height: 1.7rem;
+  padding: 0 0.24rem;
+  font-size: 0.69rem;
+}
+.pat-combat-tabs--empty {
+  min-height: 1.7rem;
+}
+.pat-round-panel {
+  margin-top: 0.02rem;
+}
+
+/* Preserve the restored two-line round/phase presentation. */
+.pat-round-number > span {
+  font-size: 0.75rem;
+}
+.pat-current-phase > span {
+  font-size: 0.625rem;
+}
+.pat-round-number strong {
+  font-size: 1.3rem;
+}
+.pat-current-phase strong {
+  font-size: 0.87rem;
+}
+
+@media (max-width: 280px) {
+  .pat-combat-selector-row {
+    padding-right: 1.87rem;
+  }
 }

@@ -2,7 +2,7 @@
   <div class="pat-header-top">
     <div class="pat-brand">
       <span class="pat-brand-mark">OP2</span>
-      <span class="pat-brand-name">ACTION TRACKER</span>
+      <span class="pat-brand-name" title="{{brandName}}">{{brandName}}</span>
     </div>
 
     <div class="pat-header-controls">
@@ -40,14 +40,13 @@
     {{#if canControl}}
       <button
         type="button"
-        class="pat-header-control"
+        class="pat-header-control pat-create-combat-control"
         data-action="createCombat"
-        title="Create Combat"
-        aria-label="Create Combat">
+        title="Criar combate"
+        aria-label="Criar combate">
         <i class="fa-solid fa-plus"></i>
       </button>
     {{/if}}
-
     {{#if combatTabs.length}}
       <div class="pat-combat-tabs">
         {{#each combatTabs as |combat|}}

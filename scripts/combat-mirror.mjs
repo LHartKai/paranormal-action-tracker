@@ -52,15 +52,38 @@ function resolveParticipant(uuid) {
 }
 
 function combatantDataFor(scene, uuid, actor, round) {
-  const token = actor?.isToken ? actor.token : null;
-  const tokenScene = token?.parent ?? null;
+  let participantDocument = null;
+  try {
+    participantDocument = fromUuidSync(uuid);
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível resolver o documento do participante para o espelho.", error);
+  }
+
+  // Preserve an explicit Token UUID when the Action Scene stores one. For
+  // Actor UUIDs, bind to the matching token placed on the current Canvas Scene.
+  const token = participantDocument?.documentName === "Token"
+    ? participantDocument
+    : actor?.isToken ? actor.token : null;
+  const placedTokenDocument = token
+    ? null
+    : canvas?.tokens?.placeables?.find(candidate =>
+        candidate.actor?.uuid === actor?.uuid ||
+        candidate.document?.actorId === actor?.id
+      )?.document ?? null;
+  const tokenDocument = token ?? placedTokenDocument;
+  const tokenScene = tokenDocument?.parent ?? null;
+  const tokenTexture = tokenDocument?.texture?.src
+    ?? actor?.prototypeToken?.texture?.src
+    ?? actor?.img
+    ?? "icons/svg/mystery-man.svg";
   const participantState = readParticipantState(
     scene.getFlag(MODULE_ID, "participantStates"),
     uuid
   );
   const data = {
     name: actor?.name ?? "Participante",
-    img: actor?.img ?? "icons/svg/mystery-man.svg",
+    img: tokenTexture,
+    texture: { src: tokenTexture },
     initiative: 0,
     hidden: participantState.hidden ?? Boolean(token?.hidden),
     defeated: participantState.defeated ?? Boolean(
@@ -76,9 +99,9 @@ function combatantDataFor(scene, uuid, actor, round) {
     }
   };
 
-  if (token?.id && tokenScene?.id) {
-    data.actorId = token.actorId ?? actor.id;
-    data.tokenId = token.id;
+  if (tokenDocument?.id && tokenScene?.id) {
+    data.actorId = tokenDocument.actorId ?? actor.id;
+    data.tokenId = tokenDocument.id;
     data.sceneId = tokenScene.id;
   } else if (actor && !actor.isToken) {
     data.actorId = actor.id;
@@ -376,6 +399,9 @@ export async function syncCombatMirror() {
         compare("actorId", data.actorId ?? null);
         compare("tokenId", data.tokenId ?? null);
         compare("sceneId", data.sceneId ?? null);
+        if (current.texture?.src !== data.texture?.src && data.texture?.src) {
+          changes["texture.src"] = data.texture.src;
+        }
         if (Object.keys(changes).length > 1) update.push(changes);
       }
 
@@ -436,6 +462,12 @@ export function registerCombatMirror() {
   // lists OP2 mirrors beside ordinary native encounters.
   // The Action Scene changes frequently; only represented fields schedule a sync.
   Hooks.once("ready", () => void syncCombatMirror());
+  // The Canvas Scene may not be ready during the initial ready hook. Re-sync
+  // once its TokenDocuments are available so Actor-UUID participants inherit
+  // the same placed-token texture and tokenId as native Combatants.
+  Hooks.on("canvasReady", () => {
+    if (activeActionScene()) void syncCombatMirror();
+  });
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao" && hasRelevantSceneChange(changes)) void syncCombatMirror();
   });

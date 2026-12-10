@@ -1009,6 +1009,7 @@ function prepareNativeCombatContext(combat) {
     isCombatStarted: Boolean(combat?.started),
     canControl: Boolean(game.user?.isGM),
     sceneName: combat?.name ?? "Combate improvisado",
+    brandName: "ACTION TRACKER",
     round: combat?.round ?? 0,
     currentPhaseKey: currentPhase,
     currentPhaseLabel: PHASE_LABELS[currentPhase] ?? PHASE_LABELS.geral,
@@ -1083,6 +1084,18 @@ function activePhaseCombatantIds(combat) {
  * it immediately. This reuses the core marker animation, tint, visibility,
  * and token-specific settings.
  */
+function isReadyCanvasTokenForMarker(token, sceneId = canvas?.scene?.id) {
+  const document = token?.document;
+  const mesh = token?.mesh;
+  return Boolean(
+    document &&
+    document.parent?.id === sceneId &&
+    mesh &&
+    !mesh.destroyed &&
+    typeof token._refreshTurnMarker === "function"
+  );
+}
+
 function refreshActivePhaseTurnMarkers(combat = null) {
   if (!combat || !isOP2TrackerView(combat) || !canvas?.ready || !canvas.scene) return;
 
@@ -1138,8 +1151,12 @@ function refreshActivePhaseTurnMarkers(combat = null) {
 
   try {
     for (const token of canvas.tokens?.placeables ?? []) {
+      // A placeable can briefly remain in the layer while its PIXI mesh is
+      // being drawn or destroyed during Scene transitions. Do not invoke
+      // protected Token rendering methods until its visual object is valid.
+      if (!isReadyCanvasTokenForMarker(token)) continue;
       const tokenDocument = token.document;
-      const directCombatant = combatantsByTokenId.get(tokenDocument?.id);
+      const directCombatant = combatantsByTokenId.get(tokenDocument.id);
       const actorUuid = token.actor?.uuid ?? tokenDocument?.actor?.uuid;
       const actorId = tokenDocument?.actorId ?? token.actor?.id;
       const actorCombatant = (actorUuid && combatantsByActorUuid.get(actorUuid)?.[0])
@@ -1196,7 +1213,8 @@ function refreshFoundryNativeTurnMarkers(combat = null) {
       value: combat
     });
     for (const token of canvas.tokens?.placeables ?? []) {
-      token._refreshTurnMarker?.();
+      if (!isReadyCanvasTokenForMarker(token)) continue;
+      token._refreshTurnMarker();
     }
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível restaurar o marcador nativo do Foundry.", error);
@@ -1262,6 +1280,7 @@ function prepareContext(scene, combat) {
     canControl: game.user.isGM,
     phases: [],
     sceneName: combat?.name ?? "Cena de Ação indisponível",
+    brandName: "ACTION TRACKER",
     round: combat?.round ?? 0,
     currentPhaseLabel: "—",
     isLastPhase: false,
@@ -1293,15 +1312,21 @@ function prepareContext(scene, combat) {
       const actions = actionsByActor.get(uuid) ?? [];
       const actionPhases = [...new Set(actions.map(entry => PHASE_LABELS[entry.fase]).filter(Boolean))];
       const mirrorCombatant = mirrorCombatants.get(uuid);
+      // Action Scene participants may be stored as Actor UUIDs while the native
+      // Combatant is backed by a placed TokenDocument. Prefer that same token
+      // texture so both tracker origins render the exact same portrait source.
+      const participantToken = participantTokenDocuments(uuid, actor).find(document =>
+        document.parent?.id === canvas?.scene?.id
+      ) ?? null;
       return {
         uuid,
         combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
-        // Use the same image precedence as native Combatant rows: token/
-        // Combatant texture first, then its stored image, then the Actor portrait.
-        // This keeps Action Scene mirrors visually identical to converted Combats.
-        img: mirrorCombatant?.texture?.src
+        img: mirrorCombatant?.token?.texture?.src
+          ?? participantToken?.texture?.src
+          ?? mirrorCombatant?.texture?.src
           ?? mirrorCombatant?.img
+          ?? actor.prototypeToken?.texture?.src
           ?? actor.img
           ?? "icons/svg/mystery-man.svg",
         status: state.defeated ? "Derrotado" : actions.length ? "Já agiu" : "Aguardando",
@@ -1335,6 +1360,7 @@ function prepareContext(scene, combat) {
     isCombatStarted: Boolean(scene.system.ativa),
     canControl: game.user.isGM,
     sceneName: scene.name,
+    brandName: scene.name || "ACTION TRACKER",
     round: scene.system.rodada,
     currentPhaseLabel: scene.system.ativa
       ? PHASE_LABELS[scene.system.fase] ?? "Fase não identificada"
