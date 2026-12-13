@@ -136,11 +136,12 @@ function isOP2TrackerView(combat = null) {
   const tracker = ui?.combat;
   const selected = [
     combat,
-    tracker?._patCombatForPartsRender,
-    tracker?._patDisplayedCombat,
-    combatForPartsRender,
     tracker?.viewed,
+    ui?.combat?.viewed,
     game?.combat,
+    tracker?._patDisplayedCombat,
+    tracker?._patCombatForPartsRender,
+    combatForPartsRender,
     ...(tracker?.combats ?? []),
     ...(game?.combats?.contents ?? game?.combats ?? [])
   ].find(isSelectableTrackerCombat) ?? null;
@@ -1497,12 +1498,12 @@ export function registerTracker() {
       ...(game?.combats?.contents ?? game?.combats ?? [])
     ];
     const candidates = [
-      tracker?._patDisplayedCombat,
-      tracker?._patCombatForPartsRender,
       tracker?.viewed,
       ui?.combat?.viewed,
       game?.combat,
       ...listed.filter(combat => combat?.active),
+      tracker?._patDisplayedCombat,
+      tracker?._patCombatForPartsRender,
       ...listed
     ];
     return candidates.find(isSelectableTrackerCombat) ?? null;
@@ -1597,9 +1598,9 @@ export function registerTracker() {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
     const tracker = sourceTracker ?? ui?.combat;
-    const selectedCandidate = tracker?._patDisplayedCombat
-      ?? tracker?._patCombatForPartsRender
-      ?? viewedCombatFor(tracker);
+    const selectedCandidate = viewedCombatFor(tracker)
+      ?? tracker?._patDisplayedCombat
+      ?? tracker?._patCombatForPartsRender;
     const selected = isSelectableTrackerCombat(selectedCandidate) ? selectedCandidate : null;
     if (selectedCandidate && !selected) {
       if (isMirrorCombat(selectedCandidate)) clearEndedActionSceneSelection(tracker, null, selectedCandidate);
@@ -1723,7 +1724,9 @@ export function registerTracker() {
       // A conventional Combat explicitly selected in Foundry takes priority
       // over an unrelated active Action Scene. This is what makes improvised
       // Combats independent encounters rather than borrowed Scene data.
-      const selectedCandidate = this._patDisplayedCombat ?? this._patCombatForPartsRender ?? viewedCombatFor(this);
+      const selectedCandidate = viewedCombatFor(this)
+        ?? this._patDisplayedCombat
+        ?? this._patCombatForPartsRender;
       const staleSelection = selectedCandidate && !isSelectableTrackerCombat(selectedCandidate);
       if (staleSelection) {
         if (isMirrorCombat(selectedCandidate)) clearEndedActionSceneSelection(this, null, selectedCandidate);
