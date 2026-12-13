@@ -918,12 +918,48 @@ async function setActionSceneRound(scene, direction) {
   scheduleTrackerRender(0);
 }
 
+function clearEndedActionSceneSelection(tracker, scene = null, combat = null) {
+  const matches = candidate => {
+    if (!isMirrorCombat(candidate)) return false;
+    if (scene && candidate.getFlag(MODULE_ID, "sourceSceneUuid") !== scene.uuid) return false;
+    if (combat && candidate.id !== combat.id) return false;
+    return Boolean(scene || combat) || !actionSceneForCombat(candidate, true);
+  };
+
+  // These are independent render/selection caches. Clear each one separately:
+  // the first property may refer to a different Combat than the second.
+  if (matches(tracker?._patDisplayedCombat)) tracker._patDisplayedCombat = null;
+  if (matches(tracker?._patCombatForPartsRender)) tracker._patCombatForPartsRender = null;
+  if (matches(combatForPartsRender)) combatForPartsRender = null;
+}
+
 async function endSelectedEncounter(tracker, combat, scene) {
   if (!game.user?.isGM) return;
-  if (scene) {
-    await endActionSceneCombat(scene);
+
+  const linkedScene = scene ?? (isMirrorCombat(combat)
+    ? actionSceneForCombat(combat, true)
+    : null);
+
+  if (linkedScene) {
+    await endActionSceneCombat(linkedScene);
+    // Keep the current selection when the native confirmation is cancelled.
+    // Once the source Action Scene is inactive, release every cached reference
+    // so a second click cannot call End Combat on an already-ended mirror.
+    if (!linkedScene.system?.ativa) {
+      clearEndedActionSceneSelection(tracker, linkedScene, combat);
+      scheduleTrackerRender(0);
+    }
     return;
   }
+
+  if (isMirrorCombat(combat)) {
+    // An empty/inactive mirror can outlive its Action Scene for a short time
+    // while hooks and document deletion settle. It is not an encounter.
+    clearEndedActionSceneSelection(tracker, null, combat);
+    scheduleTrackerRender(0);
+    return;
+  }
+
   if (!combat?.endCombat) return;
   await combat.endCombat();
   if (tracker?._patDisplayedCombat?.id === combat.id) tracker._patDisplayedCombat = null;
@@ -1431,11 +1467,14 @@ export function registerTracker() {
   // Prefer the Combat the tracker instance is actually displaying. game.combat
   // is a useful fallback while the sidebar is being initialized or re-rendered.
   function viewedCombatFor(tracker) {
-    return tracker?.viewed
+    const viewed = tracker?.viewed
       ?? ui?.combat?.viewed
       ?? game?.combat
       ?? tracker?.combats?.find(combat => combat?.active)
       ?? null;
+    // A mirror whose Action Scene is neither active nor prepared for restart
+    // is an orphaned compatibility document, not a selectable encounter.
+    return isMirrorCombat(viewed) && !actionSceneForCombat(viewed, true) ? null : viewed;
   }
 
   // Foundry v14's CombatTracker.combats only contains encounters applicable to
@@ -1523,9 +1562,12 @@ export function registerTracker() {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
     const tracker = sourceTracker ?? ui?.combat;
-    const displayedCombat = tracker?._patDisplayedCombat
+    const selected = tracker?._patDisplayedCombat
       ?? tracker?._patCombatForPartsRender
       ?? viewedCombatFor(tracker);
+    const staleMirror = isMirrorCombat(selected) && !actionSceneForCombat(selected, true);
+    if (staleMirror) clearEndedActionSceneSelection(tracker, null, selected);
+    const displayedCombat = staleMirror ? viewedCombatFor(tracker) : selected;
     const selectedIndependentCombat = displayedCombat && !isMirrorCombat(displayedCombat)
       ? displayedCombat
       : null;
@@ -1643,12 +1685,12 @@ export function registerTracker() {
       // A conventional Combat explicitly selected in Foundry takes priority
       // over an unrelated active Action Scene. This is what makes improvised
       // Combats independent encounters rather than borrowed Scene data.
-      const viewedCandidate = this._patDisplayedCombat ?? this._patCombatForPartsRender ?? viewedCombatFor(this);
-      // An ended OP2 mirror may remain as an empty Combat document in the
-      // world collection. Do not keep rendering its old Action Scene roster.
-      const viewed = isMirrorCombat(viewedCandidate) && !actionSceneForCombat(viewedCandidate, true)
-        ? null
-        : viewedCandidate;
+      const selectedCandidate = this._patDisplayedCombat ?? this._patCombatForPartsRender ?? viewedCombatFor(this);
+      const staleMirror = isMirrorCombat(selectedCandidate) && !actionSceneForCombat(selectedCandidate, true);
+      if (staleMirror) clearEndedActionSceneSelection(this, null, selectedCandidate);
+      // Ended mirrors may remain briefly in the world collection. Drop their
+      // cached selection and resolve the next valid Combat (or empty state).
+      const viewed = staleMirror ? viewedCombatFor(this) : selectedCandidate;
       const selectedNativeCombat = viewed && !isMirrorCombat(viewed) ? viewed : null;
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
@@ -2559,13 +2601,7 @@ export function registerTracker() {
     // immediately rebuild the tracker instead of waiting for F5.
     invalidateActiveSceneCache();
     const tracker = ui?.combat;
-    const displayed = tracker?._patDisplayedCombat ?? tracker?._patCombatForPartsRender;
-    if (displayed && isMirrorCombat(displayed) &&
-        displayed.getFlag(MODULE_ID, "sourceSceneUuid") === scene?.uuid) {
-      tracker._patDisplayedCombat = null;
-      tracker._patCombatForPartsRender = null;
-      combatForPartsRender = null;
-    }
+    clearEndedActionSceneSelection(tracker, scene);
     if (tracker?.element) {
       void tracker.render({ force: true }).then(() => {
         const combat = tracker._patDisplayedCombat ?? viewedCombatFor(tracker);
