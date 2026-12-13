@@ -151,7 +151,13 @@ async function closeLinkedActionScene(scene) {
   if (!game.user?.isGM || !scene) return;
   const pending = endingActionScenes.get(scene);
   if (pending) return pending;
-  if (!scene.system?.ativa) return;
+  if (!scene.system?.ativa) {
+    // The OP2 system can deactivate the Scene before this synchronization
+    // hook runs. The tracker still needs the end notification to release
+    // cached mirror references and rebuild its selected encounter.
+    Hooks.callAll("patActionSceneEnded", scene);
+    return;
+  }
 
   const closing = (async () => {
     let result;
@@ -188,16 +194,27 @@ function installMirrorEndCombatSceneSync() {
 
   const wrapped = async function (...args) {
     const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
-    if (source !== "action-scene-mirror") return original.apply(this, args);
-
-    const sceneUuid = this.getFlag?.(MODULE_ID, "sourceSceneUuid")
-      ?? this.flags?.[MODULE_ID]?.sourceSceneUuid;
+    const sceneUuid = source === "action-scene-mirror"
+      ? this.getFlag?.(MODULE_ID, "sourceSceneUuid") ?? this.flags?.[MODULE_ID]?.sourceSceneUuid
+      : null;
     const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
     const result = await original.apply(this, args);
 
-    // Core End Combat empties the tracker after confirmation but may retain
-    // the Combat document. Close only the Action Scene linked to this mirror.
+    // Foundry may retain an ended Combat document after clearing its roster.
+    // Persist an explicit ended marker for every Combat type so the Tracker
+    // can skip it; a cancelled confirmation leaves its Combatants untouched.
     const isEmpty = (this.combatants?.size ?? [...(this.combatants ?? [])].length) === 0;
+    if (
+      game.user?.isGM &&
+      hadCombatants &&
+      isEmpty &&
+      game.combats?.get?.(this.id) === this &&
+      typeof this.setFlag === "function"
+    ) {
+      await this.setFlag(MODULE_ID, "ended", true);
+    }
+
+    // Close only the Action Scene linked to this mirror, never other Combats.
     if (sceneUuid && hadCombatants && isEmpty) {
       let scene = null;
       try { scene = fromUuidSync(sceneUuid); }
