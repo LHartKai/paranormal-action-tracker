@@ -992,8 +992,8 @@ async function endSelectedEncounter(tracker, combat, scene) {
   const isNowEmpty = (combat.combatants?.size ?? [...(combat.combatants ?? [])].length) === 0;
   if (combatantCount > 0 && isNowEmpty) {
     await combat.setFlag(MODULE_ID, "ended", true);
+    clearEndedCombatSelection(tracker, combat);
   }
-  clearEndedCombatSelection(tracker, combat);
   scheduleTrackerRender(0);
 }
 
