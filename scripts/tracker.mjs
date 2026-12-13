@@ -134,13 +134,16 @@ function trackerViewMode() {
 function isOP2TrackerView(combat = null) {
   if (game.system?.id !== SYSTEM_ID) return false;
   const tracker = ui?.combat;
-  const selected = combat
-    ?? tracker?._patCombatForPartsRender
-    ?? tracker?._patDisplayedCombat
-    ?? combatForPartsRender
-    ?? tracker?.viewed
-    ?? game?.combat
-    ?? null;
+  const selected = [
+    combat,
+    tracker?._patCombatForPartsRender,
+    tracker?._patDisplayedCombat,
+    combatForPartsRender,
+    tracker?.viewed,
+    game?.combat,
+    ...(tracker?.combats ?? []),
+    ...(game?.combats?.contents ?? game?.combats ?? [])
+  ].find(isSelectableTrackerCombat) ?? null;
   return selected
     ? trackerPresentationForCombat(selected) === "op2"
     : trackerViewMode() === "op2";
@@ -163,6 +166,15 @@ function actionSceneForCombat(combat, includePrepared = false) {
     console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação do Combat espelhado.", error);
     return null;
   }
+}
+
+function isEndedCombat(combat) {
+  return Boolean(combat?.getFlag?.(MODULE_ID, "ended"));
+}
+
+function isSelectableTrackerCombat(combat) {
+  if (!combat?.id || isEndedCombat(combat)) return false;
+  return !isMirrorCombat(combat) || Boolean(actionSceneForCombat(combat, true));
 }
 
 function activeScene() {
@@ -644,15 +656,21 @@ function phaseLayout(scene) {
 }
 
 function nativeCombatForTracker(tracker) {
-  // Resolve without relying on the inner tracker renderer's closure so this
-  // helper can also be used while preparing ApplicationV2 parts.
-  const viewed = tracker?.viewed
-    ?? ui?.combat?.viewed
-    ?? game?.combat
-    ?? tracker?.combats?.find(combat => combat?.active)
-    ?? null;
-  if (viewed && !isMirrorCombat(viewed)) return viewed;
-  const combats = [...(game.combats ?? [])].filter(combat => !isMirrorCombat(combat));
+  // Prefer the actual viewed encounter, but never fall back to an ended Combat
+  // that Foundry retained after clearing its Combatants.
+  const candidates = [
+    tracker?.viewed,
+    ui?.combat?.viewed,
+    game?.combat,
+    ...(tracker?.combats ?? []),
+    ...(game?.combats?.contents ?? game?.combats ?? [])
+  ];
+  const viewed = candidates.find(combat =>
+    isSelectableTrackerCombat(combat) && !isMirrorCombat(combat)
+  );
+  if (viewed) return viewed;
+  const combats = [...(game.combats?.contents ?? game.combats ?? [])]
+    .filter(combat => isSelectableTrackerCombat(combat) && !isMirrorCombat(combat));
   return combats.find(combat => combat.active) ?? combats[0] ?? null;
 }
 
@@ -918,6 +936,13 @@ async function setActionSceneRound(scene, direction) {
   scheduleTrackerRender(0);
 }
 
+function clearEndedCombatSelection(tracker, combat) {
+  if (!combat?.id) return;
+  if (tracker?._patDisplayedCombat?.id === combat.id) tracker._patDisplayedCombat = null;
+  if (tracker?._patCombatForPartsRender?.id === combat.id) tracker._patCombatForPartsRender = null;
+  if (combatForPartsRender?.id === combat.id) combatForPartsRender = null;
+}
+
 function clearEndedActionSceneSelection(tracker, scene = null, combat = null) {
   const matches = candidate => {
     if (!isMirrorCombat(candidate)) return false;
@@ -961,10 +986,13 @@ async function endSelectedEncounter(tracker, combat, scene) {
   }
 
   if (!combat?.endCombat) return;
+  const combatantCount = combat.combatants?.size ?? [...(combat.combatants ?? [])].length;
   await combat.endCombat();
-  if (tracker?._patDisplayedCombat?.id === combat.id) tracker._patDisplayedCombat = null;
-  if (tracker?._patCombatForPartsRender?.id === combat.id) tracker._patCombatForPartsRender = null;
-  combatForPartsRender = null;
+  const isNowEmpty = (combat.combatants?.size ?? [...(combat.combatants ?? [])].length) === 0;
+  if (combatantCount > 0 && isNowEmpty) {
+    await combat.setFlag(MODULE_ID, "ended", true);
+  }
+  clearEndedCombatSelection(tracker, combat);
   scheduleTrackerRender(0);
 }
 
@@ -1293,10 +1321,7 @@ async function markAsImprovisedCombat(combat) {
 function combatsForTracker(tracker) {
   const entries = new Map();
   const add = combat => {
-    if (!combat?.id) return;
-    // Ended OP2 mirrors can remain as empty Combat documents. They are not
-    // selectable encounters once their Action Scene is inactive.
-    if (isMirrorCombat(combat) && !actionSceneForCombat(combat, true)) return;
+    if (!isSelectableTrackerCombat(combat)) return;
     entries.set(combat.id, combat);
   };
   for (const combat of tracker?.combats ?? []) add(combat);
@@ -1467,14 +1492,20 @@ export function registerTracker() {
   // Prefer the Combat the tracker instance is actually displaying. game.combat
   // is a useful fallback while the sidebar is being initialized or re-rendered.
   function viewedCombatFor(tracker) {
-    const viewed = tracker?.viewed
-      ?? ui?.combat?.viewed
-      ?? game?.combat
-      ?? tracker?.combats?.find(combat => combat?.active)
-      ?? null;
-    // A mirror whose Action Scene is neither active nor prepared for restart
-    // is an orphaned compatibility document, not a selectable encounter.
-    return isMirrorCombat(viewed) && !actionSceneForCombat(viewed, true) ? null : viewed;
+    const listed = [
+      ...(tracker?.combats ?? []),
+      ...(game?.combats?.contents ?? game?.combats ?? [])
+    ];
+    const candidates = [
+      tracker?._patDisplayedCombat,
+      tracker?._patCombatForPartsRender,
+      tracker?.viewed,
+      ui?.combat?.viewed,
+      game?.combat,
+      ...listed.filter(combat => combat?.active),
+      ...listed
+    ];
+    return candidates.find(isSelectableTrackerCombat) ?? null;
   }
 
   // Foundry v14's CombatTracker.combats only contains encounters applicable to
@@ -1503,7 +1534,11 @@ export function registerTracker() {
     }
 
     try {
-      const viewed = await tracker._onCombatCycle(event, target);
+      const currentlyViewed = viewedCombatFor(tracker);
+      if (currentlyViewed?.id === combat.id) return currentlyViewed;
+
+      const result = await tracker._onCombatCycle(event, target);
+      const viewed = result?.id === combat.id ? result : viewedCombatFor(tracker);
       if (viewed?.id !== combat.id) {
         throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
       }
@@ -1562,12 +1597,15 @@ export function registerTracker() {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
     const tracker = sourceTracker ?? ui?.combat;
-    const selected = tracker?._patDisplayedCombat
+    const selectedCandidate = tracker?._patDisplayedCombat
       ?? tracker?._patCombatForPartsRender
       ?? viewedCombatFor(tracker);
-    const staleMirror = isMirrorCombat(selected) && !actionSceneForCombat(selected, true);
-    if (staleMirror) clearEndedActionSceneSelection(tracker, null, selected);
-    const displayedCombat = staleMirror ? viewedCombatFor(tracker) : selected;
+    const selected = isSelectableTrackerCombat(selectedCandidate) ? selectedCandidate : null;
+    if (selectedCandidate && !selected) {
+      if (isMirrorCombat(selectedCandidate)) clearEndedActionSceneSelection(tracker, null, selectedCandidate);
+      else clearEndedCombatSelection(tracker, selectedCandidate);
+    }
+    const displayedCombat = selected ?? viewedCombatFor(tracker);
     const selectedIndependentCombat = displayedCombat && !isMirrorCombat(displayedCombat)
       ? displayedCombat
       : null;
@@ -1686,11 +1724,14 @@ export function registerTracker() {
       // over an unrelated active Action Scene. This is what makes improvised
       // Combats independent encounters rather than borrowed Scene data.
       const selectedCandidate = this._patDisplayedCombat ?? this._patCombatForPartsRender ?? viewedCombatFor(this);
-      const staleMirror = isMirrorCombat(selectedCandidate) && !actionSceneForCombat(selectedCandidate, true);
-      if (staleMirror) clearEndedActionSceneSelection(this, null, selectedCandidate);
-      // Ended mirrors may remain briefly in the world collection. Drop their
-      // cached selection and resolve the next valid Combat (or empty state).
-      const viewed = staleMirror ? viewedCombatFor(this) : selectedCandidate;
+      const staleSelection = selectedCandidate && !isSelectableTrackerCombat(selectedCandidate);
+      if (staleSelection) {
+        if (isMirrorCombat(selectedCandidate)) clearEndedActionSceneSelection(this, null, selectedCandidate);
+        else clearEndedCombatSelection(this, selectedCandidate);
+      }
+      // Ended Combat documents can remain in the world collection. Resolve the
+      // next valid encounter instead of rendering an empty round/phase panel.
+      const viewed = staleSelection ? viewedCombatFor(this) : selectedCandidate;
       const selectedNativeCombat = viewed && !isMirrorCombat(viewed) ? viewed : null;
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
@@ -2663,8 +2704,14 @@ export function registerTracker() {
     if (isOP2TrackerView()) scheduleTrackerRender(0);
   });
   Hooks.on("updateCombat", (combat, changes) => {
+    if (isEndedCombat(combat) && changes?.active === true) {
+      void combat.unsetFlag(MODULE_ID, "ended").catch(error => {
+        console.warn(MODULE_ID + " | não foi possível reativar um Combat iniciado novamente.", error);
+      });
+    }
     if (!hasAnyChange(changes, [
       "name", "round", "turn", "active", "combatants",
+      `flags.${MODULE_ID}.ended`,
       `flags.${MODULE_ID}.improvisedPhaseLayout`,
       `flags.${MODULE_ID}.improvisedCurrentPhase`,
       `flags.${MODULE_ID}.improvisedPhaseRound`,
@@ -2675,8 +2722,14 @@ export function registerTracker() {
   });
   Hooks.on("deleteCombat", combat => refreshIfDisplayedCombat(combat));
   Hooks.on("createCombatant", combatant => {
-    refreshIfDisplayedCombat(combatant?.parent);
-    refreshActivePhaseTurnMarkers(combatant?.parent);
+    const parent = combatant?.parent;
+    if (isEndedCombat(parent)) {
+      void parent.unsetFlag(MODULE_ID, "ended").catch(error => {
+        console.warn(MODULE_ID + " | não foi possível reativar o Combat após adicionar participantes.", error);
+      });
+    }
+    refreshIfDisplayedCombat(parent);
+    refreshActivePhaseTurnMarkers(parent);
   });
   Hooks.on("deleteCombatant", combatant => {
     refreshIfDisplayedCombat(combatant?.parent);
