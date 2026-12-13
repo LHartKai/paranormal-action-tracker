@@ -1862,7 +1862,7 @@ export function registerTracker() {
           icon: "fa-solid fa-skull",
           group: "paranormal-action-tracker",
           visible: () => Boolean(game.user?.isGM && actionSceneForCombat(viewed)?.uuid === scene.uuid),
-          onClick: async () => endActionSceneCombat(scene)
+          onClick: async () => endSelectedEncounter(this, viewed, scene)
         });
       }
 
