@@ -151,7 +151,13 @@ async function closeLinkedActionScene(scene) {
   if (!game.user?.isGM || !scene) return;
   const pending = endingActionScenes.get(scene);
   if (pending) return pending;
-  if (!scene.system?.ativa) return;
+  if (!scene.system?.ativa) {
+    // The OP2 system can deactivate the Scene before this synchronization
+    // hook runs. The tracker still needs the end notification to release
+    // cached mirror references and rebuild its selected encounter.
+    Hooks.callAll("patActionSceneEnded", scene);
+    return;
+  }
 
   const closing = (async () => {
     let result;
