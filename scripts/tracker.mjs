@@ -128,7 +128,9 @@ function addActorFolderImageSetting(application, html) {
 
   fields.append(checkbox);
   setting.append(label, fields, hint);
-  configureCarousel.parentElement.insertBefore(setting, configureCarousel);
+  const insertionPoint = configureCarousel.closest(".form-group") ?? configureCarousel;
+  const parent = insertionPoint.parentElement ?? form;
+  parent.insertBefore(setting, insertionPoint);
 
   checkbox.addEventListener("change", async () => {
     if (!game.user?.isGM) {
