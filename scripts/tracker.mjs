@@ -75,7 +75,11 @@ function nativePhaseTurnIndex(combat, phaseKey) {
   if (!turns.length) return null;
   const ids = nativeCombatPhaseLayout(combat).phases[phaseKey] ?? [];
   const index = turns.findIndex(combatant => ids.includes(combatant.id));
-  return index >= 0 ? index : 0;
+  if (index >= 0) return index;
+  // Empty phases are metadata, not turns. Keep the current real Combatant
+  // selected until a later phase with participants is reached.
+  const currentTurn = Number(combat?.turn);
+  return Number.isInteger(currentTurn) && turns[currentTurn] ? currentTurn : 0;
 }
 
 async function writeNativePhaseClock(combat, phaseKey) {
@@ -84,6 +88,7 @@ async function writeNativePhaseClock(combat, phaseKey) {
   await ensurePhaseClockCombatants(combat);
   // Combat.turn points to a real participant. The phase is just a grouping.
   const turn = Number(combat.round) > 0 ? nativePhaseTurnIndex(combat, phase) : null;
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
   if (combat.turn !== turn) await combat.update({ turn });
 }
 const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
@@ -1358,9 +1363,15 @@ function nativeCombatPhase(combat) {
   const turns = Array.isArray(combat?.turns) ? combat.turns : [];
   const turn = Number(combat?.turn);
   const current = Number.isInteger(turn) ? turns[turn] : null;
-  if (!current) return "geral";
   const layout = nativeCombatPhaseLayout(combat);
-  return PHASES.find(phase => layout.phases[phase.key].includes(current.id))?.key ?? "geral";
+  const savedPhase = combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase");
+  // An empty phase still exists as navigation metadata, but it must never
+  // manufacture a Combatant or a Carousel turn.
+  if (savedPhase && !(layout.phases[savedPhase] ?? []).length) return savedPhase;
+  if (!current) return savedPhase ?? "geral";
+  return PHASES.find(phase => layout.phases[phase.key].includes(current.id))?.key
+    ?? savedPhase
+    ?? "geral";
 }
 
 async function previousNativeCombatPhase(combat) {
@@ -1408,11 +1419,13 @@ async function setNativeCombatRound(combat, direction) {
   if (nextRound <= 0) {
     // Rewind to setup while preserving all real Combatants.
     await combat.update({ round: 0, turn: null });
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
     await combat.setFlag(MODULE_ID, "improvisedActed", { round: 0, ids: [] });
   } else {
     const phase = direction < 0 ? PHASES[PHASES.length - 1].key : PHASES[0].key;
     const turn = nativePhaseTurnIndex(combat, phase);
     await combat.update({ round: nextRound, turn });
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
     await combat.setFlag(MODULE_ID, "improvisedActed", { round: nextRound, ids: [] });
   }
   refreshActivePhaseTurnMarkers(combat);
