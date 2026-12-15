@@ -707,6 +707,19 @@ async function removeParticipantFromScene(scene, uuid) {
   scheduleTrackerRender();
 }
 
+function statusCounterDisplayValue(effect) {
+  // Status Icon Counters is optional. Its documented API exposes each
+  // ActiveEffect counter through effect.statusCounter.displayValue.
+  if (game.modules?.get("statuscounter")?.active !== true) return null;
+  try {
+    const value = effect?.statusCounter?.displayValue;
+    return value === null || value === undefined || value === "" ? null : String(value);
+  } catch {
+    // An effect with no configured counter may not have a display value.
+    return null;
+  }
+}
+
 function getStatusIcons(actor) {
   const icons = new Map();
   const seenImages = new Set();
@@ -715,7 +728,13 @@ function getStatusIcons(actor) {
     const img = effect.img;
     if (!img) continue;
     const key = effect.id ?? img;
-    icons.set(key, { img, name: effect.name ?? "Efeito" });
+    const counter = statusCounterDisplayValue(effect);
+    icons.set(key, {
+      img,
+      name: effect.name ?? "Efeito",
+      counter,
+      hasCounter: counter !== null
+    });
     seenImages.add(img);
   }
 
@@ -743,18 +762,32 @@ function buildEffectOverflowItem(effectIcon) {
   item.className = "pat-effects-overflow-item";
   item.setAttribute("role", "listitem");
 
+  const icon = effectIcon.querySelector(".pat-effect-icon");
   const image = document.createElement("img");
   image.className = "pat-effect-icon";
-  image.src = effectIcon.currentSrc || effectIcon.src;
+  image.src = icon?.currentSrc || icon?.src || "";
   image.alt = "";
   image.loading = "lazy";
 
-  const name = effectIcon.title || effectIcon.alt || "Efeito";
+  const name = effectIcon.dataset.effectName || effectIcon.title || icon?.title || "Efeito";
   image.title = name;
+  const iconWrap = document.createElement("span");
+  iconWrap.className = "pat-effect-icon-wrap";
+  iconWrap.title = name;
+  iconWrap.append(image);
+
+  const counterText = effectIcon.dataset.effectCounter;
+  if (effectIcon.dataset.hasCounter === "true" && counterText !== undefined) {
+    const counter = document.createElement("span");
+    counter.className = "pat-effect-counter";
+    counter.textContent = counterText;
+    counter.setAttribute("aria-label", "Contador: " + counterText);
+    iconWrap.append(counter);
+  }
+
   const label = document.createElement("span");
   label.textContent = name;
-
-  item.append(image, label);
+  item.append(iconWrap, label);
   return item;
 }
 
@@ -765,7 +798,7 @@ function updateEffectOverflowArea(area) {
   const menu = details?.querySelector(".pat-effects-overflow-menu");
   if (!effects || !details || !summary || !menu) return;
 
-  const icons = [...effects.querySelectorAll(":scope > .pat-effect-icon")];
+  const icons = [...effects.querySelectorAll(":scope > .pat-effect-icon-wrap")];
   const areaWidth = area.clientWidth;
   if (!areaWidth || !icons.length) {
     details.hidden = true;
@@ -3242,7 +3275,7 @@ export function registerTracker() {
     if (isParticipantDocument(effect, activeScene())) scheduleTrackerRender();
   };
   const updateParticipantEffect = (effect, changes) => {
-    if (!hasAnyChange(changes, ["name", "img", "disabled", "showIcon", "flags.core.statusId"])) return;
+    if (!hasAnyChange(changes, ["name", "img", "disabled", "showIcon", "flags.core.statusId", "flags.statuscounter", "flags"])) return;
     refreshParticipantEffect(effect);
   };
   Hooks.on("createActiveEffect", refreshParticipantEffect);
