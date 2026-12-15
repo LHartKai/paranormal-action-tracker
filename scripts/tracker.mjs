@@ -1440,6 +1440,7 @@ async function setNativeCombatRound(combat, direction) {
     await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
     await combat.setFlag(MODULE_ID, "improvisedPhaseRound", 0);
     await combat.setFlag(MODULE_ID, "improvisedActed", { round: 0, ids: [] });
+    await ensurePhaseClockCombatants(combat, "geral");
   } else {
     const phase = direction < 0 ? PHASES[PHASES.length - 1].key : PHASES[0].key;
     await writeNativePhaseClock(combat, nextRound, phase);
@@ -1952,7 +1953,6 @@ async function markAsImprovisedCombat(combat) {
   const currentPhase = combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral";
   await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", currentPhase);
   await combat.setFlag(MODULE_ID, "improvisedPhaseRound", logicalRound);
-  await ensurePhaseClockCombatants(combat, currentPhase);
   await writeNativePhaseClock(combat, logicalRound, currentPhase);
   if (!combat.getFlag(MODULE_ID, "improvisedActed")) {
     await combat.setFlag(MODULE_ID, "improvisedActed", {
@@ -3484,7 +3484,6 @@ export function registerTracker() {
           ?? tracker?._patCombatForPartsRender
           ?? viewedCombatFor(tracker);
         if (combat && !isMirrorCombat(combat) && trackerPresentationForCombat(combat) === "op2") {
-          await ensurePhaseClockCombatants(combat);
           await writeNativePhaseClock(combat, logicalNativeCombatRound(combat), nativeCombatPhase(combat));
         }
         scheduleTrackerRender(0);
