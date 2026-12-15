@@ -22,7 +22,8 @@ function phaseClockValues(round, phaseKey) {
     : { round: logicalRound, turn: phaseIndex };
 }
 
-function phaseClockCombatantData(existingCombatants = []) {
+function phaseClockCombatantData(existingCombatants = [], activePhaseKey = "geral") {
+  const activePhaseIndex = Math.max(0, PHASES.findIndex(phase => phase.key === activePhaseKey));
   const maxInitiative = Math.max(
     0,
     ...existingCombatants
@@ -30,21 +31,26 @@ function phaseClockCombatantData(existingCombatants = []) {
       .map(combatant => Number(combatant.initiative))
       .filter(Number.isFinite)
   );
-  return PHASES.map((phase, index) => ({
-    name: "Fase — " + phase.label,
-    img: "icons/svg/d20.svg",
-    initiative: maxInitiative + PHASES.length - index,
-    hidden: true,
-    roundJoined: 1,
-    type: "base",
-    flags: {
-      [MODULE_ID]: {
-        phaseClockMarker: true,
-        phaseKey: phase.key,
-        source: "phase-clock"
+  return PHASES.map((phase, index) => {
+    const relativeIndex = phaseClockMode() === "round"
+      ? (index - activePhaseIndex + PHASES.length) % PHASES.length
+      : index;
+    return {
+      name: "Fase — " + phase.label,
+      img: "icons/svg/d20.svg",
+      initiative: maxInitiative + PHASES.length - relativeIndex,
+      hidden: true,
+      roundJoined: 1,
+      type: "base",
+      flags: {
+        [MODULE_ID]: {
+          phaseClockMarker: true,
+          phaseKey: phase.key,
+          source: "phase-clock"
+        }
       }
-    }
-  }));
+    };
+  });
 }
 let syncing = false;
 let pending = false;
@@ -316,6 +322,8 @@ async function createMirror(scene, participantData) {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
         source: "action-scene-mirror",
+        phaseClockPhase: scene.system.fase ?? "geral",
+        phaseClockLogicalRound: logicalRound,
         sceneLinkChoiceMade: false
       }
     }
@@ -327,7 +335,7 @@ async function createMirror(scene, participantData) {
       "Combatant",
       [
         ...participantData.map(({ data }) => data),
-        ...phaseClockCombatantData()
+        ...phaseClockCombatantData([], scene.system.fase ?? "geral")
       ]
     );
   } catch (error) {
@@ -435,24 +443,16 @@ export async function syncCombatMirror() {
       const markersByPhase = new Set(
         phaseMarkers.map(combatant => combatant.getFlag(MODULE_ID, "phaseKey"))
       );
-      const markerDataByPhase = new Map(
-        phaseClockCombatantData(existing).map(marker => [
+      const previousPhase = combat.getFlag(MODULE_ID, "phaseClockPhase") ?? "geral";
+      const previousMarkerData = new Map(
+        phaseClockCombatantData(existing, previousPhase).map(marker => [
           marker.flags[MODULE_ID].phaseKey,
           marker
         ])
       );
-      const missingPhaseMarkers = [...markerDataByPhase.entries()]
+      const missingPhaseMarkers = [...previousMarkerData.entries()]
         .filter(([phaseKey]) => !markersByPhase.has(phaseKey))
         .map(([, marker]) => marker);
-      const markerUpdates = phaseMarkers.flatMap(marker => {
-        const expected = markerDataByPhase.get(marker.getFlag(MODULE_ID, "phaseKey"));
-        if (!expected) return [];
-        const changes = { _id: marker.id };
-        for (const field of ["name", "img", "initiative", "hidden"]) {
-          if (marker[field] !== expected[field]) changes[field] = expected[field];
-        }
-        return Object.keys(changes).length > 1 ? [changes] : [];
-      });
       const byUuid = new Map();
       for (const combatant of existing) {
         const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
@@ -469,7 +469,7 @@ export async function syncCombatMirror() {
       }
 
       const create = [...missingPhaseMarkers];
-      const update = [...markerUpdates];
+      const update = [];
       for (const { uuid, data } of participantData) {
         const current = byUuid.get(uuid);
         if (!current) {
@@ -507,6 +507,30 @@ export async function syncCombatMirror() {
       if (combat.round !== clock.round) combatUpdate.round = clock.round;
       if (combat.turn !== clock.turn) combatUpdate.turn = clock.turn;
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
+
+      // Reorder phase markers only after native lifecycle hooks processed the
+      // transition, so End Round/End Turn still sees the previous phase marker.
+      const currentMarkers = [...combat.combatants].filter(combatant =>
+        combatant.getFlag(MODULE_ID, "phaseClockMarker") === true
+      );
+      const targetMarkerData = new Map(
+        phaseClockCombatantData([...combat.combatants], scene.system.fase ?? "geral").map(marker => [
+          marker.flags[MODULE_ID].phaseKey,
+          marker
+        ])
+      );
+      const markerUpdates = currentMarkers.flatMap(marker => {
+        const expected = targetMarkerData.get(marker.getFlag(MODULE_ID, "phaseKey"));
+        if (!expected) return [];
+        const changes = { _id: marker.id };
+        for (const field of ["name", "img", "initiative", "hidden"]) {
+          if (marker[field] !== expected[field]) changes[field] = expected[field];
+        }
+        return Object.keys(changes).length > 1 ? [changes] : [];
+      });
+      if (markerUpdates.length) await combat.updateEmbeddedDocuments("Combatant", markerUpdates);
+      await combat.setFlag(MODULE_ID, "phaseClockPhase", scene.system.fase ?? "geral");
+      await combat.setFlag(MODULE_ID, "phaseClockLogicalRound", round);
     }
 
     // Keep background synchronization passive. The explicit native-mode
