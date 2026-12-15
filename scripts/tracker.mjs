@@ -15,68 +15,37 @@ const PHASES = [
 ];
 const PHASE_LABELS = Object.fromEntries(PHASES.map(p => [p.key, p.label]));
 
-function phaseClockValues(phaseKey) {
-  const phaseIndex = PHASES.findIndex(phase => phase.key === phaseKey);
-  return { turn: phaseIndex >= 0 ? phaseIndex : 0 };
-}
-
 function isPhaseClockCombatant(combatant) {
   return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
     || combatant?.flags?.[MODULE_ID]?.phaseClockMarker === true;
 }
 
 async function ensurePhaseClockCombatants(combat) {
-  if (!game.user?.isGM || !combat?.createEmbeddedDocuments) return;
+  if (!game.user?.isGM || !combat?.updateEmbeddedDocuments) return;
   const combatants = [...(combat.combatants ?? [])];
   const participants = combatants.filter(combatant => !isPhaseClockCombatant(combatant));
-  const participantUpdates = [];
+  const markers = combatants.filter(isPhaseClockCombatant);
+  const updates = [];
 
-  // OP2 phases are the three native turns. Real participants remain embedded
-  // in the Combat for tracker rows, visibility and state, but do not add
-  // individual turns to the native turn order. Save their previous initiative
-  // so returning an improvised Combat to the native tracker can restore it.
+  // Migrate older improvised Combats: remember original initiatives, restore
+  // real participant initiatives, and delete technical phase Combatants.
   for (const combatant of participants) {
     const changes = { _id: combatant.id };
-    const savedInitiative = combatant.getFlag?.(MODULE_ID, "phaseClockOriginalInitiative");
-    if (savedInitiative === undefined) {
-      changes["flags." + MODULE_ID + ".phaseClockOriginalInitiative"] = { value: combatant.initiative ?? null };
+    const saved = combatant.getFlag?.(MODULE_ID, "phaseClockOriginalInitiative");
+    if (saved === undefined) {
+      changes["flags." + MODULE_ID + ".phaseClockOriginalInitiative"] = {
+        value: combatant.initiative ?? null
+      };
     }
-    if (combatant.initiative !== null && combatant.initiative !== undefined) changes.initiative = null;
-    if (Object.keys(changes).length > 1) participantUpdates.push(changes);
+    const initiative = combatant.initiative ?? 0;
+    if (combatant.initiative !== initiative) changes.initiative = initiative;
+    if (Object.keys(changes).length > 1) updates.push(changes);
   }
-  if (participantUpdates.length) await combat.updateEmbeddedDocuments("Combatant", participantUpdates);
 
-  const currentCombatants = [...(combat.combatants ?? [])];
-  const existing = currentCombatants.filter(isPhaseClockCombatant);
-  const byPhase = new Map(existing.map(combatant => [combatant.getFlag?.(MODULE_ID, "phaseKey"), combatant]));
-  const create = [];
-  const update = [];
-
-  PHASES.forEach((phase, index) => {
-    const initiative = PHASES.length - index;
-    const current = byPhase.get(phase.key);
-    if (!current) {
-      create.push({
-        name: "Fase — " + phase.label,
-        img: "icons/svg/d20.svg",
-        initiative,
-        hidden: true,
-        roundJoined: Math.max(1, Number(combat.round) || 1),
-        type: "base",
-        flags: { [MODULE_ID]: { phaseClockMarker: true, phaseKey: phase.key, source: "phase-clock" } }
-      });
-      return;
-    }
-    const changes = { _id: current.id };
-    if (current.name !== "Fase — " + phase.label) changes.name = "Fase — " + phase.label;
-    if (current.img !== "icons/svg/d20.svg") changes.img = "icons/svg/d20.svg";
-    if (Number(current.initiative) !== initiative) changes.initiative = initiative;
-    if (current.hidden !== true) changes.hidden = true;
-    if (Object.keys(changes).length > 1) update.push(changes);
-  });
-
-  if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
-  if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
+  if (updates.length) await combat.updateEmbeddedDocuments("Combatant", updates);
+  if (markers.length) {
+    await combat.deleteEmbeddedDocuments("Combatant", markers.map(combatant => combatant.id));
+  }
 }
 
 async function restorePhaseClockCombatants(combat) {
@@ -99,13 +68,20 @@ async function restorePhaseClockCombatants(combat) {
   if (combat.turn !== targetTurn) await combat.update({ turn: targetTurn });
 }
 
+function nativePhaseTurnIndex(combat, phaseKey) {
+  const turns = Array.isArray(combat?.turns) ? combat.turns : [];
+  if (!turns.length) return null;
+  const ids = nativeCombatPhaseLayout(combat).phases[phaseKey] ?? [];
+  const index = turns.findIndex(combatant => ids.includes(combatant.id));
+  return index >= 0 ? index : 0;
+}
+
 async function writeNativePhaseClock(combat, phaseKey) {
   if (!game.user?.isGM || !combat) return;
   const phase = PHASE_LABELS[phaseKey] ? phaseKey : PHASES[0].key;
   await ensurePhaseClockCombatants(combat);
-  // Combat.round is the only round counter. Combat.turn identifies the OP2
-  // phase and remains observable to modules using Foundry's native lifecycle.
-  const turn = Number(combat.round) > 0 ? phaseClockValues(phase).turn : null;
+  // Combat.turn points to a real participant. The phase is just a grouping.
+  const turn = Number(combat.round) > 0 ? nativePhaseTurnIndex(combat, phase) : null;
   if (combat.turn !== turn) await combat.update({ turn });
 }
 const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
@@ -1377,8 +1353,12 @@ async function startNativeCombat(combat) {
 }
 
 function nativeCombatPhase(combat) {
+  const turns = Array.isArray(combat?.turns) ? combat.turns : [];
   const turn = Number(combat?.turn);
-  return PHASES[Number.isInteger(turn) ? turn : 0]?.key ?? "geral";
+  const current = Number.isInteger(turn) ? turns[turn] : null;
+  if (!current) return "geral";
+  const layout = nativeCombatPhaseLayout(combat);
+  return PHASES.find(phase => layout.phases[phase.key].includes(current.id))?.key ?? "geral";
 }
 
 async function previousNativeCombatPhase(combat) {
@@ -1424,12 +1404,12 @@ async function setNativeCombatRound(combat, direction) {
   const currentRound = Math.max(0, Number(combat?.round) || 0);
   const nextRound = currentRound + direction;
   if (nextRound <= 0) {
-    // Rewind to setup while preserving participants and phase markers.
+    // Rewind to setup while preserving all real Combatants.
     await combat.update({ round: 0, turn: null });
     await combat.setFlag(MODULE_ID, "improvisedActed", { round: 0, ids: [] });
   } else {
     const phase = direction < 0 ? PHASES[PHASES.length - 1].key : PHASES[0].key;
-    const turn = phaseClockValues(phase).turn;
+    const turn = nativePhaseTurnIndex(combat, phase);
     await combat.update({ round: nextRound, turn });
     await combat.setFlag(MODULE_ID, "improvisedActed", { round: nextRound, ids: [] });
   }
