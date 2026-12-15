@@ -1738,31 +1738,82 @@ function isStableCanvasTokenForVisualRefresh(token, sceneId) {
  * texture data: it only reapplies the current document state to the placeable
  * and its PIXI mesh using the v14 render lifecycle.
  */
+let canvasVisualReconciliationSceneId = null;
+let canvasVisualReconciliationGeneration = 0;
+
+function scheduleCanvasFrame(callback) {
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(callback);
+  else setTimeout(callback, 16);
+}
+
+/**
+ * Reconcile token geometry after Foundry and other modules have completed
+ * their Canvas-ready work. Refresh size and position without rebuilding the
+ * PIXI mesh or its effect textures.
+ *
+ * Turn markers are refreshed only after the geometry pass has been processed
+ * by the renderer. This avoids creating SVG marker textures while token meshes
+ * are still settling during a full page reload.
+ */
 function queueCanvasTokenVisualReconciliation(sceneId = canvas?.scene?.id) {
   if (!sceneId || !canvas?.ready) return;
 
-  // Let Canvas and other modules finish their synchronous canvasReady work.
-  setTimeout(() => {
-    if (!canvas?.ready || canvas.scene?.id !== sceneId) return;
+  const generation = ++canvasVisualReconciliationGeneration;
+  canvasVisualReconciliationSceneId = sceneId;
+  const isCurrentCanvas = () => (
+    generation === canvasVisualReconciliationGeneration &&
+    canvas?.ready &&
+    canvas.scene?.id === sceneId
+  );
+  const clearPending = () => {
+    if (generation === canvasVisualReconciliationGeneration) {
+      canvasVisualReconciliationSceneId = null;
+    }
+  };
+
+  // Wait for all synchronous canvasReady hooks and at least one completed
+  // browser frame before touching the placeables.
+  scheduleCanvasFrame(() => scheduleCanvasFrame(() => {
+    if (!isCurrentCanvas()) {
+      clearPending();
+      return;
+    }
 
     let queued = 0;
     for (const token of canvas.tokens?.placeables ?? []) {
       if (!isStableCanvasTokenForVisualRefresh(token, sceneId)) continue;
 
-      // Position is the only state this recovery is meant to reconcile.
-      // Avoid rebuilding the token mesh here: its effect textures are already
-      // managed by Foundry's normal Canvas lifecycle.
-      token.renderFlags.set({ refreshPosition: true });
+      // refreshSize recalculates mesh scale/dimensions; refreshPosition then
+      // reapplies the document position. Neither flag reconstructs the mesh.
+      token.renderFlags.set({
+        refreshSize: true,
+        refreshPosition: true
+      });
       queued++;
     }
 
     if (queued) {
-      console.debug(MODULE_ID + " | reconciliação visual dos tokens agendada pelo RenderFlags do Foundry.", {
+      console.debug(MODULE_ID + " | reconciliação de tamanho e posição dos tokens agendada pelo RenderFlags do Foundry.", {
         sceneId,
         tokenCount: queued
       });
     }
-  }, 0);
+
+    // Give Foundry's RenderFlags ticker time to apply the geometry changes
+    // before the native turn-marker renderer creates or removes SVG textures.
+    scheduleCanvasFrame(() => scheduleCanvasFrame(() => {
+      if (!isCurrentCanvas()) {
+        clearPending();
+        return;
+      }
+
+      clearPending();
+      const tracker = ui?.combat;
+      const combat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
+      if (isOP2TrackerView(combat)) refreshActivePhaseTurnMarkers(combat);
+      else refreshFoundryNativeTurnMarkers(combat);
+    }));
+  }));
 }
 
 function isReadyCanvasTokenForMarker(token, sceneId = canvas?.scene?.id) {
@@ -1778,7 +1829,13 @@ function isReadyCanvasTokenForMarker(token, sceneId = canvas?.scene?.id) {
 }
 
 function refreshActivePhaseTurnMarkers(combat = null) {
-  if (!combat || !isOP2TrackerView(combat) || !canvas?.ready || !canvas.scene) return;
+  if (
+    !combat ||
+    !isOP2TrackerView(combat) ||
+    !canvas?.ready ||
+    !canvas.scene ||
+    canvasVisualReconciliationSceneId === canvas.scene.id
+  ) return;
 
   // In v14, game.combat is a shortcut for game.combats.viewed. The native
   // token marker reads game.combat.combatant, so temporarily expose the
@@ -1883,7 +1940,12 @@ function refreshActivePhaseTurnMarkers(combat = null) {
 }
 
 function refreshFoundryNativeTurnMarkers(combat = null) {
-  if (!combat || !canvas?.ready || !canvas.scene) return;
+  if (
+    !combat ||
+    !canvas?.ready ||
+    !canvas.scene ||
+    canvasVisualReconciliationSceneId === canvas.scene.id
+  ) return;
   const encounters = game?.combats;
   if (!encounters) return;
   const priorViewed = Object.getOwnPropertyDescriptor(encounters, "viewed");
@@ -3442,10 +3504,6 @@ export function registerTracker() {
 
   Hooks.on("canvasReady", () => {
     queueCanvasTokenVisualReconciliation(canvas?.scene?.id);
-    const tracker = ui?.combat;
-    const combat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
-    if (isOP2TrackerView(combat)) refreshActivePhaseTurnMarkers(combat);
-    else refreshFoundryNativeTurnMarkers(combat);
   });
 
   Hooks.on("renderApplicationV2", addActorFolderImageSetting);
