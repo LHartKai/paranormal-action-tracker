@@ -111,6 +111,87 @@ function activeActionScene() {
   ) ?? null;
 }
 
+function isAuthoritativeGM() {
+  const activeGM = game.users?.activeGM;
+  return Boolean(game.user?.isGM && (!activeGM || activeGM.id === game.user.id));
+}
+
+function sharedPhaseKeyForHistory(combat, history, sceneType) {
+  const combatantId = history?.combatantId;
+  if (!combatantId) return "";
+  const marker = combat.combatants?.get?.(combatantId);
+  if (!isPhaseClockMarker(marker)) return "";
+  const markerSceneType = marker.getFlag?.(MODULE_ID, "sceneType")
+    ?? marker.flags?.[MODULE_ID]?.sceneType;
+  if (markerSceneType !== sceneType) return "";
+  return marker.getFlag?.(MODULE_ID, "phaseKey")
+    ?? marker.flags?.[MODULE_ID]?.phaseKey
+    ?? "";
+}
+
+function actorsForSharedPhase(scene, phaseKey, round) {
+  const participants = [...new Set(scene.system?.participantes ?? [])];
+  const participantSet = new Set(participants);
+  let uuids = [];
+
+  if (scene.system?.tipo === "combate") {
+    const saved = scene.getFlag?.(MODULE_ID, "phaseLayout");
+    const savedRound = Number(saved?.round);
+    if (saved?.phases && savedRound === Number(round)) {
+      uuids = Array.isArray(saved.phases[phaseKey])
+        ? saved.phases[phaseKey].filter(uuid => participantSet.has(uuid))
+        : [];
+    } else if (phaseKey === "geral") {
+      // Without a layout for this round, participants start together in Geral.
+      uuids = participants;
+    }
+  } else if (scene.system?.tipo === "furtividade") {
+    const actorType = phaseKey === "personagens"
+      ? "personagem"
+      : phaseKey === "criaturas"
+        ? "npc"
+        : null;
+    if (actorType) {
+      uuids = participants.filter(uuid => resolveParticipant(uuid)?.type === actorType);
+    }
+  }
+
+  return new Set(
+    uuids
+      .map(resolveParticipant)
+      .filter(actor => actor && typeof actor === "object")
+  );
+}
+
+async function refreshSharedPhaseEffectEvents(combat, prior, current) {
+  if (!isAuthoritativeGM() || !isMirrorCombat(combat)) return;
+
+  const scene = actionSceneForCombat(combat);
+  if (!scene || !["combate", "furtividade"].includes(scene.system?.tipo)) return;
+
+  const priorPhase = sharedPhaseKeyForHistory(combat, prior, scene.system.tipo);
+  const currentPhase = sharedPhaseKeyForHistory(combat, current, scene.system.tipo);
+  if (!priorPhase && !currentPhase) return;
+
+  const registry = foundry.documents?.ActiveEffect?.registry;
+  if (typeof registry?.refresh !== "function") {
+    console.warn(MODULE_ID + " | ActiveEffectRegistry.refresh indisponível; não foi possível atualizar efeitos por turno coletivo.");
+    return;
+  }
+
+  // A phase marker has no Actor of its own. Treat the actors assigned to that
+  // phase as the collective turn owner for Active Effect expiry events.
+  if (priorPhase) {
+    const actors = actorsForSharedPhase(scene, priorPhase, prior?.round);
+    if (actors.size) await registry.refresh("turnEnd", { actors, combat });
+  }
+
+  if (currentPhase) {
+    const actors = actorsForSharedPhase(scene, currentPhase, current?.round);
+    if (actors.size) await registry.refresh("turnStart", { actors, combat });
+  }
+}
+
 async function advanceCompletedPursuitRound(scene) {
   if (
     !game.user?.isGM ||
@@ -677,6 +758,14 @@ export function registerCombatMirror() {
   // the same placed-token texture and tokenId as native Combatants.
   Hooks.on("canvasReady", () => {
     if (activeActionScene()) void syncCombatMirror();
+  });
+  // Shared phase markers have no Actor. Refresh turn-based effects for
+  // every Actor represented by the phase that just ended / just began.
+  Hooks.on("combatTurnChange", (combat, prior, current) => {
+    if (!isMirrorCombat(combat)) return;
+    void refreshSharedPhaseEffectEvents(combat, prior, current).catch(error => {
+      console.error(MODULE_ID + " | falha ao atualizar efeitos de duração por turno coletivo.", error);
+    });
   });
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
