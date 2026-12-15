@@ -26,6 +26,26 @@ let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
 let participantReferenceCache = null;
 let trackerRenderTimer = null;
+let initialRulerResetScheduled = false;
+
+function resetInitialUserRuler() {
+  if (initialRulerResetScheduled) return;
+
+  // ControlsLayer.ruler is Foundry's public convenience accessor for the
+  // current user's movement/measurement ruler. Do not clear other users'
+  // rulers, which may still be actively used by connected players.
+  const ruler = canvas?.controls?.ruler;
+  if (!ruler) return;
+  initialRulerResetScheduled = true;
+
+  // Run after all canvasReady listeners have finished their synchronous work,
+  // so a module restoring a stale local path during this hook cannot leave it
+  // visible after Foundry finishes the initial canvas setup.
+  setTimeout(() => {
+    const currentRuler = canvas?.controls?.ruler;
+    if (currentRuler?.active) currentRuler.reset();
+  }, 0);
+}
 
 function hasChangePath(changes, path) {
   if (!changes || typeof changes !== "object") return false;
@@ -3331,6 +3351,7 @@ export function registerTracker() {
   });
 
   Hooks.on("canvasReady", () => {
+    resetInitialUserRuler();
     const tracker = ui?.combat;
     const combat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
     if (isOP2TrackerView(combat)) refreshActivePhaseTurnMarkers(combat);
