@@ -7,6 +7,7 @@ const SCENE_CLOCK_STEPS = Object.freeze({
   combate: ["geral", "distancia", "corpo"],
   furtividade: ["personagens", "criaturas"]
 });
+const ACTIVE_SCENE_TYPES = new Set([...Object.keys(SCENE_CLOCK_STEPS), "perseguicao"]);
 
 function isPhaseClockMarker(combatant) {
   return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
