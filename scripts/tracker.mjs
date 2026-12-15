@@ -521,6 +521,30 @@ async function pingParticipant(tracker, uuid, scene = null) {
 }
 
 
+async function openParticipantActorSheet(row) {
+  if (!row) return;
+  let document = null;
+  const actorUuid = row.dataset.actorUuid;
+  if (actorUuid) {
+    try {
+      document = fromUuidSync(actorUuid);
+    } catch (error) {
+      console.warn(MODULE_ID + " | não foi possível resolver o Actor do retrato.", { actorUuid, error });
+    }
+  }
+
+  let actor = actorForDocument(document);
+  if (!actor && row.dataset.combatantId) {
+    const combat = viewedCombatFor(ui?.combat);
+    actor = combat?.combatants?.get(row.dataset.combatantId)?.actor ?? null;
+  }
+  if (!actor?.sheet?.render) {
+    ui.notifications.warn("A ficha deste personagem não está disponível.");
+    return;
+  }
+  await actor.sheet.render(true);
+}
+
 async function panParticipant(tracker, uuid, scene = null) {
   if (!canvas?.ready || !canvas.scene) {
     ui.notifications.warn("Não há uma cena ativa para localizar este combatente.");
@@ -1733,6 +1757,7 @@ function prepareContext(scene, combat) {
       ) ?? null;
       return {
         uuid,
+        actorUuid: actor.uuid,
         combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
         img: mirrorCombatant?.token?.texture?.src
@@ -2494,6 +2519,28 @@ export function registerTracker() {
       return entries;
     }
 
+    _getHeaderControls() {
+      const controls = super._getHeaderControls?.() ?? [];
+      const withoutPATSwitch = controls.filter(control => control.action !== "patSwitchTracker");
+      if (!game.user?.isGM) return withoutPATSwitch;
+
+      return [
+        ...withoutPATSwitch,
+        {
+          action: "patSwitchTracker",
+          icon: "fa-solid fa-arrow-right-arrow-left",
+          label: "Trocar de tracker",
+          visible: () => Boolean(game.user?.isGM),
+          onClick: event => {
+            const trigger = event?.currentTarget instanceof HTMLElement
+              ? event.currentTarget
+              : this.element?.querySelector('[data-action="patSwitchTracker"]');
+            if (trigger) void openTrackerModeMenu(this, trigger, event);
+          }
+        }
+      ];
+    }
+
     async _onRender(context, options) {
       const isOP2Layout = Boolean(
         context &&
@@ -2521,10 +2568,7 @@ export function registerTracker() {
         this._bindPATEvents();
       } else {
         refreshFoundryNativeTurnMarkers(combat ?? this._patDisplayedCombat);
-        // Match v0.3.13: always offer the return button in native mode.
-        // The native tracker may have no viewed Combat yet, so visibility must
-        // not depend on this.viewed being an active OP2 mirror.
-        this._addModeButton();
+        // The tracker switch is rendered as a native Application header control.
       }
     }
 
@@ -2601,6 +2645,68 @@ export function registerTracker() {
           }, 5000);
         }
       }, true);
+
+      // Portrait clicks open the represented Actor sheet; other non-control
+      // clicks on the card pan the active canvas to that participant.
+      root.addEventListener("click", async event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const portrait = target?.closest(".pat-combatant-image");
+        const row = target?.closest(".pat-combatant[data-pat-participant]");
+        if (!row) return;
+
+        if (portrait) {
+          event.preventDefault();
+          event.stopPropagation();
+          try {
+            await openParticipantActorSheet(row);
+          } catch (error) {
+            console.error(MODULE_ID + " | não foi possível abrir a ficha pelo retrato.", error);
+            ui.notifications.error("Paranormal Action Tracker: não foi possível abrir a ficha do personagem.");
+          }
+          return;
+        }
+
+        if (target?.closest("button, a, input, summary, .pat-effects-overflow")) return;
+        if (row._patIgnoreNextClick) {
+          row._patIgnoreNextClick = false;
+          return;
+        }
+
+        const combat = this._patDisplayedCombat ?? viewedCombatFor(this);
+        const scene = row.dataset.patSource === "action-scene"
+          ? (isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : activeScene())
+          : null;
+        const uuid = row.dataset.actorUuid || row.dataset.participantUuid;
+        if (!uuid) return;
+        try {
+          await panParticipant(this, uuid, scene);
+        } catch (error) {
+          console.error(MODULE_ID + " | não foi possível centralizar o canvas no personagem clicado.", {
+            actorUuid: uuid,
+            error
+          });
+        }
+      });
+
+      // The entire card is draggable except its portrait and interactive controls.
+      // Temporarily toggle draggable at pointerdown so those regions remain clickable.
+      root.addEventListener("pointerdown", event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const row = target?.closest(".pat-combatant[data-pat-participant]");
+        if (!row) return;
+        const excluded = target.closest(
+          ".pat-combatant-image, button, a, input, summary, .pat-effects-overflow"
+        );
+        row.draggable = row.dataset.patCanDrag === "true" && !excluded;
+      }, true);
+      const restoreCardDrag = event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const row = target?.closest(".pat-combatant[data-pat-participant]");
+        if (!row) return;
+        row.draggable = row.dataset.patCanDrag === "true";
+      };
+      root.addEventListener("pointerup", restoreCardDrag, true);
+      root.addEventListener("pointercancel", restoreCardDrag, true);
 
       root.addEventListener("click", async event => {
         const button = event.target instanceof Element ? event.target.closest("[data-pat-action]") : null;
@@ -2879,44 +2985,6 @@ export function registerTracker() {
         }
       });
 
-      // Do not pan the canvas on pointerdown: a long-press is also the start
-      // of a native HTML drag between OP2 phases. Defer Foundry's row activation
-      // until pointerup and suppress it if the pointer moved or dragstart fired.
-      root.addEventListener("pointerdown", event => {
-        if (event.button !== 0 || !(event.target instanceof Element)) return;
-        if (event.target.closest('.pat-combatant-drag-region[draggable="true"]')) {
-          this._patPendingRowActivation = null;
-          event.stopPropagation();
-          return;
-        }
-        const row = event.target.closest('.pat-combatant[data-pat-source="native-combat"]');
-        if (!row || event.target.closest("button, a, input, summary, .pat-effects-overflow")) return;
-        this._patPendingRowActivation = {
-          row,
-          pointerId: event.pointerId,
-          x: event.clientX,
-          y: event.clientY,
-          event,
-          dragged: false
-        };
-      });
-      root.addEventListener("pointermove", event => {
-        const pending = this._patPendingRowActivation;
-        if (!pending || pending.pointerId !== event.pointerId) return;
-        if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) > 6) {
-          pending.dragged = true;
-        }
-      });
-      root.addEventListener("pointerup", event => {
-        const pending = this._patPendingRowActivation;
-        if (!pending || pending.pointerId !== event.pointerId) return;
-        this._patPendingRowActivation = null;
-        if (pending.dragged || !pending.row.isConnected) return;
-        this._onCombatantMouseDown?.(pending.event, pending.row);
-      });
-      root.addEventListener("pointercancel", () => {
-        this._patPendingRowActivation = null;
-      });
       root.addEventListener("pointerover", event => {
         const row = event.target instanceof Element
           ? event.target.closest('.pat-combatant[data-pat-source="native-combat"]')
@@ -2933,14 +3001,16 @@ export function registerTracker() {
       });
 
       root.addEventListener("dragstart", event => {
-        const dragRegion = event.target instanceof Element
-          ? event.target.closest('.pat-combatant-drag-region[draggable="true"]')
+        const row = event.target instanceof Element
+          ? event.target.closest('.pat-combatant[draggable="true"][data-pat-participant]')
           : null;
-        const row = dragRegion?.closest("[data-pat-participant]") ?? null;
-        if (row && this._patPendingRowActivation?.row === row) {
-          this._patPendingRowActivation.dragged = true;
+        if (!row) {
+          event.preventDefault();
+          return;
         }
-        if (!row || event.target instanceof Element && event.target.closest(".pat-combatant-control")) return;
+        row._patIgnoreNextClick = true;
+        // Keep the tracker drag gesture inside its own UI; it is phase ordering,
+        // not a Foundry canvas/token drag operation.
         // Keep the tracker drag gesture inside its own UI; it is phase ordering,
         // not a Foundry canvas/token drag operation.
         event.stopPropagation();
@@ -2953,7 +3023,11 @@ export function registerTracker() {
         event.dataTransfer.effectAllowed = "move";
         row.classList.add("is-dragging");
       });
-      root.addEventListener("dragend", () => root.querySelectorAll(".is-dragging, .is-drop-target").forEach(el => el.classList.remove("is-dragging", "is-drop-target")));
+      root.addEventListener("dragend", event => {
+        const row = event.target instanceof Element ? event.target.closest(".pat-combatant") : null;
+        if (row) row.draggable = row.dataset.patCanDrag === "true";
+        root.querySelectorAll(".is-dragging, .is-drop-target").forEach(el => el.classList.remove("is-dragging", "is-drop-target"));
+      });
       root.addEventListener("dragover", event => {
         const zone = event.target instanceof Element ? event.target.closest("[data-pat-drop-phase]") : null;
         if (!zone || !game.user.isGM || !isOP2TrackerView()) return;
@@ -2995,46 +3069,6 @@ export function registerTracker() {
       });
     }
 
-    _addModeButton() {
-      const root = this.element;
-      if (!root) return;
-
-      const existing = root.querySelector(".pat-native-tracker-switch");
-      if (!game.user?.isGM) {
-        existing?.remove();
-        return;
-      }
-
-      // Place the arrows directly beside Foundry's native tracker-settings gear.
-      const settingsButton = root.querySelector('[data-action="trackerSettings"]');
-      const host = settingsButton?.parentElement
-        ?? root.querySelector(".combat-tracker-header .header-actions")
-        ?? root.querySelector(".combat-tracker-header")
-        ?? root.querySelector(".window-content")
-        ?? root;
-      if (
-        existing?.parentElement === host &&
-        settingsButton?.parentElement === host &&
-        existing.nextElementSibling === settingsButton
-      ) return;
-      existing?.remove();
-
-      const wrapper = document.createElement("span");
-      wrapper.className = "pat-native-tracker-switch";
-      wrapper.innerHTML =
-        "<button type='button' class='pat-switch-button pat-tracker-switch-trigger' title='Trocar de tracker' aria-label='Trocar de tracker'>" +
-        "<i class='fa-solid fa-arrow-right-arrow-left'></i></button>";
-
-      if (settingsButton?.parentElement === host) host.insertBefore(wrapper, settingsButton);
-      else host.prepend(wrapper);
-
-      const button = wrapper.querySelector("button");
-      button?.addEventListener("click", async event => {
-        event.preventDefault();
-        event.stopPropagation();
-        await openTrackerModeMenu(this, button, event);
-      });
-    }
   }
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
