@@ -119,13 +119,11 @@ async function advanceCompletedPursuitRound(scene) {
     AUTO_ADVANCING_PURSUIT_SCENES.has(scene)
   ) return false;
 
-  // Only active player characters have individual turns in a Chase.
-  // NPCs and characters already downed remain visible, but do not block the round.
+  // Every actor in the Action Scene has an individual Chase turn, including
+  // NPCs and downed characters. Being unable to use a particular action does
+  // not remove that actor from the Combat turn order.
   const participants = [...new Set(scene.system.participantes ?? [])]
-    .filter(uuid => {
-      const actor = resolveParticipant(uuid);
-      return actor?.type === "personagem" && !actor.system?.estado?.perseguicao?.derrubado;
-    });
+    .filter(uuid => Boolean(resolveParticipant(uuid)));
   if (!participants.length) return false;
 
   const acted = new Set((scene.system.agiram ?? [])
@@ -477,9 +475,7 @@ export async function syncCombatMirror() {
       .map(uuid => ({ uuid, actor: resolveParticipant(uuid) }))
       .filter(entry => entry.actor);
     const pursuitParticipantUuids = scene.system.tipo === "perseguicao"
-      ? participants
-        .filter(({ actor }) => actor.type === "personagem" && !actor.system?.estado?.perseguicao?.derrubado)
-        .map(({ uuid }) => uuid)
+      ? participants.map(({ uuid }) => uuid)
       : [];
     const participantData = participants.map(({ uuid, actor }) => {
       const pursuitIndex = pursuitParticipantUuids.indexOf(uuid);
@@ -496,8 +492,8 @@ export async function syncCombatMirror() {
     const clock = phaseClockValues(scene, orderedParticipantUuids);
     const desiredPhaseMarkerData = phaseClockCombatantData(scene);
 
-    // Combatants for NPCs and downed characters stay visible but are excluded
-    // from the native Chase turn order.
+    // Every participant is a real native Combatant and receives an individual
+    // turn in a Chase, regardless of Actor type or downed state.
 
     // Do not create an empty Combat. Empty encounters are not meaningful to
     // OP2 and can trigger Foundry's turn lifecycle with no current Combatant.
@@ -696,8 +692,9 @@ export function registerCombatMirror() {
       return;
     }
 
-    // A downed-state change removes or restores this character's native Chase
-    // turn and may complete the round without a nonexistent action.
+    // A downed-state change affects available actions, not turn membership.
+    // Keep the mirrored Combatant synchronized without removing its turn or
+    // completing the round on the character's behalf.
     if (actor?.type !== "personagem") return;
     const downedChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.estado.perseguicao.derrubado")
       || Object.prototype.hasOwnProperty.call(changes?.system?.estado?.perseguicao ?? {}, "derrubado");
@@ -710,10 +707,7 @@ export function registerCombatMirror() {
     );
     if (!isParticipant) return;
 
-    void (async () => {
-      await advanceCompletedPursuitRound(scene);
-      await syncCombatMirror();
-    })();
+    void syncCombatMirror();
   });
   Hooks.on("createActor", actor => {
     if (actor?.type === "cena-acao") void syncCombatMirror();
