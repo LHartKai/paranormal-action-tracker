@@ -589,7 +589,8 @@
 /* Foundry's fixed context menus are clamped to the actual viewport in JS.
    These CSS limits are the fallback for first paint and narrow sidebars. */
 .pat-combat-header-menu,
-.pat-combatant-context-menu {
+.pat-combatant-context-menu,
+.pat-tracker-mode-menu {
   box-sizing: border-box;
   width: max-content;
   max-width: min(18rem, calc(100vw - 1rem));
@@ -1162,4 +1163,50 @@
 }
 .pat-tracker-mode-menu {
   z-index: 100;
+}
+
+
+/* Native tracker switch stays icon-only and sits immediately beside the gear. */
+.pat-native-tracker-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-inline-end: 0.2rem;
+}
+.pat-native-tracker-switch .pat-switch-button {
+  display: inline-grid;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  place-items: center;
+  gap: 0;
+  padding: 0;
+}
+
+/* The image preference occupies the unused row above Configure Carousel. */
+.pat-actor-folder-image-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 0.12rem;
+  margin: 0.45rem 0 0.55rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-left: 2px solid #9b3940;
+  border-radius: 3px;
+  background: rgba(91, 29, 35, 0.12);
+}
+.pat-actor-folder-image-setting > label {
+  font-weight: 600;
+}
+.pat-actor-folder-image-setting .form-fields {
+  justify-content: flex-end;
+}
+.pat-actor-folder-image-setting .hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.72rem;
 }
