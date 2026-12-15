@@ -13,12 +13,8 @@ const SCENE_CLOCK_STEPS = Object.freeze({
     { key: "personagens", label: "Personagens" },
     { key: "criaturas", label: "Criaturas" }
   ],
-  perseguicao: [
-    // A Perseguição não possui fases internas: sua rodada inteira é um turno.
-    { key: "", label: "Perseguição" }
-  ]
 });
-const ACTIVE_SCENE_TYPES = new Set(Object.keys(SCENE_CLOCK_STEPS));
+const ACTIVE_SCENE_TYPES = new Set([...Object.keys(SCENE_CLOCK_STEPS), "perseguicao"]);
 
 function sceneClockSteps(scene) {
   const configured = SCENE_CLOCK_STEPS[scene?.system?.tipo];
@@ -30,9 +26,23 @@ function sceneClockSteps(scene) {
   return [{ key: phaseKey, label: phaseKey || "Rodada" }];
 }
 
-function phaseClockValues(scene) {
+function phaseClockValues(scene, orderedParticipantUuids = []) {
   const round = Math.max(0, Number(scene?.system?.rodada) || 0);
   if (!scene?.system?.ativa || round <= 0) return { round: 0, turn: null };
+
+  // Chase uses the real participant Combatants as individual native turns.
+  // The next unacted participant is the current turn; after the last action,
+  // the system advances the Action Scene round and resets this index to zero.
+  if (scene.system.tipo === "perseguicao") {
+    const acted = new Set((scene.system.agiram ?? [])
+      .filter(entry => !entry?.fase)
+      .map(entry => entry.ator));
+    const nextTurn = orderedParticipantUuids.findIndex(uuid => !acted.has(uuid));
+    return {
+      round,
+      turn: nextTurn >= 0 ? nextTurn : Math.max(0, orderedParticipantUuids.length - 1)
+    };
+  }
 
   const phaseKey = String(scene.system.fase ?? "");
   const steps = sceneClockSteps(scene);
@@ -41,6 +51,9 @@ function phaseClockValues(scene) {
 }
 
 function phaseClockCombatantData(scene) {
+  // Chase has no shared phase turn: its real participants are the turns.
+  if (scene?.system?.tipo === "perseguicao") return [];
+
   const sceneType = scene?.system?.tipo ?? "combate";
   const steps = sceneClockSteps(scene);
   return steps.map((step, index) => ({
@@ -87,12 +100,51 @@ let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
 const endingActionScenes = new WeakMap();
 
+const AUTO_ADVANCING_PURSUIT_SCENES = new WeakSet();
+
 function activeActionScene() {
   return game.actors?.find(actor =>
     actor.type === "cena-acao" &&
     ACTIVE_SCENE_TYPES.has(actor.system?.tipo) &&
     actor.system?.ativa
   ) ?? null;
+}
+
+async function advanceCompletedPursuitRound(scene) {
+  if (
+    !game.user?.isGM ||
+    scene?.system?.tipo !== "perseguicao" ||
+    !scene.system.ativa ||
+    AUTO_ADVANCING_PURSUIT_SCENES.has(scene)
+  ) return false;
+
+  const participants = [...new Set(scene.system.participantes ?? [])]
+    .filter(uuid => resolveParticipant(uuid));
+  if (!participants.length) return false;
+
+  const acted = new Set((scene.system.agiram ?? [])
+    .filter(entry => !entry?.fase)
+    .map(entry => entry.ator));
+  if (!participants.every(uuid => acted.has(uuid))) return false;
+
+  const advanceScene = game.op2?.avancarCena;
+  if (typeof advanceScene !== "function") {
+    console.warn(MODULE_ID + " | não foi possível encerrar automaticamente a rodada da Perseguição: avancarCena indisponível.");
+    return false;
+  }
+
+  AUTO_ADVANCING_PURSUIT_SCENES.add(scene);
+  try {
+    // Let OP2 execute its own end-of-round consequences, cards, cuts and
+    // participant resets. The mirror then publishes the new native round.
+    await advanceScene(scene);
+    return true;
+  } catch (error) {
+    console.error(MODULE_ID + " | falha ao encerrar a rodada da Perseguição após a última ação.", error);
+    return false;
+  } finally {
+    AUTO_ADVANCING_PURSUIT_SCENES.delete(scene);
+  }
 }
 
 function resolveParticipant(uuid) {
@@ -105,7 +157,7 @@ function resolveParticipant(uuid) {
   }
 }
 
-function combatantDataFor(scene, uuid, actor, round) {
+function combatantDataFor(scene, uuid, actor, round, initiative = null) {
   let participantDocument = null;
   try {
     participantDocument = fromUuidSync(uuid);
@@ -138,9 +190,9 @@ function combatantDataFor(scene, uuid, actor, round) {
     name: actor?.name ?? "Participante",
     img: tokenTexture,
     texture: { src: tokenTexture },
-    // Action Scene participants are rows, not individual native turns.
-    // The three hidden phase marker Combatants provide the native turn order.
-    initiative: null,
+    // Combat and Stealth use shared phase turns, represented by hidden marker
+    // Combatants. In Chase each real participant has an individual native turn.
+    initiative,
     hidden: participantState.hidden ?? Boolean(token?.hidden),
     defeated: participantState.defeated ?? Boolean(
       actor?.statuses?.has?.(CONFIG.specialStatusEffects?.DEFEATED ?? "dead")
@@ -313,7 +365,8 @@ async function createMirror(scene, participantData) {
   // Combatants still retain their own Scene/Token references where available.
   // Create the parent first, then attach participant rows and the native
   // turn markers appropriate to this Action Scene type.
-  const clock = phaseClockValues(scene);
+  const orderedParticipantUuids = participantData.map(({ uuid }) => uuid);
+  const clock = phaseClockValues(scene, orderedParticipantUuids);
   const combat = await Combat.create({
     name: scene.name + " — OP2",
     type: "base",
@@ -414,17 +467,24 @@ export async function syncCombatMirror() {
     }
 
     const round = Math.max(1, Number(scene.system.rodada) || 1);
-    const clock = phaseClockValues(scene);
-    const desiredPhaseMarkerData = phaseClockCombatantData(scene);
     const participantUuids = [...new Set(scene.system.participantes ?? [])];
     const participants = participantUuids
       .map(uuid => ({ uuid, actor: resolveParticipant(uuid) }))
       .filter(entry => entry.actor);
-    const participantData = participants.map(({ uuid, actor }) => ({
+    const participantData = participants.map(({ uuid, actor }, index) => ({
       uuid,
       actor,
-      data: combatantDataFor(scene, uuid, actor, round)
+      data: combatantDataFor(
+        scene,
+        uuid,
+        actor,
+        round,
+        scene.system.tipo === "perseguicao" ? participantUuids.length - participantUuids.indexOf(uuid) : null
+      )
     }));
+    const orderedParticipantUuids = participantData.map(({ uuid }) => uuid);
+    const clock = phaseClockValues(scene, orderedParticipantUuids);
+    const desiredPhaseMarkerData = phaseClockCombatantData(scene);
 
     // Do not create an empty Combat. Empty encounters are not meaningful to
     // OP2 and can trigger Foundry's turn lifecycle with no current Combatant.
@@ -507,8 +567,9 @@ export async function syncCombatMirror() {
         compare("img", data.img);
         compare("hidden", data.hidden);
         compare("defeated", data.defeated);
-        // Participants remain in the Combat for tracker rows, but phase markers alone are turns.
-        compare("initiative", null);
+        // Shared-phase scenes keep real participants outside the native turn
+        // order; Chase participants keep their own unique native initiatives.
+        compare("initiative", data.initiative ?? null);
         compare("type", "base");
         compare("actorId", data.actorId ?? null);
         compare("tokenId", data.tokenId ?? null);
@@ -583,7 +644,8 @@ function hasRelevantCombatSceneChange(changes) {
 
 function hasRelevantSceneChange(changes) {
   const paths = [
-    "name", "system.ativa", "system.tipo", "system.rodada", "system.fase", "system.participantes"
+    "name", "system.ativa", "system.tipo", "system.rodada", "system.fase",
+    "system.participantes", "system.agiram"
   ];
   return paths.some(path => {
     if (!changes || typeof changes !== "object") return false;
@@ -611,7 +673,15 @@ export function registerCombatMirror() {
     if (activeActionScene()) void syncCombatMirror();
   });
   Hooks.on("updateActor", (actor, changes) => {
-    if (actor?.type === "cena-acao" && hasRelevantSceneChange(changes)) void syncCombatMirror();
+    if (actor?.type !== "cena-acao" || !hasRelevantSceneChange(changes)) return;
+    void (async () => {
+      const agiramChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.agiram")
+        || Object.prototype.hasOwnProperty.call(changes?.system ?? {}, "agiram");
+      if (agiramChanged && actor.system?.tipo === "perseguicao") {
+        await advanceCompletedPursuitRound(actor);
+      }
+      await syncCombatMirror();
+    })();
   });
   Hooks.on("createActor", actor => {
     if (actor?.type === "cena-acao") void syncCombatMirror();
