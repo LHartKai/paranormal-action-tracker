@@ -12,6 +12,13 @@ const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
 const checks = [
+  [header.includes('data-pat-action="switch-tracker"') && header.indexOf('data-pat-action="switch-tracker"') < header.indexOf('data-action="trackerSettings"') && css.includes(".pat-header-controls"), "the OP2 arrow switch remains immediately beside the Settings gear in the shared header control row"],
+  [tracker.includes("host.insertBefore(wrapper, settingsButton)") && tracker.includes('root.querySelector(\'[data-action="trackerSettings"]\')'), "the native arrow switch remains immediately beside the native Combat Tracker Settings gear"],
+
+  [tracker.includes("const encounterStateChanged = hasAnyChange(changes, [\"system.ativa\", \"system.tipo\"])") && tracker.includes("if (!actor.system?.ativa || actor.system?.tipo !== \"combate\")") && tracker.includes("clearEndedActionSceneSelection(tracker, actor)") && tracker.includes("scheduleTrackerRender(0);"), "ending or changing an Action Scene invalidates selection caches and forces the tracker out of the stale encounter view"],
+  [tracker.includes("if (isEndedCombat(combat)) {\n      clearEndedCombatSelection(tracker, combat);") && tracker.includes("if (tracker?.element && (isDisplayed || isOP2TrackerView())) scheduleTrackerRender(0);") && tracker.includes("const isDisplayed = Boolean(combat?.id && ("), "marking the displayed native Combat ended clears its selection and renders the no-combats state even though it is no longer selectable"],
+  [tracker.includes("const isDisplayed = combat.id === displayedCombatId();") && tracker.includes("if (isMirrorCombat(combat)) clearEndedActionSceneSelection(tracker, null, combat);") && tracker.includes("if (!isDisplayed && !isOP2TrackerView()) return;"), "deleting the last mirror refreshes the OP2 tracker even after the mirror has disappeared from available combats"],
+
   [tracker.includes("function addContextMenuClass(menu, className)") && tracker.includes("menu._classes = []") && tracker.includes("menu._classes.push(className)") && (tracker.match(/addContextMenuClass\(menu, "pat-/g) ?? []).length === 3, "all three dropdowns receive their size/viewport classes before Foundry positions and animates them"],
   [tracker.includes("const currentCombat = () => viewedCombatFor(this)") && tracker.includes("?? nativeCombatForTracker(this)") && tracker.includes("onClick: () => openActionSceneForCombat(currentCombat())") && tracker.includes('visible: () => Boolean(game.user?.isGM && (currentCombat() || activeScene()))'), "native Combat three-dot menu can open or create the linked Action Scene for the selected encounter"],
 
