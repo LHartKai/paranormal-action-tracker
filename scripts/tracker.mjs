@@ -1,5 +1,5 @@
 import {
-  syncCombatMirror, getMirrorCombatant,
+  syncCombatMirror, getMirrorCombatant, importNativeParticipantStates,
   endActionSceneCombat
 } from "./combat-mirror.mjs";
 import {
@@ -1693,12 +1693,26 @@ export function registerTracker() {
       ?? viewedCombatFor(tracker)
       ?? tracker?._patDisplayedCombat
       ?? tracker?._patCombatForPartsRender;
-    const targetCombat = isSelectableTrackerCombat(selectedCandidate) ? selectedCandidate : null;
-    if (!targetCombat) {
-      if (selectedCandidate) {
-        if (isMirrorCombat(selectedCandidate)) clearEndedActionSceneSelection(tracker, null, selectedCandidate);
-        else clearEndedCombatSelection(tracker, selectedCandidate);
+    let targetCombat = isSelectableTrackerCombat(selectedCandidate) ? selectedCandidate : null;
+    if (selectedCandidate && !targetCombat) {
+      if (isMirrorCombat(selectedCandidate)) clearEndedActionSceneSelection(tracker, null, selectedCandidate);
+      else clearEndedCombatSelection(tracker, selectedCandidate);
+    }
+
+    // Preserve the active system Scene fallback only when no Combat is currently
+    // selected. An explicitly displayed native or mirrored Combat always wins.
+    if (!selectedCandidate) {
+      const scene = activeScene();
+      if (scene) {
+        if (mode === "op2") await importNativeParticipantStates(scene);
+        targetCombat = await syncCombatMirror();
+        targetCombat ??= [...(game.combats ?? [])].find(candidate =>
+          isMirrorCombat(candidate) &&
+          candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+        ) ?? null;
       }
+    }
+    if (!targetCombat) {
       ui.notifications.info("Selecione um combate no tracker antes de trocar sua visualização.");
       return;
     }
