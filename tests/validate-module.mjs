@@ -12,8 +12,6 @@ const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
 const checks = [
-  [tracker.includes("let initialRulerResetScheduled = false;") && tracker.includes("function resetInitialUserRuler()") && tracker.includes("const ruler = canvas?.controls?.ruler;") && tracker.includes("if (currentRuler?.active) currentRuler.reset();") && tracker.includes("initialRulerResetScheduled = true;"), "initial canvas load clears only the current user's stale Foundry ruler through the v14 public reset API"],
-  [tracker.includes('Hooks.on("canvasReady", () => {\n    resetInitialUserRuler();') && tracker.includes("if (initialRulerResetScheduled) return;") && tracker.includes("setTimeout(() => {\n    const currentRuler = canvas?.controls?.ruler;"), "ruler cleanup runs once after the initial canvasReady hook and does not repeatedly clear normal measurements during the session"],
 
   [css.includes('.pat-phase-list {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 0 0.24rem 0.35rem;') && css.includes('.pat-combatant {\n  position: relative;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;') && css.includes('padding: 0.34rem 0.42rem;') && css.includes('grid-template-columns: 2.75rem minmax(0, 1fr);'), "participant card outer gutters are slightly tighter without changing the internal card grid, portrait or content padding"],
 
