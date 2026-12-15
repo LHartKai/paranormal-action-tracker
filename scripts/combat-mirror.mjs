@@ -37,10 +37,11 @@ function phaseClockValues(scene, orderedParticipantUuids = []) {
     const acted = new Set((scene.system.agiram ?? [])
       .filter(entry => !entry?.fase)
       .map(entry => entry.ator));
+    if (!orderedParticipantUuids.length) return { round, turn: null };
     const nextTurn = orderedParticipantUuids.findIndex(uuid => !acted.has(uuid));
     return {
       round,
-      turn: nextTurn >= 0 ? nextTurn : Math.max(0, orderedParticipantUuids.length - 1)
+      turn: nextTurn >= 0 ? nextTurn : orderedParticipantUuids.length - 1
     };
   }
 
@@ -118,8 +119,13 @@ async function advanceCompletedPursuitRound(scene) {
     AUTO_ADVANCING_PURSUIT_SCENES.has(scene)
   ) return false;
 
+  // Only active player characters have individual turns in a Chase.
+  // NPCs and characters already downed remain visible, but do not block the round.
   const participants = [...new Set(scene.system.participantes ?? [])]
-    .filter(uuid => resolveParticipant(uuid));
+    .filter(uuid => {
+      const actor = resolveParticipant(uuid);
+      return actor?.type === "personagem" && !actor.system?.estado?.perseguicao?.derrubado;
+    });
   if (!participants.length) return false;
 
   const acted = new Set((scene.system.agiram ?? [])
@@ -365,7 +371,9 @@ async function createMirror(scene, participantData) {
   // Combatants still retain their own Scene/Token references where available.
   // Create the parent first, then attach participant rows and the native
   // turn markers appropriate to this Action Scene type.
-  const orderedParticipantUuids = participantData.map(({ uuid }) => uuid);
+  const orderedParticipantUuids = participantData
+    .filter(({ data }) => Number.isFinite(data.initiative))
+    .map(({ uuid }) => uuid);
   const clock = phaseClockValues(scene, orderedParticipantUuids);
   const combat = await Combat.create({
     name: scene.name + " — OP2",
@@ -468,20 +476,28 @@ export async function syncCombatMirror() {
     const participants = participantUuids
       .map(uuid => ({ uuid, actor: resolveParticipant(uuid) }))
       .filter(entry => entry.actor);
-    const participantData = participants.map(({ uuid, actor }, index) => ({
-      uuid,
-      actor,
-      data: combatantDataFor(
-        scene,
+    const pursuitParticipantUuids = scene.system.tipo === "perseguicao"
+      ? participants
+        .filter(({ actor }) => actor.type === "personagem" && !actor.system?.estado?.perseguicao?.derrubado)
+        .map(({ uuid }) => uuid)
+      : [];
+    const participantData = participants.map(({ uuid, actor }) => {
+      const pursuitIndex = pursuitParticipantUuids.indexOf(uuid);
+      const initiative = pursuitIndex >= 0
+        ? pursuitParticipantUuids.length - pursuitIndex
+        : null;
+      return {
         uuid,
         actor,
-        round,
-        scene.system.tipo === "perseguicao" ? participantUuids.length - participantUuids.indexOf(uuid) : null
-      )
-    }));
-    const orderedParticipantUuids = participantData.map(({ uuid }) => uuid);
+        data: combatantDataFor(scene, uuid, actor, round, initiative)
+      };
+    });
+    const orderedParticipantUuids = pursuitParticipantUuids;
     const clock = phaseClockValues(scene, orderedParticipantUuids);
     const desiredPhaseMarkerData = phaseClockCombatantData(scene);
+
+    // Combatants for NPCs and downed characters stay visible but are excluded
+    // from the native Chase turn order.    const desiredPhaseMarkerData = phaseClockCombatantData(scene);
 
     // Do not create an empty Combat. Empty encounters are not meaningful to
     // OP2 and can trigger Foundry's turn lifecycle with no current Combatant.
@@ -667,13 +683,35 @@ export function registerCombatMirror() {
     if (activeActionScene()) void syncCombatMirror();
   });
   Hooks.on("updateActor", (actor, changes) => {
-    if (actor?.type !== "cena-acao" || !hasRelevantSceneChange(changes)) return;
+    if (actor?.type === "cena-acao") {
+      if (!hasRelevantSceneChange(changes)) return;
+      void (async () => {
+        const agiramChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.agiram")
+          || Object.prototype.hasOwnProperty.call(changes?.system ?? {}, "agiram");
+        if (agiramChanged && actor.system?.tipo === "perseguicao") {
+          await advanceCompletedPursuitRound(actor);
+        }
+        await syncCombatMirror();
+      })();
+      return;
+    }
+
+    // A downed-state change removes or restores this character's native Chase
+    // turn and may complete the round without a nonexistent action.
+    if (actor?.type !== "personagem") return;
+    const downedChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.estado.perseguicao.derrubado")
+      || Object.prototype.hasOwnProperty.call(changes?.system?.estado?.perseguicao ?? {}, "derrubado");
+    if (!downedChanged) return;
+
+    const scene = activeActionScene();
+    if (scene?.system?.tipo !== "perseguicao") return;
+    const isParticipant = (scene.system.participantes ?? []).some(uuid =>
+      resolveParticipant(uuid)?.uuid === actor.uuid
+    );
+    if (!isParticipant) return;
+
     void (async () => {
-      const agiramChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.agiram")
-        || Object.prototype.hasOwnProperty.call(changes?.system ?? {}, "agiram");
-      if (agiramChanged && actor.system?.tipo === "perseguicao") {
-        await advanceCompletedPursuitRound(actor);
-      }
+      await advanceCompletedPursuitRound(scene);
       await syncCombatMirror();
     })();
   });
