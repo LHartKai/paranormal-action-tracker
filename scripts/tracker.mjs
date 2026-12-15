@@ -75,11 +75,8 @@ function nativePhaseTurnIndex(combat, phaseKey) {
   if (!turns.length) return null;
   const ids = nativeCombatPhaseLayout(combat).phases[phaseKey] ?? [];
   const index = turns.findIndex(combatant => ids.includes(combatant.id));
-  if (index >= 0) return index;
-  // Empty phases are metadata, not turns. Keep the current real Combatant
-  // selected until a later phase with participants is reached.
-  const currentTurn = Number(combat?.turn);
-  return Number.isInteger(currentTurn) && turns[currentTurn] ? currentTurn : 0;
+  // Empty phases are metadata only; no participant means no active turn.
+  return index >= 0 ? index : null;
 }
 
 async function writeNativePhaseClock(combat, phaseKey) {
