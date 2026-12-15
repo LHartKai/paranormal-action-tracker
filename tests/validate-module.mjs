@@ -12,6 +12,8 @@ const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
 const checks = [
+  [tracker.includes("const selectedCandidate = _combat\n      ?? viewedCombatFor(tracker)") && tracker.includes("const candidate = viewedCombatFor(tracker)") && tracker.includes("const viewed = viewedCombatFor(this) ?? this._patDisplayedCombat;"), "native Foundry selection takes precedence over stale Paranormal Tracker Combat references"],
+
   [tracker.includes("function actionSceneDocumentForCombat(combat)") && tracker.includes('getFlag?.(MODULE_ID, "sourceSceneUuid")') && tracker.includes('getFlag?.(MODULE_ID, "actionSceneUuid")'), "Action Scene sheets resolve from either their mirror or native Combat association"],
   [tracker.includes("async function createActionSceneFromCombat(combat)") && tracker.includes('type: "cena-acao"') && tracker.includes('system: { tipo: "combate", participantes }') && tracker.includes("nativeCombatPhaseLayout(combat)") && tracker.includes("phaseLayout: { round: 1, phases }"), "missing Action Scene sheets are created from the selected Combat and its participant layout"],
   [tracker.includes('sourceCombatUuid: combat.uuid') && tracker.includes('setFlag(MODULE_ID, "actionSceneUuid", scene.uuid)') && tracker.includes("writeParticipantState(participantStates, uuid"), "created Action Scene sheets retain the Combat association and copy hidden/defeated states"],
