@@ -142,7 +142,12 @@
 .pat-phase--distancia .pat-phase-heading { border-left: 2px solid var(--pat-phase-accent, #4a82ad); }
 .pat-phase--corpo .pat-phase-heading { border-left: 2px solid var(--pat-phase-accent, #a34a43); }
 
-.pat-phase-list { display: flex; flex-direction: column; gap: 4px; padding: 0 0.4rem 0.4rem; }
+.pat-phase-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 0.24rem 0.35rem;
+}
 .pat-phase + .pat-phase { margin-top: 0.4rem; }
 .pat-combatant {
   position: relative;
