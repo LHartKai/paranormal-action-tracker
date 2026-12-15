@@ -2947,7 +2947,7 @@ export function registerTracker() {
     else refreshFoundryNativeTurnMarkers(combat);
   });
 
-  Hooks.on("renderCombatTrackerConfig", addActorFolderImageSetting);
+  Hooks.on("renderApplicationV2", addActorFolderImageSetting);
 
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;
