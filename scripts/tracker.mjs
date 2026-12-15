@@ -2423,10 +2423,11 @@ export function registerTracker() {
 
     _getCombatContextOptions() {
       let entries = super._getCombatContextOptions?.() ?? [];
-      const viewed = viewedCombatFor(this)
+      const currentCombat = () => viewedCombatFor(this)
         ?? this._patDisplayedCombat
         ?? this._patCombatForPartsRender
         ?? nativeCombatForTracker(this);
+      const viewed = currentCombat();
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
       const scene = viewingIndependentCombat
         ? null
@@ -2457,15 +2458,14 @@ export function registerTracker() {
         });
       }
 
-      const sceneForSheet = viewed
-        ? actionSceneDocumentForCombat(viewed)
-        : activeScene();
       entries.push({
         label: "Abrir ficha de Cena",
         icon: "fa-solid fa-file-lines",
         group: "paranormal-action-tracker",
-        visible: () => Boolean(game.user?.isGM && (viewed || sceneForSheet || activeScene())),
-        onClick: () => openActionSceneForCombat(viewed ?? null)
+        // Context menu entries are prepared on first render and reused.
+        // Resolve the displayed Combat at menu-open/click time, not at boot.
+        visible: () => Boolean(game.user?.isGM && (currentCombat() || activeScene())),
+        onClick: () => openActionSceneForCombat(currentCombat())
       });
 
       return entries;
