@@ -15,16 +15,55 @@
               class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
               data-pat-participant
               data-pat-source="{{#if @root.isNativeCombat}}native-combat{{else}}action-scene{{/if}}"
+              data-pat-can-drag="{{participant.canDrag}}"
               data-participant-uuid="{{participant.uuid}}"
               data-actor-uuid="{{participant.actorUuid}}"
-              data-combatant-id="{{participant.combatantId}}">
+              data-combatant-id="{{participant.combatantId}}"
+              {{#if participant.canDrag}}draggable="true" title="Arraste o card para outra fase"{{/if}}>
 
-              <div class="pat-combatant-drag-region" {{#if participant.canDrag}}draggable="true" title="Arraste para outra fase"{{/if}}>
-                <img class="pat-combatant-image" src="{{participant.img}}" alt="" loading="lazy">
+              <div class="pat-combatant-main">
+                <img class="pat-combatant-image" src="{{participant.img}}" alt="" draggable="false" loading="lazy" title="Abrir ficha de {{participant.name}}" aria-label="Abrir ficha de {{participant.name}}">
                 <span class="pat-combatant-info">
                   <span class="pat-combatant-name">{{participant.name}}</span>
                   <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}{{#if participant.isHidden}} · Oculto para jogadores{{/if}}</span>
                 </span>
+                              <span class="pat-combatant-controls {{#unless participant.canControl}}pat-combatant-controls--readonly{{/unless}}">
+                {{#if participant.canControl}}
+                  {{#if @root.isNativeCombat}}
+                    <button type="button" class="pat-combatant-control {{#if participant.isHidden}}is-active is-hidden{{/if}}" data-pat-action="toggle-hidden" title="{{participant.hiddenTitle}}" aria-label="{{participant.hiddenTitle}}">
+                      <i class="fa-solid {{#if participant.isHidden}}fa-eye-slash{{else}}fa-eye{{/if}}"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control {{#if participant.isDefeated}}is-active is-defeated{{/if}}" data-pat-action="toggle-defeated" title="{{participant.defeatedTitle}}" aria-label="{{participant.defeatedTitle}}">
+                      <i class="fa-solid fa-skull"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                      <i class="fa-solid fa-bullseye"></i>
+                    </button>
+                  {{else}}
+                    <button type="button" class="pat-combatant-control {{#if participant.isHidden}}is-active is-hidden{{/if}}" data-pat-action="toggle-hidden" data-participant-uuid="{{participant.uuid}}" title="{{participant.hiddenTitle}}" aria-label="{{participant.hiddenTitle}}">
+                      <i class="fa-solid {{#if participant.isHidden}}fa-eye-slash{{else}}fa-eye{{/if}}"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control {{#if participant.isDefeated}}is-active is-defeated{{/if}}" data-pat-action="toggle-defeated" data-participant-uuid="{{participant.uuid}}" title="{{participant.defeatedTitle}}" aria-label="{{participant.defeatedTitle}}">
+                      <i class="fa-solid fa-skull"></i>
+                    </button>
+                    <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" data-participant-uuid="{{participant.uuid}}" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                      <i class="fa-solid fa-bullseye"></i>
+                    </button>
+                  {{/if}}
+                {{else}}
+                  {{#if participant.isHidden}}<i class="fa-solid fa-eye-slash pat-readonly-hidden" title="Oculto para jogadores"></i>{{/if}}
+                  {{#if participant.isDefeated}}<i class="fa-solid fa-skull pat-readonly-defeated" title="Derrotado"></i>{{/if}}
+                  {{#if @root.isNativeCombat}}
+                    <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                      <i class="fa-solid fa-bullseye"></i>
+                    </button>
+                  {{else}}
+                    <button type="button" class="pat-combatant-control pat-ping-control" data-pat-action="ping" data-participant-uuid="{{participant.uuid}}" title="Pingar combatente no mapa" aria-label="Pingar combatente no mapa">
+                      <i class="fa-solid fa-bullseye"></i>
+                    </button>
+                  {{/if}}
+                {{/if}}
+              </span>
               </div>
 
               <span class="pat-combatant-controls {{#unless participant.canControl}}pat-combatant-controls--readonly{{/unless}}">
