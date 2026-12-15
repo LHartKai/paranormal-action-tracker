@@ -1694,12 +1694,10 @@ function queueCanvasTokenVisualReconciliation(sceneId = canvas?.scene?.id) {
     for (const token of canvas.tokens?.placeables ?? []) {
       if (!isStableCanvasTokenForVisualRefresh(token, sceneId)) continue;
 
-      token.renderFlags.set({
-        refreshPosition: true,
-        refreshMesh: true,
-        refreshSize: true,
-        refreshTransform: true
-      });
+      // Position is the only state this recovery is meant to reconcile.
+      // Avoid rebuilding the token mesh here: its effect textures are already
+      // managed by Foundry's normal Canvas lifecycle.
+      token.renderFlags.set({ refreshPosition: true });
       queued++;
     }
 
