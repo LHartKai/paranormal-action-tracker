@@ -341,6 +341,12 @@ async function createMirror(scene, participantData) {
         ...phaseClockCombatantData(scene)
       ]
     );
+
+    // Combat.create may initialize turn before embedded Combatants exist.
+    // Re-assert the scene's exact clock after the phase markers are available.
+    if (combat.round !== clock.round || combat.turn !== clock.turn) {
+      await combat.update({ round: clock.round, turn: clock.turn });
+    }
   } catch (error) {
     try {
       await deleteMirrorWithoutEndingScene(combat);
