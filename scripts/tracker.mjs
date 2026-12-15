@@ -3272,7 +3272,22 @@ export function registerTracker() {
   });
 
   const refreshParticipantEffect = effect => {
-    if (isParticipantDocument(effect, activeScene())) scheduleTrackerRender();
+    const scene = activeScene();
+    const trackedInScene = Boolean(scene && isParticipantDocument(effect, scene));
+    const actor = actorForDocument(effect);
+    const tracker = ui?.combat;
+    const combat = tracker?._patDisplayedCombat
+      ?? viewedCombatFor(tracker)
+      ?? nativeCombatForTracker(tracker);
+    const trackedInNativeCombat = Boolean(
+      actor &&
+      combat &&
+      !isMirrorCombat(combat) &&
+      nativeCombatantOrder(combat).some(combatant =>
+        actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+      )
+    );
+    if (trackedInScene || trackedInNativeCombat) scheduleTrackerRender();
   };
   const updateParticipantEffect = (effect, changes) => {
     if (!hasAnyChange(changes, ["name", "img", "disabled", "showIcon", "flags.core.statusId", "flags.statuscounter", "flags"])) return;
