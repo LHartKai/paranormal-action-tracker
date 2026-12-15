@@ -727,10 +727,101 @@ function getStatusIcons(actor) {
 function effectDisplay(actor) {
   const effects = getStatusIcons(actor);
   return {
-    visibleEffects: effects.slice(0, 3),
-    overflowEffects: effects.slice(3),
-    hasOverflowEffects: effects.length > 3
+    visibleEffects: effects,
+    hasEffects: effects.length > 0
   };
+}
+
+function buildEffectOverflowItem(effectIcon) {
+  const item = document.createElement("div");
+  item.className = "pat-effects-overflow-item";
+  item.setAttribute("role", "listitem");
+
+  const image = document.createElement("img");
+  image.className = "pat-effect-icon";
+  image.src = effectIcon.currentSrc || effectIcon.src;
+  image.alt = "";
+  image.loading = "lazy";
+
+  const name = effectIcon.title || effectIcon.alt || "Efeito";
+  image.title = name;
+  const label = document.createElement("span");
+  label.textContent = name;
+
+  item.append(image, label);
+  return item;
+}
+
+function updateEffectOverflowArea(area) {
+  const effects = area.querySelector(".pat-combatant-effects");
+  const details = area.querySelector(".pat-effects-overflow");
+  const summary = details?.querySelector(".pat-effects-overflow-trigger");
+  const menu = details?.querySelector(".pat-effects-overflow-menu");
+  if (!effects || !details || !summary || !menu) return;
+
+  const icons = [...effects.querySelectorAll(":scope > .pat-effect-icon")];
+  const areaWidth = area.clientWidth;
+  if (!areaWidth || !icons.length) {
+    details.hidden = true;
+    return;
+  }
+
+  const firstIconWidth = icons[0].getBoundingClientRect().width
+    || Number.parseFloat(getComputedStyle(icons[0]).width)
+    || 14;
+  const iconGap = Number.parseFloat(getComputedStyle(effects).columnGap) || 2;
+  const totalIconWidth = icons.length * (firstIconWidth + iconGap) - iconGap;
+
+  // Check whether every icon fits before reserving space for the +N trigger.
+  if (totalIconWidth <= areaWidth) {
+    icons.forEach(icon => { icon.hidden = false; });
+    details.hidden = true;
+    details.removeAttribute("open");
+    menu.replaceChildren();
+    return;
+  }
+
+  // Temporarily expose the trigger off-layout to measure its real width.
+  const previousHidden = details.hidden;
+  const previousVisibility = details.style.visibility;
+  const previousPosition = details.style.position;
+  details.hidden = false;
+  details.style.visibility = "hidden";
+  details.style.position = "absolute";
+  const triggerWidth = summary.getBoundingClientRect().width || 26;
+  details.style.visibility = previousVisibility;
+  details.style.position = previousPosition;
+  details.hidden = previousHidden;
+
+  const availableForIcons = Math.max(0, areaWidth - triggerWidth - iconGap);
+  const visibleCount = Math.min(
+    icons.length - 1,
+    Math.max(0, Math.floor((availableForIcons + iconGap) / (firstIconWidth + iconGap)))
+  );
+  const overflowIcons = icons.slice(visibleCount);
+  icons.forEach((icon, index) => {
+    icon.hidden = index >= visibleCount;
+  });
+
+  summary.textContent = "+" + overflowIcons.length;
+  summary.title = "Mostrar os outros " + overflowIcons.length + " efeitos";
+  summary.setAttribute("aria-label", "Mostrar os outros " + overflowIcons.length + " efeitos");
+  menu.replaceChildren(...overflowIcons.map(buildEffectOverflowItem));
+  details.hidden = overflowIcons.length === 0;
+}
+
+function refreshEffectOverflow(root) {
+  if (!(root instanceof HTMLElement)) return;
+  root._patEffectResizeObserver?.disconnect?.();
+  const areas = [...root.querySelectorAll(".pat-combatant-effects-area")];
+  for (const area of areas) updateEffectOverflowArea(area);
+
+  if (typeof ResizeObserver !== "function" || !areas.length) return;
+  const observer = new ResizeObserver(entries => {
+    for (const entry of entries) updateEffectOverflowArea(entry.target);
+  });
+  areas.forEach(area => observer.observe(area));
+  root._patEffectResizeObserver = observer;
 }
 
 async function advanceActionScenePhaseIfComplete(scene) {
@@ -2569,6 +2660,7 @@ export function registerTracker() {
           this._patCombatantContextMenu.menuItems = this._getPATCombatantContextOptions();
         }
         this._bindPATEvents();
+        refreshEffectOverflow(this.element);
       } else {
         refreshFoundryNativeTurnMarkers(combat ?? this._patDisplayedCombat);
         // The tracker switch is rendered as a native Application header control.
