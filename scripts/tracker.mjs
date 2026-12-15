@@ -3203,8 +3203,21 @@ export function registerTracker() {
   ];
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
-      if (hasAnyChange(changes, ["system.ativa", "system.tipo"])) invalidateActiveSceneCache();
-      else if (hasAnyChange(changes, ["system.participantes"])) participantReferenceCache = null;
+      const encounterStateChanged = hasAnyChange(changes, ["system.ativa", "system.tipo"]);
+      if (encounterStateChanged) {
+        invalidateActiveSceneCache();
+
+        // Render even when the update makes activeScene() return null. The
+        // previous implementation only scheduled below when the Scene was
+        // still active, leaving the last completed encounter on screen.
+        const tracker = ui?.combat;
+        if (!actor.system?.ativa || actor.system?.tipo !== "combate") {
+          clearEndedActionSceneSelection(tracker, actor);
+        }
+        scheduleTrackerRender(0);
+      } else if (hasAnyChange(changes, ["system.participantes"])) {
+        participantReferenceCache = null;
+      }
 
       const scene = activeScene();
       if (scene?.uuid === actor.uuid && hasAnyChange(changes, sceneRenderFields)) {
@@ -3294,12 +3307,25 @@ export function registerTracker() {
 
   const displayedCombatId = () => {
     const tracker = ui?.combat;
-    return tracker?._patDisplayedCombat?.id ?? viewedCombatFor(tracker)?.id ?? null;
+    return tracker?._patDisplayedCombat?.id
+      ?? tracker?._patCombatForPartsRender?.id
+      ?? combatForPartsRender?.id
+      ?? viewedCombatFor(tracker)?.id
+      ?? null;
   };
   const refreshIfDisplayedCombat = combat => {
-    if (isOP2TrackerView(combat) && combat?.id && combat.id === displayedCombatId()) {
-      scheduleTrackerRender(0);
+    const tracker = ui?.combat;
+    if (!tracker?.element || !combat?.id) return;
+    const isDisplayed = combat.id === displayedCombatId();
+    if (!isDisplayed && !isOP2TrackerView()) return;
+
+    // A deleted mirror or an ended native Combat may no longer be selectable,
+    // but that is exactly when the last encounter must leave the screen.
+    if (isDisplayed) {
+      if (isMirrorCombat(combat)) clearEndedActionSceneSelection(tracker, null, combat);
+      else if (isEndedCombat(combat)) clearEndedCombatSelection(tracker, combat);
     }
+    scheduleTrackerRender(0);
   };
   Hooks.on("createCombat", combat => {
     const tracker = ui?.combat;
@@ -3340,6 +3366,22 @@ export function registerTracker() {
       `flags.${MODULE_ID}.improvisedPhaseRound`,
       `flags.${MODULE_ID}.improvisedActed`
     ])) return;
+
+    const tracker = ui?.combat;
+    const isDisplayed = Boolean(combat?.id && (
+      tracker?._patDisplayedCombat?.id === combat.id ||
+      tracker?._patCombatForPartsRender?.id === combat.id ||
+      combatForPartsRender?.id === combat.id ||
+      tracker?.viewed?.id === combat.id
+    ));
+    if (isEndedCombat(combat)) {
+      clearEndedCombatSelection(tracker, combat);
+      // isSelectableTrackerCombat() is now false, so do not route this through
+      // the ordinary selected-combat refresh guard.
+      if (tracker?.element && (isDisplayed || isOP2TrackerView())) scheduleTrackerRender(0);
+      return;
+    }
+
     refreshIfDisplayedCombat(combat);
     refreshActivePhaseTurnMarkers(combat);
   });
