@@ -734,11 +734,12 @@ async function createActionSceneFromCombat(combat) {
   const existing = actionSceneDocumentForCombat(combat);
   if (existing) return existing;
 
-  const layout = nativeCombatantOrder(combat);
+  const combatants = nativeCombatantOrder(combat);
+  const phaseLayout = nativeCombatPhaseLayout(combat);
   const participantUuidsByCombatant = new Map();
   const combatantByParticipant = new Map();
 
-  for (const combatant of layout) {
+  for (const combatant of combatants) {
     const document = combatant.token ?? combatant.actor;
     const actor = actorForDocument(document) ?? combatant.actor ?? null;
     // The OP2 system stores Actor UUIDs in system.participantes. A Token UUID
@@ -751,15 +752,21 @@ async function createActionSceneFromCombat(combat) {
 
   const participants = [...new Set(participantUuidsByCombatant.values())];
   const phases = blankPhases();
+  const placed = new Set();
   for (const phase of PHASES) {
-    const seen = new Set();
-    phases[phase.key] = (layoutForActionScene(combat).phases[phase.key] ?? [])
+    phases[phase.key] = (phaseLayout.phases[phase.key] ?? [])
       .map(id => participantUuidsByCombatant.get(id))
-      .filter(uuid => uuid && !seen.has(uuid) && seen.add(uuid));
+      .filter(uuid => {
+        if (!uuid || placed.has(uuid)) return false;
+        placed.add(uuid);
+        return true;
+      });
   }
-  const placed = new Set(PHASES.flatMap(phase => phases[phase.key]));
   for (const uuid of participants) {
-    if (!placed.has(uuid)) phases.geral.push(uuid);
+    if (!placed.has(uuid)) {
+      phases.geral.push(uuid);
+      placed.add(uuid);
+    }
   }
 
   const combatName = typeof combat.name === "string" ? combat.name.trim() : "";
@@ -795,16 +802,7 @@ async function createActionSceneFromCombat(combat) {
   await combat.setFlag(MODULE_ID, "actionSceneUuid", scene.uuid);
   return scene;
 }
-
-function layoutForActionScene(combat) {
-  const layout = nativeCombatPhaseLayout(combat);
-  const remapped = blankPhases();
-  for (const phase of PHASES) {
-    remapped[phase.key] = layout.phases[phase.key];
-  }
-  return { ...layout, phases: remapped };
-}
-
+remove unnecessary layout helper
 async function openActionSceneForCombat(combat = null) {
   if (!game.user?.isGM) return;
   try {
