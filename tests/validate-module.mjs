@@ -67,7 +67,7 @@ const checks = [
 
   [tracker.includes("scheduleTrackerRender") && tracker.includes("clearTimeout"), "tracker refreshes are coalesced"],
   [tracker.includes("if (!relevantTokenUpdate(changes)) return;"), "irrelevant token updates are ignored"],
-  [tracker.includes("isParticipantDocument(effect, activeScene())"), "effect hooks are scoped to participants"],
+  [tracker.includes("const trackedInScene = Boolean(scene && isParticipantDocument(effect, scene));") && tracker.includes("const trackedInNativeCombat = Boolean(") && tracker.includes("nativeCombatantOrder(combat).some(combatant =>") && tracker.includes("if (trackedInScene || trackedInNativeCombat) scheduleTrackerRender();"), "effect hooks are scoped to actors participating in the active Action Scene or displayed native Combat"],
   [tracker.includes("participantReferences(scene)"), "participant document lookups are cached"],
   [mirror.includes("if (Object.keys(changes).length > 1) update.push(changes)"), "Combatant updates are sparse"],
   [mirror.includes("installMirrorTurnEventGuard") && mirror.includes('source === "action-scene-mirror"') && mirror.includes("prototype._manageTurnEvents = guarded"), "native turn lifecycle is bypassed only for OP2 mirror combats"],
