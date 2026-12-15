@@ -391,9 +391,6 @@ export async function syncCombatMirror() {
       );
       const missingPhaseMarkers = phaseClockCombatantData()
         .filter(marker => !markersByPhase.has(marker.flags[MODULE_ID].phaseKey));
-      const missingPhaseMarkers = [...previousMarkerData.entries()]
-        .filter(([phaseKey]) => !markersByPhase.has(phaseKey))
-        .map(([, marker]) => marker);
       const byUuid = new Map();
       for (const combatant of existing) {
         const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
@@ -451,8 +448,8 @@ export async function syncCombatMirror() {
       if (combat.turn !== clock.turn) combatUpdate.turn = clock.turn;
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
 
-      // Reorder phase markers only after native lifecycle hooks processed the
-      // transition, so End Round/End Turn still sees the previous phase marker.
+      // Keep phase markers in their canonical initiative order; only Combat.round/turn
+      // change when the Action Scene phase or round changes.
       const currentMarkers = [...combat.combatants].filter(combatant =>
         combatant.getFlag(MODULE_ID, "phaseClockMarker") === true
       );
