@@ -586,8 +586,7 @@
   }
 }
 
-/* Foundry's fixed context menus are clamped to the actual viewport in JS.
-   These CSS limits are the fallback for first paint and narrow sidebars. */
+/* Foundry owns menu positioning; these CSS limits keep the first layout within the viewport. */
 .pat-combat-header-menu,
 .pat-combatant-context-menu,
 .pat-tracker-mode-menu {
