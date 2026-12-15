@@ -13,7 +13,7 @@ const manifest = JSON.parse(read("module.json"));
 
 const checks = [
   [tracker.includes("function addContextMenuClass(menu, className)") && tracker.includes("menu._classes = []") && tracker.includes("menu._classes.push(className)") && (tracker.match(/addContextMenuClass\(menu,/g) ?? []).length === 3, "all three dropdowns receive their size/viewport classes before Foundry positions and animates them"],
-  [tracker.includes("const viewed = viewedCombatFor(this)") && tracker.includes("?? nativeCombatForTracker(this)") && tracker.includes("onClick: () => openActionSceneForCombat(viewed ?? null)") && tracker.includes('visible: () => Boolean(game.user?.isGM && (viewed || sceneForSheet || activeScene()))'), "native Combat three-dot menu can open or create the linked Action Scene for the selected encounter"],
+  [tracker.includes("const viewed = viewedCombatFor(this)") && tracker.includes("?? nativeCombatForTracker(this)") && tracker.includes("onClick: () => openActionSceneForCombat(currentCombat())") && tracker.includes('visible: () => Boolean(game.user?.isGM && (currentCombat() || activeScene()))'), "native Combat three-dot menu can open or create the linked Action Scene for the selected encounter"],
 
   [(tracker.match(/new ContextMenu\(/g) ?? []).length === 3 && (tracker.match(/addContextMenuClass\(menu, "pat-(?:tracker-mode|combatant-context|combat-header)-menu"\)/g) ?? []).length === 3 && !/menu\.element\?\.classList\.add\("pat-(?:tracker-mode|combatant-context|combat-header)-menu"\)/.test(tracker), "all dropdown sizing classes are applied through ContextMenu._classes before initial positioning"],
 
