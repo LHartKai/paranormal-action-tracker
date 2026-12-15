@@ -15,20 +15,14 @@ const PHASES = [
 ];
 const PHASE_LABELS = Object.fromEntries(PHASES.map(p => [p.key, p.label]));
 
-function phaseClockValues(logicalRound, phaseKey) {
-  const round = Math.max(0, Number(logicalRound) || 0);
-  const phaseIndex = Math.max(0, PHASES.findIndex(phase => phase.key === phaseKey));
-  return round > 0 ? { round, turn: phaseIndex } : { round: 0, turn: null };
+function phaseClockValues(phaseKey) {
+  const phaseIndex = PHASES.findIndex(phase => phase.key === phaseKey);
+  return { turn: phaseIndex >= 0 ? phaseIndex : 0 };
 }
 
 function isPhaseClockCombatant(combatant) {
   return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
     || combatant?.flags?.[MODULE_ID]?.phaseClockMarker === true;
-}
-
-function logicalNativeCombatRound(combat) {
-  const stored = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
-  return Number.isFinite(stored) ? Math.max(0, stored) : Math.max(0, Number(combat?.round) || 0);
 }
 
 async function ensurePhaseClockCombatants(combat) {
@@ -105,19 +99,14 @@ async function restorePhaseClockCombatants(combat) {
   if (combat.turn !== targetTurn) await combat.update({ turn: targetTurn });
 }
 
-async function writeNativePhaseClock(combat, logicalRound, phaseKey) {
+async function writeNativePhaseClock(combat, phaseKey) {
   if (!game.user?.isGM || !combat) return;
-  const round = Math.max(0, Number(logicalRound) || 0);
   const phase = PHASE_LABELS[phaseKey] ? phaseKey : PHASES[0].key;
   await ensurePhaseClockCombatants(combat);
-  // Updating the core Combat fields invokes Foundry's native turn/round lifecycle.
-  const clock = phaseClockValues(round, phase);
-  const changes = {};
-  if (Number(combat.round) !== clock.round) changes.round = clock.round;
-  if (combat.turn !== clock.turn) changes.turn = clock.turn;
-  if (Object.keys(changes).length) await combat.update(changes);
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
+  // Combat.round is the only round counter. Combat.turn identifies the OP2
+  // phase and remains observable to modules using Foundry's native lifecycle.
+  const turn = Number(combat.round) > 0 ? phaseClockValues(phase).turn : null;
+  if (combat.turn !== turn) await combat.update({ turn });
 }
 const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
   sensitivity: "base",
@@ -1157,7 +1146,7 @@ function nativeCombatantOrder(combat) {
 }
 
 function nativeCombatPhaseLayout(combat) {
-  const round = logicalNativeCombatRound(combat);
+  const round = Math.max(0, Number(combat?.round) || 0);
   const combatants = nativeCombatantOrder(combat);
   const ids = new Set(combatants.map(entry => entry.id));
   const stored = combat?.getFlag?.(MODULE_ID, "improvisedPhaseLayout");
@@ -1321,7 +1310,7 @@ async function saveNativeCombatMove(combat, combatantId, targetPhase, targetInde
 
 async function advanceNativeCombatPhaseIfComplete(combat) {
   if (!game.user?.isGM || !combat?.started || AUTO_ADVANCE_PENDING.has(combat)) return false;
-  const startingRound = logicalNativeCombatRound(combat);
+  const startingRound = Math.max(0, Number(combat?.round) || 0);
   let transitions = 0;
   AUTO_ADVANCE_PENDING.add(combat);
   try {
@@ -1345,7 +1334,7 @@ async function advanceNativeCombatPhaseIfComplete(combat) {
 
       await advanceNativeCombatPhase(combat);
       transitions += 1;
-      if (logicalNativeCombatRound(combat) !== startingRound) break;
+      if (Math.max(0, Number(combat?.round) || 0) !== startingRound) break;
     }
     return transitions > 0;
   } finally {
@@ -1355,7 +1344,7 @@ async function advanceNativeCombatPhaseIfComplete(combat) {
 
 async function toggleNativeCombatActed(combat, combatantId) {
   if (!game.user?.isGM || !combat || !combatantId) return;
-  const round = logicalNativeCombatRound(combat);
+  const round = Math.max(0, Number(combat?.round) || 0);
   const stored = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
   const acted = new Set(stored.round === round && Array.isArray(stored.ids) ? stored.ids : []);
   if (acted.has(combatantId)) acted.delete(combatantId);
@@ -1388,11 +1377,8 @@ async function startNativeCombat(combat) {
 }
 
 function nativeCombatPhase(combat) {
-  const round = logicalNativeCombatRound(combat);
-  const phaseRound = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
-  return phaseRound === round
-    ? combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
-    : "geral";
+  const turn = Number(combat?.turn);
+  return PHASES[Number.isInteger(turn) ? turn : 0]?.key ?? "geral";
 }
 
 async function previousNativeCombatPhase(combat) {
@@ -1401,7 +1387,7 @@ async function previousNativeCombatPhase(combat) {
   const index = PHASES.findIndex(phase => phase.key === current);
 
   if (index > 0) {
-    const logicalRound = logicalNativeCombatRound(combat);
+    const logicalRound = Math.max(0, Number(combat?.round) || 0);
     await writeNativePhaseClock(combat, logicalRound, PHASES[index - 1].key);
   } else {
     // Previous Phase wraps to the prior round's last phase. At round one,
@@ -1428,7 +1414,7 @@ async function advanceNativeCombatPhase(combat) {
     return;
   }
 
-  const logicalRound = logicalNativeCombatRound(combat);
+  const logicalRound = Math.max(0, Number(combat?.round) || 0);
   await writeNativePhaseClock(combat, logicalRound, next.key);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
@@ -1437,19 +1423,16 @@ async function advanceNativeCombatPhase(combat) {
 async function setNativeCombatRound(combat, direction) {
   if (!game.user?.isGM || !combat?.started || ![-1, 1].includes(direction)) return;
 
-  const currentRound = logicalNativeCombatRound(combat);
+  const currentRound = Math.max(0, Number(combat?.round) || 0);
   const nextRound = currentRound + direction;
   if (nextRound <= 0) {
     // Rewind to setup while preserving participants and phase markers.
-    // The round update still emits Foundry's native Combat hooks.
     await combat.update({ round: 0, turn: null });
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
-    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", 0);
     await combat.setFlag(MODULE_ID, "improvisedActed", { round: 0, ids: [] });
-    await ensurePhaseClockCombatants(combat, "geral");
   } else {
     const phase = direction < 0 ? PHASES[PHASES.length - 1].key : PHASES[0].key;
-    await writeNativePhaseClock(combat, nextRound, phase);
+    const turn = phaseClockValues(phase).turn;
+    await combat.update({ round: nextRound, turn });
     await combat.setFlag(MODULE_ID, "improvisedActed", { round: nextRound, ids: [] });
   }
   refreshActivePhaseTurnMarkers(combat);
@@ -1592,10 +1575,7 @@ async function endSelectedEncounter(tracker, combat, scene) {
 function prepareNativeCombatContext(combat) {
   const turns = nativeCombatantOrder(combat);
   const layout = nativeCombatPhaseLayout(combat);
-  const phaseRound = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
-  const currentPhase = phaseRound === layout.round
-    ? combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
-    : "geral";
+  const currentPhase = nativeCombatPhase(combat);
   const actedRecord = combat?.getFlag?.(MODULE_ID, "improvisedActed") ?? {};
   const acted = new Set(
     actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
@@ -1722,10 +1702,7 @@ function activePhaseCombatantIds(combat) {
   }
 
   const layout = nativeCombatPhaseLayout(combat);
-  const phaseRound = Number(combat.getFlag(MODULE_ID, "improvisedPhaseRound"));
-  const currentPhase = phaseRound === layout.round
-    ? combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
-    : "geral";
+  const currentPhase = nativeCombatPhase(combat);
   const actedRecord = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
   const actedThisRound = new Set(
     actedRecord.round === layout.round && Array.isArray(actedRecord.ids)
@@ -1950,7 +1927,6 @@ function trackerPresentationForCombat(combat) {
   }
   if (
     combat.getFlag?.(MODULE_ID, "improvisedPhaseLayout") ||
-    combat.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ||
     combat.getFlag?.(MODULE_ID, "improvisedActed")
   ) return "op2";
   return "native";
@@ -1959,18 +1935,13 @@ function trackerPresentationForCombat(combat) {
 async function markAsImprovisedCombat(combat) {
   if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
   await combat.setFlag(MODULE_ID, "trackerPresentation", "op2");
-  const logicalRound = combat.getFlag(MODULE_ID, "improvisedPhaseRound") === undefined
-    ? Math.max(0, Number(combat.round) || 0)
-    : logicalNativeCombatRound(combat);
-  const currentPhase = combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral";
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", currentPhase);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", logicalRound);
-  await writeNativePhaseClock(combat, logicalRound, currentPhase);
+  const round = Math.max(0, Number(combat.round) || 0);
+  await writeNativePhaseClock(combat, "geral");
+  // Clear experimental clock flags left by earlier builds.
+  await combat.unsetFlag(MODULE_ID, "improvisedCurrentPhase");
+  await combat.unsetFlag(MODULE_ID, "improvisedPhaseRound");
   if (!combat.getFlag(MODULE_ID, "improvisedActed")) {
-    await combat.setFlag(MODULE_ID, "improvisedActed", {
-      round: logicalRound,
-      ids: []
-    });
+    await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
   }
 }
 
@@ -3559,8 +3530,6 @@ export function registerTracker() {
       "name", "round", "turn", "active", "combatants",
       `flags.${MODULE_ID}.ended`,
       `flags.${MODULE_ID}.improvisedPhaseLayout`,
-      `flags.${MODULE_ID}.improvisedCurrentPhase`,
-      `flags.${MODULE_ID}.improvisedPhaseRound`,
       `flags.${MODULE_ID}.improvisedActed`
     ])) return;
 
