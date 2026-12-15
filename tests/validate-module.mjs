@@ -12,6 +12,15 @@ const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
 const checks = [
+  [main.includes('game.settings.register(MODULE_ID, "actorFolderImages"') && main.includes('default: true') && main.includes('scope: "world"'), "Actor folder image preference is a world setting enabled by default"],
+  [tracker.includes("function actorFolderImageForActor(actor)") && tracker.includes("function actorFolderImageForCombatant(combatant)") && tracker.includes('game.settings.get(MODULE_ID, "actorFolderImages") !== false'), "the displayed image resolves from the represented world Actor and remains toggleable"],
+  [tracker.includes('(useActorFolderImages() ? actorFolderImageForCombatant(combatant) : null)') && tracker.includes('(useActorFolderImages() ? actorFolderImageForActor(actor) : null)'), "both Paranormal native Combatants and Action Scene participants prefer the Actor directory image"],
+  [tracker.includes("async _getCombatantThumbnail(combatant)") && tracker.includes("return super._getCombatantThumbnail(combatant);"), "the native Foundry Combat Tracker uses the same configurable Actor image source"],
+  [tracker.includes('Hooks.on("renderCombatTrackerConfig", addActorFolderImageSetting)') && tracker.includes('configure carousel/i') && tracker.includes('pat-actor-folder-image-setting'), "the image preference is inserted into the native Combat Tracker Settings sheet above Configure Carousel"],
+  [tracker.includes('key === `${MODULE_ID}.actorFolderImages`') && tracker.includes("scheduleTrackerRender(0)"), "changing the Actor image preference refreshes the displayed tracker"],
+  [!tracker.includes("constrainContextMenuToViewport") && css.includes(".pat-tracker-mode-menu") && css.includes("max-height: calc(100dvh - 1rem);"), "dropdowns keep Foundry's first positioning pass and use CSS viewport limits without a second reposition"],
+  [tracker.includes('existing.nextElementSibling === settingsButton') && tracker.includes('host.insertBefore(wrapper, settingsButton)'), "native tracker switch is inserted immediately beside the native settings button"],
+
   [tracker.includes("const selectedCandidate = _combat\n      ?? viewedCombatFor(tracker)") && tracker.includes("const candidate = viewedCombatFor(tracker)") && tracker.includes("const viewed = viewedCombatFor(this) ?? this._patDisplayedCombat;"), "native Foundry selection takes precedence over stale Paranormal Tracker Combat references"],
 
   [tracker.includes("function actionSceneDocumentForCombat(combat)") && tracker.includes('getFlag?.(MODULE_ID, "sourceSceneUuid")') && tracker.includes('getFlag?.(MODULE_ID, "actionSceneUuid")'), "Action Scene sheets resolve from either their mirror or native Combat association"],
@@ -47,7 +56,7 @@ const checks = [
   [tracker.includes("super._getEntryContextOptions?.()") && tracker.includes("super._getCombatContextOptions?.()"), "Foundry native combatant and combat context menus are retained"],
   [template.includes('class="pat-combatant {{#if participant.isDefeated}}') && !template.includes('class="pat-combatant combatant"') && template.includes('data-combatant-id="{{participant.combatantId}}"'), "OP2 rows expose native Combatant identity to Foundry context menus"],
   [tracker.includes("static get PARTS()") && tracker.includes("isOP2TrackerView() ? op2Parts : NativeTracker.PARTS") && tracker.includes('scrollable: [""]'), "global OP2 view uses the original v0.3.13 three-part layout and scroll container"],
-  [tracker.includes('this._addModeButton()') && tracker.includes('className = "pat-native-mode-switch"') && tracker.includes('pat-tracker-switch-trigger') && tracker.includes('Trocar de tracker</span>'), "native Combat Tracker shows the Trocar de tracker label beside its arrows"],
+  [tracker.includes('this._addModeButton()') && tracker.includes('className = "pat-native-tracker-switch"') && tracker.includes('pat-tracker-switch-trigger') && tracker.includes('data-action="trackerSettings"') && !tracker.includes('Trocar de tracker</span>'), "native Combat Tracker shows an icon-only tracker switch beside the settings gear"],
   [tracker.includes('await game.settings.set(MODULE_ID, "trackerView", mode)') && tracker.includes('tracker._patDisplayedCombat = null') && tracker.includes('tracker._patCombatForPartsRender = null') && tracker.includes('await tracker.render({ force: true })'), "tracker view can be switched using the world default when no Combat or active Action Scene exists"],
   [css.includes('.pat-native-mode-switch .pat-switch-button {\n  display: inline-flex;') && css.includes('min-width: max-content;') && css.includes('gap: 0.4rem;'), "native tracker switch control expands to fit its text label"],
   [main.includes('default: "op2"') && main.includes('scope: "world"'), "Paranormal Tracker is the default world-wide view for all users"],
