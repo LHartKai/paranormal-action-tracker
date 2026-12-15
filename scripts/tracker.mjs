@@ -734,32 +734,43 @@ async function createActionSceneFromCombat(combat) {
   const existing = actionSceneDocumentForCombat(combat);
   if (existing) return existing;
 
-  const layout = nativeCombatPhaseLayout(combat);
+  const layout = nativeCombatantOrder(combat);
   const participantUuidsByCombatant = new Map();
   const combatantByParticipant = new Map();
-  for (const combatant of layout.combatants) {
+
+  for (const combatant of layout) {
     const document = combatant.token ?? combatant.actor;
-    const uuid = document?.uuid;
-    const actor = actorForDocument(document);
-    if (!uuid || !actor || !["personagem", "npc"].includes(actor.type)) continue;
+    const actor = actorForDocument(document) ?? combatant.actor ?? null;
+    // The OP2 system stores Actor UUIDs in system.participantes. A Token UUID
+    // is not interchangeable with its represented Actor UUID here.
+    const uuid = actor?.uuid;
+    if (!uuid || !["personagem", "npc"].includes(actor.type)) continue;
     participantUuidsByCombatant.set(combatant.id, uuid);
-    combatantByParticipant.set(uuid, combatant);
+    if (!combatantByParticipant.has(uuid)) combatantByParticipant.set(uuid, combatant);
   }
 
   const participants = [...new Set(participantUuidsByCombatant.values())];
   const phases = blankPhases();
   for (const phase of PHASES) {
-    phases[phase.key] = (layout.phases[phase.key] ?? [])
+    const seen = new Set();
+    phases[phase.key] = (layoutForActionScene(combat).phases[phase.key] ?? [])
       .map(id => participantUuidsByCombatant.get(id))
-      .filter(Boolean);
+      .filter(uuid => uuid && !seen.has(uuid) && seen.add(uuid));
   }
   const placed = new Set(PHASES.flatMap(phase => phases[phase.key]));
   for (const uuid of participants) {
     if (!placed.has(uuid)) phases.geral.push(uuid);
   }
 
-  const scene = await CONFIG.Actor.documentClass.create({
-    name: combat.name?.trim() || "Cena de Combate",
+  const combatName = typeof combat.name === "string" ? combat.name.trim() : "";
+  const fallbackName = game.i18n.localize("OP2.CenaAcao.NovaCenaPadrao");
+  const sceneName = combatName || (fallbackName && fallbackName !== "OP2.CenaAcao.NovaCenaPadrao"
+    ? fallbackName
+    : "Cena de Combate");
+
+  // Match the creation path used by Ordem Paranormal 2 itself.
+  const scene = await Actor.create({
+    name: sceneName,
     type: "cena-acao",
     system: { tipo: "combate", participantes },
     flags: {
@@ -769,7 +780,7 @@ async function createActionSceneFromCombat(combat) {
       }
     }
   });
-  if (!scene) return null;
+  if (!scene) throw new Error("Actor.create não retornou a ficha de Cena.");
 
   let participantStates = {};
   for (const [uuid, combatant] of combatantByParticipant) {
@@ -785,19 +796,37 @@ async function createActionSceneFromCombat(combat) {
   return scene;
 }
 
+function layoutForActionScene(combat) {
+  const layout = nativeCombatPhaseLayout(combat);
+  const remapped = blankPhases();
+  for (const phase of PHASES) {
+    remapped[phase.key] = layout.phases[phase.key];
+  }
+  return { ...layout, phases: remapped };
+}
+
 async function openActionSceneForCombat(combat = null) {
   if (!game.user?.isGM) return;
-  let scene = combat ? actionSceneDocumentForCombat(combat) : activeScene();
-  if (!scene && combat) scene = await createActionSceneFromCombat(combat);
-  if (!scene) {
-    ui.notifications.warn("Não foi possível localizar ou criar a ficha de Cena.");
-    return;
+  try {
+    let scene = combat ? actionSceneDocumentForCombat(combat) : activeScene();
+    if (!scene && combat) scene = await createActionSceneFromCombat(combat);
+    if (!scene) {
+      ui.notifications.warn("Não foi possível localizar ou criar a ficha de Cena.");
+      return;
+    }
+    if (!scene.sheet?.render) {
+      ui.notifications.warn("A ficha de Cena de Ação não está disponível. Verifique se o sistema Ordem Paranormal 2 está carregado.");
+      return;
+    }
+    await scene.sheet.render(true);
+  } catch (error) {
+    console.error(MODULE_ID + " | não foi possível criar ou abrir a ficha de Cena para o Combat selecionado.", {
+      combatId: combat?.id ?? null,
+      combatName: combat?.name ?? null,
+      error
+    });
+    ui.notifications.error("Paranormal Action Tracker: não foi possível criar a ficha de Cena. Consulte o console para ver o erro.");
   }
-  if (!scene.sheet?.render) {
-    ui.notifications.warn("A ficha de Cena de Ação não está disponível. Verifique se o sistema Ordem Paranormal 2 está carregado.");
-    return;
-  }
-  await scene.sheet.render(true);
 }
 
 async function saveNativeCombatMove(combat, combatantId, targetPhase, targetIndex) {
