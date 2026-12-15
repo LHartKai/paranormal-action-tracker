@@ -28,6 +28,19 @@ Hooks.once("init", () => {
     default: true
   });
 
+  game.settings.register(MODULE_ID, "phaseClockMode", {
+    name: "Contabilizar fases OP2 como",
+    hint: "Define se cada fase do Paranormal Tracker dispara um ciclo nativo de turno ou de rodada do Foundry. Os marcadores técnicos de fase ficam ocultos para jogadores.",
+    scope: "world",
+    config: true,
+    type: String,
+    default: "turn",
+    choices: {
+      turn: "Turnos nativos do Foundry",
+      round: "Rodadas nativas do Foundry"
+    }
+  });
+
   registerTracker();
   registerCombatMirror();
   console.log(`${MODULE_ID} | inicializado`);

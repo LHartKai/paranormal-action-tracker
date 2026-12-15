@@ -14,6 +14,95 @@ const PHASES = [
   { key: "corpo", label: "Corpo a Corpo" }
 ];
 const PHASE_LABELS = Object.fromEntries(PHASES.map(p => [p.key, p.label]));
+
+function phaseClockMode() {
+  return game.settings?.get(MODULE_ID, "phaseClockMode") === "round" ? "round" : "turn";
+}
+
+function phaseClockValues(logicalRound, phaseKey) {
+  const round = Math.max(0, Number(logicalRound) || 0);
+  const phaseIndex = Math.max(0, PHASES.findIndex(phase => phase.key === phaseKey));
+  if (!round) return { round: 0, turn: null };
+  return phaseClockMode() === "round"
+    ? { round: ((round - 1) * PHASES.length) + phaseIndex + 1, turn: 0 }
+    : { round, turn: phaseIndex };
+}
+
+function isPhaseClockCombatant(combatant) {
+  return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
+    || combatant?.flags?.[MODULE_ID]?.phaseClockMarker === true;
+}
+
+function logicalNativeCombatRound(combat) {
+  const stored = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
+  return Number.isFinite(stored) ? Math.max(0, stored) : Math.max(0, Number(combat?.round) || 0);
+}
+
+async function ensurePhaseClockCombatants(combat) {
+  if (!game.user?.isGM || !combat?.createEmbeddedDocuments) return;
+  const combatants = [...(combat.combatants ?? [])];
+  const existing = combatants.filter(isPhaseClockCombatant);
+  const byPhase = new Map(existing.map(combatant => [
+    combatant.getFlag?.(MODULE_ID, "phaseKey"),
+    combatant
+  ]));
+  const participants = combatants.filter(combatant => !isPhaseClockCombatant(combatant));
+  const maxInitiative = Math.max(
+    0,
+    ...participants
+      .map(combatant => Number(combatant.initiative))
+      .filter(Number.isFinite)
+  );
+  const create = [];
+  const update = [];
+
+  PHASES.forEach((phase, index) => {
+    const initiative = maxInitiative + PHASES.length - index;
+    const current = byPhase.get(phase.key);
+    if (!current) {
+      create.push({
+        name: "Fase — " + phase.label,
+        img: "icons/svg/d20.svg",
+        initiative,
+        hidden: true,
+        roundJoined: Math.max(1, Number(combat.round) || 1),
+        type: "base",
+        flags: {
+          [MODULE_ID]: {
+            phaseClockMarker: true,
+            phaseKey: phase.key,
+            source: "phase-clock"
+          }
+        }
+      });
+      return;
+    }
+
+    const changes = { _id: current.id };
+    if (current.name !== "Fase — " + phase.label) changes.name = "Fase — " + phase.label;
+    if (current.img !== "icons/svg/d20.svg") changes.img = "icons/svg/d20.svg";
+    if (Number(current.initiative) !== initiative) changes.initiative = initiative;
+    if (current.hidden !== true) changes.hidden = true;
+    if (Object.keys(changes).length > 1) update.push(changes);
+  });
+
+  if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
+  if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
+}
+
+async function writeNativePhaseClock(combat, logicalRound, phaseKey) {
+  if (!game.user?.isGM || !combat) return;
+  const round = Math.max(0, Number(logicalRound) || 0);
+  const phase = PHASE_LABELS[phaseKey] ? phaseKey : PHASES[0].key;
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
+
+  const clock = phaseClockValues(round, phase);
+  const changes = {};
+  if (Number(combat.round) !== clock.round) changes.round = clock.round;
+  if (combat.turn !== clock.turn) changes.turn = clock.turn;
+  if (Object.keys(changes).length) await combat.update(changes);
+}
 const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
   sensitivity: "base",
   numeric: true
@@ -1040,15 +1129,16 @@ function nativeCombatForTracker(tracker) {
 function nativeCombatantOrder(combat) {
   const sortedTurns = Array.isArray(combat?.turns) ? [...combat.turns] : [];
   const seen = new Set(sortedTurns.map(combatant => combatant.id));
-  // Combat.turns can omit participants whose initiative has not been rolled.
-  // Keep those entries visible after the sorted turn order instead of hiding
-  // them from the improvised OP2 tracker.
-  const unrolled = [...(combat?.combatants ?? [])].filter(combatant => !seen.has(combatant.id));
-  return [...sortedTurns, ...unrolled];
+  // Keep unrolled real participants visible, but never expose internal
+  // phase markers as participant rows in the Paranormal Tracker.
+  const unrolled = [...(combat?.combatants ?? [])].filter(combatant =>
+    !seen.has(combatant.id) && !isPhaseClockCombatant(combatant)
+  );
+  return [...sortedTurns, ...unrolled].filter(combatant => !isPhaseClockCombatant(combatant));
 }
 
 function nativeCombatPhaseLayout(combat) {
-  const round = Number(combat?.round) || 0;
+  const round = logicalNativeCombatRound(combat);
   const combatants = nativeCombatantOrder(combat);
   const ids = new Set(combatants.map(entry => entry.id));
   const stored = combat?.getFlag?.(MODULE_ID, "improvisedPhaseLayout");
@@ -1212,7 +1302,7 @@ async function saveNativeCombatMove(combat, combatantId, targetPhase, targetInde
 
 async function advanceNativeCombatPhaseIfComplete(combat) {
   if (!game.user?.isGM || !combat?.started || AUTO_ADVANCE_PENDING.has(combat)) return false;
-  const startingRound = Number(combat.round) || 0;
+  const startingRound = logicalNativeCombatRound(combat);
   let transitions = 0;
   AUTO_ADVANCE_PENDING.add(combat);
   try {
@@ -1236,7 +1326,7 @@ async function advanceNativeCombatPhaseIfComplete(combat) {
 
       await advanceNativeCombatPhase(combat);
       transitions += 1;
-      if ((Number(combat.round) || 0) !== startingRound) break;
+      if (logicalNativeCombatRound(combat) !== startingRound) break;
     }
     return transitions > 0;
   } finally {
@@ -1246,7 +1336,7 @@ async function advanceNativeCombatPhaseIfComplete(combat) {
 
 async function toggleNativeCombatActed(combat, combatantId) {
   if (!game.user?.isGM || !combat || !combatantId) return;
-  const round = Number(combat.round) || 0;
+  const round = logicalNativeCombatRound(combat);
   const stored = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
   const acted = new Set(stored.round === round && Array.isArray(stored.ids) ? stored.ids : []);
   if (acted.has(combatantId)) acted.delete(combatantId);
@@ -1266,11 +1356,12 @@ async function startNativeCombat(combat) {
   if (typeof combat.startCombat !== "function") {
     throw new Error("Combat.startCombat() não está disponível nesta versão do Foundry.");
   }
+  await ensurePhaseClockCombatants(combat);
   await combat.startCombat();
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+  const logicalRound = Math.max(1, Number(combat.round) || 1);
+  await writeNativePhaseClock(combat, logicalRound, "geral");
   await combat.setFlag(MODULE_ID, "improvisedActed", {
-    round: Number(combat.round) || 0,
+    round: logicalRound,
     ids: []
   });
   refreshActivePhaseTurnMarkers(combat);
@@ -1278,7 +1369,7 @@ async function startNativeCombat(combat) {
 }
 
 function nativeCombatPhase(combat) {
-  const round = Number(combat?.round) || 0;
+  const round = logicalNativeCombatRound(combat);
   const phaseRound = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
   return phaseRound === round
     ? combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
@@ -1291,8 +1382,8 @@ async function previousNativeCombatPhase(combat) {
   const index = PHASES.findIndex(phase => phase.key === current);
 
   if (index > 0) {
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", PHASES[index - 1].key);
-    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+    const logicalRound = logicalNativeCombatRound(combat);
+    await writeNativePhaseClock(combat, logicalRound, PHASES[index - 1].key);
   } else {
     // Previous Phase wraps to the prior round's last phase. At round one,
     // use the same Foundry Previous Round behavior and return to round zero
@@ -1318,8 +1409,8 @@ async function advanceNativeCombatPhase(combat) {
     return;
   }
 
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", next.key);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
+  const logicalRound = logicalNativeCombatRound(combat);
+  await writeNativePhaseClock(combat, logicalRound, next.key);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
@@ -1327,19 +1418,20 @@ async function advanceNativeCombatPhase(combat) {
 async function setNativeCombatRound(combat, direction) {
   if (!game.user?.isGM || !combat?.started || ![-1, 1].includes(direction)) return;
 
-  // Delegate round movement to Foundry so its native round/turn hooks and
-  // lifecycle are preserved. Previous Round from round 1 returns to round 0,
-  // which is the native unstarted state, without deleting Combatants.
-  if (direction < 0) await combat.previousRound();
-  else await combat.nextRound();
-
-  const round = Number(combat.round) || 0;
-  const phase = direction < 0 && round > 0
-    ? PHASES[PHASES.length - 1].key
-    : PHASES[0].key;
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
-  await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
+  const currentRound = logicalNativeCombatRound(combat);
+  const nextRound = currentRound + direction;
+  if (nextRound <= 0) {
+    // Rewind to setup while preserving participants and phase markers.
+    // The round update still emits Foundry's native Combat hooks.
+    await combat.update({ round: 0, turn: null });
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", 0);
+    await combat.setFlag(MODULE_ID, "improvisedActed", { round: 0, ids: [] });
+  } else {
+    const phase = direction < 0 ? PHASES[PHASES.length - 1].key : PHASES[0].key;
+    await writeNativePhaseClock(combat, nextRound, phase);
+    await combat.setFlag(MODULE_ID, "improvisedActed", { round: nextRound, ids: [] });
+  }
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
@@ -1558,12 +1650,12 @@ function prepareNativeCombatContext(combat) {
     canControl: Boolean(game.user?.isGM),
     sceneName: combat?.name ?? "Combate improvisado",
     brandName: "ACTION TRACKER",
-    round: combat?.round ?? 0,
+    round: layout.round,
     currentPhaseKey: currentPhase,
     currentPhaseLabel: PHASE_LABELS[currentPhase] ?? PHASE_LABELS.geral,
     isFirstPhase: phaseIndex <= 0,
     isLastPhase: phaseIndex === PHASES.length - 1,
-    isFirstRound: Number(combat?.round) <= 1,
+    isFirstRound: layout.round <= 1,
     phases,
     dragHint: game.user?.isGM
       ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar dos jogadores, derrotar ou pingar participantes."
@@ -1841,15 +1933,15 @@ function trackerPresentationForCombat(combat) {
 async function markAsImprovisedCombat(combat) {
   if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
   await combat.setFlag(MODULE_ID, "trackerPresentation", "op2");
-  if (!combat.getFlag(MODULE_ID, "improvisedCurrentPhase")) {
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
-  }
-  if (combat.getFlag(MODULE_ID, "improvisedPhaseRound") === undefined) {
-    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", Number(combat.round) || 0);
-  }
+  const logicalRound = combat.getFlag(MODULE_ID, "improvisedPhaseRound") === undefined
+    ? Math.max(0, Number(combat.round) || 0)
+    : logicalNativeCombatRound(combat);
+  const currentPhase = combat.getFlag(MODULE_ID, "improvisedCurrentPhase") ?? "geral";
+  await ensurePhaseClockCombatants(combat);
+  await writeNativePhaseClock(combat, logicalRound, currentPhase);
   if (!combat.getFlag(MODULE_ID, "improvisedActed")) {
     await combat.setFlag(MODULE_ID, "improvisedActed", {
-      round: Number(combat.round) || 0,
+      round: logicalRound,
       ids: []
     });
   }
@@ -3370,11 +3462,28 @@ export function registerTracker() {
 
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;
+    if (key === `${MODULE_ID}.phaseClockMode`) {
+      void (async () => {
+        const tracker = ui?.combat;
+        const combat = tracker?._patDisplayedCombat
+          ?? tracker?._patCombatForPartsRender
+          ?? viewedCombatFor(tracker);
+        if (combat && !isMirrorCombat(combat) && trackerPresentationForCombat(combat) === "op2") {
+          await ensurePhaseClockCombatants(combat);
+          await writeNativePhaseClock(combat, logicalNativeCombatRound(combat), nativeCombatPhase(combat));
+        }
+        scheduleTrackerRender(0);
+      })().catch(error => {
+        console.error(MODULE_ID + " | falha ao aplicar a configuração de relógio das fases.", error);
+      });
+      void syncCombatMirror();
+    }
     if (
       key === `${MODULE_ID}.trackerView` ||
       key === `${MODULE_ID}.actorFolderImages` ||
       key === `${ACTOR_TOKEN_PORTRAITS_ID}.useDefaultRender` ||
-      key === `${ACTOR_TOKEN_PORTRAITS_ID}.wildcardTokenMode`
+      key === `${ACTOR_TOKEN_PORTRAITS_ID}.wildcardTokenMode` ||
+      key === `${MODULE_ID}.phaseClockMode`
     ) {
       ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.clear();
       combatForPartsRender = null;
