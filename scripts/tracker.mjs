@@ -2201,6 +2201,7 @@ export function registerTracker() {
           relative: "target",
           closeOnSelect: true,
           jQuery: false,
+          classes: ["pat-tracker-mode-menu"],
           onClose: () => {
             if (tracker._patTrackerModeMenu === menu) tracker._patTrackerModeMenu = null;
             removeTrackerModeMenuDismissListeners(tracker);
@@ -2209,7 +2210,6 @@ export function registerTracker() {
       );
       tracker._patTrackerModeMenu = menu;
       await menu.render(trigger);
-      menu.element?.classList.add("pat-tracker-mode-menu");
       installTrackerModeMenuDismissListeners(tracker, trigger, menu);
     } catch (error) {
       console.error(MODULE_ID + " | não foi possível abrir o seletor de tracker.", error);
@@ -2401,7 +2401,8 @@ export function registerTracker() {
           fixed: true,
           relative: "cursor",
           closeOnSelect: true,
-          jQuery: false
+          jQuery: false,
+          classes: ["pat-combatant-context-menu"]
         }
       );
 
@@ -2409,7 +2410,6 @@ export function registerTracker() {
       menu.render = async (target, renderOptions = {}) => {
         closeParticipantContextMenu(this);
         await renderMenu(target, renderOptions);
-        menu.element?.classList.add("pat-combatant-context-menu");
         installParticipantContextMenuDismissListeners(this, menu);
       };
       this._patCombatantContextMenu = menu;
@@ -2872,6 +2872,7 @@ export function registerTracker() {
                 relative: "target",
                 closeOnSelect: true,
                 jQuery: false,
+                classes: ["pat-combat-header-menu"],
                 onClose: () => {
                   if (this._patCombatHeaderMenu === menu) {
                     this._patCombatHeaderMenu = null;
@@ -2882,7 +2883,6 @@ export function registerTracker() {
             );
             this._patCombatHeaderMenu = menu;
             await menu.render(button);
-            menu.element?.classList.add("pat-combat-header-menu");
             installCombatHeaderMenuDismissListeners(this, button, menu);
           } catch (error) {
             console.error(MODULE_ID + " | não foi possível abrir o menu contextual do combate.", error);
