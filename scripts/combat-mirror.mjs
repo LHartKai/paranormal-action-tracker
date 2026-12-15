@@ -89,10 +89,9 @@ function currentSceneTurnIndex(scene, combat, participants, orderedUuids) {
   if (index >= 0) return index;
 
   if (scene.system?.tipo === "perseguicao") return turns.length - 1;
-  const firstActive = turns.findIndex(combatant =>
-    activeUuids.has(combatant.getFlag?.(MODULE_ID, "participantUuid"))
-  );
-  return firstActive >= 0 ? firstActive : 0;
+  // Empty phases and phases whose participants already acted have no active
+  // Combatant. Never borrow a turn from a different phase as a placeholder.
+  return null;
 }
 
 let syncing = false;
