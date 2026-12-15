@@ -419,7 +419,7 @@
   flex-direction: row-reverse;
   justify-content: flex-start;
   gap: 2px;
-  overflow: hidden;
+  overflow: visible;
 }
 .pat-effect-icon[hidden] {
   display: none !important;
