@@ -92,6 +92,7 @@ async function ensurePhaseClockCombatants(combat) {
 
 async function writeNativePhaseClock(combat, logicalRound, phaseKey) {
   if (!game.user?.isGM || !combat) return;
+  await ensurePhaseClockCombatants(combat);
   const round = Math.max(0, Number(logicalRound) || 0);
   const phase = PHASE_LABELS[phaseKey] ? phaseKey : PHASES[0].key;
   await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);

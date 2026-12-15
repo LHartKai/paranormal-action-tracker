@@ -435,8 +435,24 @@ export async function syncCombatMirror() {
       const markersByPhase = new Set(
         phaseMarkers.map(combatant => combatant.getFlag(MODULE_ID, "phaseKey"))
       );
-      const missingPhaseMarkers = phaseClockCombatantData(existing)
-        .filter(marker => !markersByPhase.has(marker.flags[MODULE_ID].phaseKey));
+      const markerDataByPhase = new Map(
+        phaseClockCombatantData(existing).map(marker => [
+          marker.flags[MODULE_ID].phaseKey,
+          marker
+        ])
+      );
+      const missingPhaseMarkers = [...markerDataByPhase.entries()]
+        .filter(([phaseKey]) => !markersByPhase.has(phaseKey))
+        .map(([, marker]) => marker);
+      const markerUpdates = phaseMarkers.flatMap(marker => {
+        const expected = markerDataByPhase.get(marker.getFlag(MODULE_ID, "phaseKey"));
+        if (!expected) return [];
+        const changes = { _id: marker.id };
+        for (const field of ["name", "img", "initiative", "hidden"]) {
+          if (marker[field] !== expected[field]) changes[field] = expected[field];
+        }
+        return Object.keys(changes).length > 1 ? [changes] : [];
+      });
       const byUuid = new Map();
       for (const combatant of existing) {
         const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
@@ -453,7 +469,7 @@ export async function syncCombatMirror() {
       }
 
       const create = [...missingPhaseMarkers];
-      const update = [];
+      const update = [...markerUpdates];
       for (const { uuid, data } of participantData) {
         const current = byUuid.get(uuid);
         if (!current) {
