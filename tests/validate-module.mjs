@@ -12,6 +12,11 @@ const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
 const checks = [
+  [tracker.includes("function isStableCanvasTokenForVisualRefresh(token, sceneId)") && tracker.includes("document.parent?.id === sceneId") && tracker.includes("!token.isDragged") && tracker.includes("!(token.animationContexts?.size)") && tracker.includes("typeof token.renderFlags?.set === \"function\""), "token visual reconciliation skips placeables from another Scene, destroyed meshes, previews, active drags, and movement animations"],
+  [tracker.includes("function queueCanvasTokenVisualReconciliation(sceneId = canvas?.scene?.id)") && tracker.includes("token.renderFlags.set({\n        refreshPosition: true,\n        refreshMesh: true,\n        refreshSize: true,\n        refreshTransform: true\n      });") && tracker.includes("queueCanvasTokenVisualReconciliation(canvas?.scene?.id);"), "Canvas load queues Foundry v14 position, mesh, size, and transform flags instead of manually changing token coordinates or texture data"],
+  [tracker.includes("setTimeout(() => {\n    if (!canvas?.ready || canvas.scene?.id !== sceneId) return;") && tracker.includes('console.debug(MODULE_ID + " | reconciliação visual dos tokens agendada pelo RenderFlags do Foundry."'), "token visual reconciliation waits until canvasReady handlers finish and aborts if the user has switched Scenes"],
+  [tracker.includes("token.renderFlags.set({") && !tracker.includes("token.document.update({ x:") && !tracker.includes("token.document.update({ y:"), "visual correction is render-only and never writes token positions to the Scene"],
+
 
   [css.includes('.pat-phase-list {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 0 0.24rem 0.35rem;') && css.includes('.pat-combatant {\n  position: relative;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;') && css.includes('padding: 0.34rem 0.42rem;') && css.includes('grid-template-columns: 2.75rem minmax(0, 1fr);'), "participant card outer gutters are slightly tighter without changing the internal card grid, portrait or content padding"],
 
