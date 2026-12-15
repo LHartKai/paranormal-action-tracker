@@ -148,44 +148,64 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-rows: auto auto;
-  align-items: center;
+  grid-template-rows: auto;
+  align-items: stretch;
   column-gap: 0.42rem;
-  row-gap: 0.08rem;
   min-height: 4.15rem;
   padding: 0.34rem 0.42rem;
   border: 1px solid transparent;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.035);
 }
+.pat-combatant[draggable="true"] { cursor: grab; }
+.pat-combatant[draggable="true"]:active { cursor: grabbing; }
+.pat-combatant-main {
+  display: grid;
+  min-width: 0;
+  grid-column: 1;
+  grid-row: 1;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  grid-template-rows: minmax(2.5rem, 1fr) auto;
+  align-items: center;
+  column-gap: 0.48rem;
+  row-gap: 0.08rem;
+}
 .pat-phase-list > .pat-combatant:nth-of-type(even) {
   background: rgba(255, 255, 255, 0.055);
 }
-.pat-combatant-drag-region {
-  display: flex;
-  grid-column: 1;
-  grid-row: 1;
-  min-width: 0;
-  align-items: center;
-  gap: 0.48rem;
-  align-self: stretch;
-}
-.pat-combatant-drag-region[draggable="true"] { cursor: grab; }
-.pat-combatant-drag-region[draggable="true"]:active { cursor: grabbing; }
-.pat-combatant-drag-region[draggable="true"] .pat-drag-handle { cursor: inherit; }
 .pat-combatant:hover { border-color: var(--color-border-light-2, #65585a); background: rgba(255, 255, 255, 0.07); }
 .pat-combatant.is-dragging { opacity: 0.38; }
 .pat-drag-handle { width: 0.65rem; color: var(--color-text-light-5, #888); font-size: 0.78rem; text-align: center; }
 .pat-drag-spacer { width: 0.55rem; }
 .pat-combatant-image {
-  flex: 0 0 auto;
+  display: block;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
   width: 2.5rem;
   height: 2.5rem;
+  flex: 0 0 auto;
   border: 1px solid var(--color-border-light-2, #65585a);
   border-radius: 2px;
   object-fit: cover;
+  cursor: pointer;
 }
-.pat-combatant-info { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 0.08rem; }
+.pat-combatant-info {
+  display: flex;
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  flex-direction: column;
+  gap: 0.08rem;
+}
+.pat-combatant-controls {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  justify-self: start;
+  margin-left: 0;
+}
 .pat-combatant-name { overflow: hidden; color: var(--color-text-light-1, #eee); font-size: 0.92rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .pat-combatant-status { overflow: hidden; color: var(--color-text-light-5, #aaa); font-size: 0.76rem; text-overflow: ellipsis; white-space: nowrap; }
 .pat-combatant-status.has-detail { color: #c5a6a4; }
@@ -321,13 +341,9 @@
 }
 .pat-combatant-controls {
   display: inline-flex;
-  grid-column: 1;
-  grid-row: 2;
   align-items: center;
-  justify-self: start;
   gap: 0.12rem;
   min-width: 0;
-  margin-left: calc(2.5rem + 0.48rem);
 }
 .pat-combatant-control {
   display: inline-grid;
@@ -863,13 +879,6 @@
   box-sizing: border-box;
   flex: 0 0 auto;
 }
-.pat-combatant-drag-region {
-  gap: 0.42rem;
-  cursor: grab;
-}
-.pat-combatant-drag-region[draggable="true"]:active {
-  cursor: grabbing;
-}
 .pat-drag-handle,
 .pat-drag-spacer {
   display: none !important;
@@ -1336,12 +1345,12 @@
   .pat-combatant-effects-area {
     max-width: 4.6rem;
   }
+  .pat-combatant-main {
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+  }
   .pat-combatant-image {
     width: 2.25rem;
     height: 2.25rem;
-  }
-  .pat-combatant-controls {
-    margin-left: calc(2.25rem + 0.42rem);
   }
   .pat-combatant-acted-control {
     width: 1.7rem;
