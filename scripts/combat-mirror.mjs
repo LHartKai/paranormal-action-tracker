@@ -371,15 +371,14 @@ async function createMirror(scene, participantData) {
     name: scene.name + " — OP2",
     type: "base",
     active: false,
-    round: clock.round,
-    turn: clock.turn,
+    // Start uninitialized; the native round/turn lifecycle is published
+    // only after the corresponding phase/participant Combatants exist.
+    round: 0,
+    turn: null,
     flags: {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
         source: "action-scene-mirror",
-        phaseClockPhase: scene.system.fase ?? "",
-        phaseClockSceneType: scene.system.tipo,
-        phaseClockLogicalRound: clock.round,
         sceneLinkChoiceMade: false
       }
     }
@@ -395,11 +394,9 @@ async function createMirror(scene, participantData) {
       ]
     );
 
-    // Combat.create may initialize turn before embedded Combatants exist.
-    // Re-assert the scene's exact clock after the phase markers are available.
-    if (combat.round !== clock.round || combat.turn !== clock.turn) {
-      await combat.update({ round: clock.round, turn: clock.turn });
-    }
+    // Publish the first real OP2 round/turn only after the turn Combatants
+    // have been created. This invokes Foundry's native lifecycle pipeline.
+    await combat.update({ round: clock.round, turn: clock.turn });
   } catch (error) {
     try {
       await deleteMirrorWithoutEndingScene(combat);
@@ -615,9 +612,6 @@ export async function syncCombatMirror() {
       if (combat.turn !== clock.turn) combatUpdate.turn = clock.turn;
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
 
-      await combat.setFlag(MODULE_ID, "phaseClockPhase", scene.system.fase ?? "");
-      await combat.setFlag(MODULE_ID, "phaseClockSceneType", scene.system.tipo);
-      await combat.setFlag(MODULE_ID, "phaseClockLogicalRound", round);
     }
 
     // Keep background synchronization passive. The explicit native-mode
