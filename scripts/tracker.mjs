@@ -535,7 +535,10 @@ async function openParticipantActorSheet(row) {
 
   let actor = actorForDocument(document);
   if (!actor && row.dataset.combatantId) {
-    const combat = viewedCombatFor(ui?.combat);
+    const combats = game.combats?.contents ?? game.combats ?? [];
+    const combat = [...combats].find(candidate =>
+      candidate.combatants?.has?.(row.dataset.combatantId)
+    );
     actor = combat?.combatants?.get(row.dataset.combatantId)?.actor ?? null;
   }
   if (!actor?.sheet?.render) {
