@@ -709,6 +709,97 @@ function nativeCombatPhaseLayout(combat) {
   return { round, phases, combatants };
 }
 
+function actionSceneDocumentForCombat(combat) {
+  if (!combat) return null;
+  const linkedUuids = [
+    combat.getFlag?.(MODULE_ID, "sourceSceneUuid"),
+    combat.getFlag?.(MODULE_ID, "actionSceneUuid")
+  ].filter(Boolean);
+  for (const uuid of linkedUuids) {
+    try {
+      const scene = fromUuidSync(uuid);
+      if (scene?.type === "cena-acao") return scene;
+    } catch (error) {
+      console.warn(MODULE_ID + " | não foi possível resolver a ficha vinculada ao Combat.", error);
+    }
+  }
+  return game.actors?.find(actor =>
+    actor.type === "cena-acao" &&
+    actor.getFlag?.(MODULE_ID, "sourceCombatUuid") === combat.uuid
+  ) ?? null;
+}
+
+async function createActionSceneFromCombat(combat) {
+  if (!game.user?.isGM || !combat || game.system?.id !== SYSTEM_ID) return null;
+  const existing = actionSceneDocumentForCombat(combat);
+  if (existing) return existing;
+
+  const layout = nativeCombatPhaseLayout(combat);
+  const participantUuidsByCombatant = new Map();
+  const combatantByParticipant = new Map();
+  for (const combatant of layout.combatants) {
+    const document = combatant.token ?? combatant.actor;
+    const uuid = document?.uuid;
+    const actor = actorForDocument(document);
+    if (!uuid || !actor || !["personagem", "npc"].includes(actor.type)) continue;
+    participantUuidsByCombatant.set(combatant.id, uuid);
+    combatantByParticipant.set(uuid, combatant);
+  }
+
+  const participants = [...new Set(participantUuidsByCombatant.values())];
+  const phases = blankPhases();
+  for (const phase of PHASES) {
+    phases[phase.key] = (layout.phases[phase.key] ?? [])
+      .map(id => participantUuidsByCombatant.get(id))
+      .filter(Boolean);
+  }
+  const placed = new Set(PHASES.flatMap(phase => phases[phase.key]));
+  for (const uuid of participants) {
+    if (!placed.has(uuid)) phases.geral.push(uuid);
+  }
+
+  const scene = await CONFIG.Actor.documentClass.create({
+    name: combat.name?.trim() || "Cena de Combate",
+    type: "cena-acao",
+    system: { tipo: "combate", participantes },
+    flags: {
+      [MODULE_ID]: {
+        sourceCombatUuid: combat.uuid,
+        phaseLayout: { round: 1, phases }
+      }
+    }
+  });
+  if (!scene) return null;
+
+  let participantStates = {};
+  for (const [uuid, combatant] of combatantByParticipant) {
+    participantStates = writeParticipantState(participantStates, uuid, {
+      hidden: Boolean(combatant.hidden),
+      defeated: Boolean(combatant.defeated ?? combatant.isDefeated)
+    });
+  }
+  if (Object.keys(participantStates).length) {
+    await scene.setFlag(MODULE_ID, "participantStates", participantStates);
+  }
+  await combat.setFlag(MODULE_ID, "actionSceneUuid", scene.uuid);
+  return scene;
+}
+
+async function openActionSceneForCombat(combat = null) {
+  if (!game.user?.isGM) return;
+  let scene = combat ? actionSceneDocumentForCombat(combat) : activeScene();
+  if (!scene && combat) scene = await createActionSceneFromCombat(combat);
+  if (!scene) {
+    ui.notifications.warn("Não foi possível localizar ou criar a ficha de Cena.");
+    return;
+  }
+  if (!scene.sheet?.render) {
+    ui.notifications.warn("A ficha de Cena de Ação não está disponível. Verifique se o sistema Ordem Paranormal 2 está carregado.");
+    return;
+  }
+  await scene.sheet.render(true);
+}
+
 async function saveNativeCombatMove(combat, combatantId, targetPhase, targetIndex) {
   if (!game.user?.isGM || !combat || !combatantId || !PHASE_LABELS[targetPhase]) return;
   const layout = nativeCombatPhaseLayout(combat);
@@ -1598,37 +1689,20 @@ export function registerTracker() {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
 
     const tracker = sourceTracker ?? ui?.combat;
-    const selectedCandidate = viewedCombatFor(tracker)
+    const selectedCandidate = _combat
       ?? tracker?._patDisplayedCombat
-      ?? tracker?._patCombatForPartsRender;
-    const selected = isSelectableTrackerCombat(selectedCandidate) ? selectedCandidate : null;
-    if (selectedCandidate && !selected) {
-      if (isMirrorCombat(selectedCandidate)) clearEndedActionSceneSelection(tracker, null, selectedCandidate);
-      else clearEndedCombatSelection(tracker, selectedCandidate);
-    }
-    const displayedCombat = selected ?? viewedCombatFor(tracker);
-    const selectedIndependentCombat = displayedCombat && !isMirrorCombat(displayedCombat)
-      ? displayedCombat
-      : null;
-    const selectedMirrorCombat = isMirrorCombat(displayedCombat) ? displayedCombat : null;
-    const scene = selectedIndependentCombat
-      ? null
-      : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene();
-
-    let targetCombat = selectedIndependentCombat ?? selectedMirrorCombat;
-    if (scene && !targetCombat) {
-      if (mode === "op2") await importNativeParticipantStates(scene);
-      targetCombat = await syncCombatMirror();
-      targetCombat ??= [...(game.combats ?? [])].find(candidate =>
-        isMirrorCombat(candidate) &&
-        candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
-      ) ?? null;
-    }
-
-    if (!tracker) {
-      if (!targetCombat) await game.settings.set(MODULE_ID, "trackerView", mode);
+      ?? tracker?._patCombatForPartsRender
+      ?? viewedCombatFor(tracker);
+    const targetCombat = isSelectableTrackerCombat(selectedCandidate) ? selectedCandidate : null;
+    if (!targetCombat) {
+      if (selectedCandidate) {
+        if (isMirrorCombat(selectedCandidate)) clearEndedActionSceneSelection(tracker, null, selectedCandidate);
+        else clearEndedCombatSelection(tracker, selectedCandidate);
+      }
+      ui.notifications.info("Selecione um combate no tracker antes de trocar sua visualização.");
       return;
     }
+    if (!tracker) return;
 
     if (mode === "native" && targetCombat) {
       // Keep the current OP2 tab buttons in the DOM long enough to let the
@@ -1669,20 +1743,119 @@ export function registerTracker() {
       return;
     }
 
-    if (targetCombat) {
-      if (mode === "op2" && !isMirrorCombat(targetCombat)) {
-        await markAsImprovisedCombat(targetCombat);
-      } else {
-        await targetCombat.setFlag(MODULE_ID, "trackerPresentation", mode);
-      }
+    if (mode === "op2" && !isMirrorCombat(targetCombat)) {
+      await markAsImprovisedCombat(targetCombat);
     } else {
-      await game.settings.set(MODULE_ID, "trackerView", mode);
+      await targetCombat.setFlag(MODULE_ID, "trackerPresentation", mode);
     }
 
-    tracker._patDisplayedCombat = targetCombat ?? viewedCombatFor(tracker);
+    tracker._patDisplayedCombat = targetCombat;
     tracker._patCombatForPartsRender = tracker._patDisplayedCombat;
     await tracker.render({ force: true });
     if (targetCombat) refreshActivePhaseTurnMarkers(targetCombat);
+  }
+
+  function trackerModeMenuOptions(tracker, selectedCombat) {
+    const selectMode = mode => () => setCombatTrackerMode(selectedCombat, mode, tracker);
+    const notReady = label => () => ui.notifications.info(
+      "O tracker de " + label + " será implementado em uma próxima etapa. O combate atual não foi alterado."
+    );
+    return [
+      { name: "Nativo", label: "Nativo", icon: '<i class="fa-solid fa-list"></i>', group: "paranormal-action-tracker", onClick: selectMode("native") },
+      { name: "Combate", label: "Combate", icon: '<i class="fa-solid fa-swords"></i>', group: "paranormal-action-tracker", onClick: selectMode("op2") },
+      { name: "Perseguição", label: "Perseguição", icon: '<i class="fa-solid fa-person-running"></i>', group: "paranormal-action-tracker", onClick: notReady("Perseguição") },
+      { name: "Furtividade", label: "Furtividade", icon: '<i class="fa-solid fa-user-secret"></i>', group: "paranormal-action-tracker", onClick: notReady("Furtividade") }
+    ];
+  }
+
+  function removeTrackerModeMenuDismissListeners(tracker) {
+    for (const [property, type] of [
+      ["_patTrackerModeMenuOutsideHandler", "pointerdown"],
+      ["_patTrackerModeMenuClickHandler", "click"],
+      ["_patTrackerModeMenuEscapeHandler", "keydown"]
+    ]) {
+      const handler = tracker?.[property];
+      if (!handler) continue;
+      document.removeEventListener(type, handler, true);
+      tracker[property] = null;
+    }
+  }
+
+  async function closeTrackerModeMenu(tracker) {
+    const menu = tracker?._patTrackerModeMenu;
+    tracker._patTrackerModeMenu = null;
+    removeTrackerModeMenuDismissListeners(tracker);
+    if (!menu) return;
+    const element = menu.element;
+    try {
+      const closing = menu.close?.({ animate: false });
+      closing?.catch?.(error => console.warn(MODULE_ID + " | falha ao fechar o seletor de tracker.", error));
+    } catch (error) {
+      console.warn(MODULE_ID + " | falha ao fechar o seletor de tracker.", error);
+    }
+    element?.remove();
+  }
+
+  function installTrackerModeMenuDismissListeners(tracker, trigger, menu) {
+    removeTrackerModeMenuDismissListeners(tracker);
+    const isInside = target => Boolean(
+      target instanceof Node && (menu.element?.contains(target) || trigger?.contains(target))
+    );
+    const dismissOutside = event => {
+      if (isInside(event.target)) return;
+      void closeTrackerModeMenu(tracker);
+    };
+    tracker._patTrackerModeMenuOutsideHandler = dismissOutside;
+    tracker._patTrackerModeMenuClickHandler = dismissOutside;
+    tracker._patTrackerModeMenuEscapeHandler = event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      void closeTrackerModeMenu(tracker);
+    };
+    document.addEventListener("pointerdown", tracker._patTrackerModeMenuOutsideHandler, true);
+    document.addEventListener("click", tracker._patTrackerModeMenuClickHandler, true);
+    document.addEventListener("keydown", tracker._patTrackerModeMenuEscapeHandler, true);
+  }
+
+  async function openTrackerModeMenu(tracker, trigger, event = null) {
+    if (!game.user?.isGM || !tracker || !trigger) return;
+    if (tracker._patTrackerModeMenu) {
+      await closeTrackerModeMenu(tracker);
+      return;
+    }
+    const candidate = tracker._patDisplayedCombat
+      ?? tracker._patCombatForPartsRender
+      ?? viewedCombatFor(tracker);
+    const selectedCombat = isSelectableTrackerCombat(candidate) ? candidate : null;
+    const ContextMenu = foundry.applications?.ux?.ContextMenu;
+    if (!ContextMenu) {
+      console.error(MODULE_ID + " | ContextMenu nativo do Foundry indisponível.");
+      return;
+    }
+    try {
+      const menu = new ContextMenu(
+        document.body,
+        ".pat-tracker-switch-trigger",
+        trackerModeMenuOptions(tracker, selectedCombat),
+        {
+          fixed: true,
+          relative: "target",
+          closeOnSelect: true,
+          onClose: () => {
+            if (tracker._patTrackerModeMenu === menu) tracker._patTrackerModeMenu = null;
+            removeTrackerModeMenuDismissListeners(tracker);
+          }
+        }
+      );
+      tracker._patTrackerModeMenu = menu;
+      await menu.render(trigger);
+      menu.element?.classList.add("pat-tracker-mode-menu");
+      constrainContextMenuToViewport(menu.element, trigger, null, "target");
+      installTrackerModeMenuDismissListeners(tracker, trigger, menu);
+    } catch (error) {
+      console.error(MODULE_ID + " | não foi possível abrir o seletor de tracker.", error);
+      await closeTrackerModeMenu(tracker);
+    }
   }
 
   const op2Parts = {
@@ -1910,6 +2083,17 @@ export function registerTracker() {
         });
       }
 
+      const sceneForSheet = viewed
+        ? actionSceneDocumentForCombat(viewed)
+        : activeScene();
+      entries.push({
+        label: "Abrir ficha de Cena",
+        icon: "fa-solid fa-file-lines",
+        group: "paranormal-action-tracker",
+        visible: () => Boolean(game.user?.isGM && (viewed || sceneForSheet)),
+        onClick: () => openActionSceneForCombat(viewed)
+      });
+
       return entries;
     }
 
@@ -2075,6 +2259,7 @@ export function registerTracker() {
       // when the native Foundry parts are actually being rendered.
       if (!isOP2Layout) await super._onRender(context, options);
       if (this._patCombatHeaderMenu) void closeCombatHeaderMenu(this);
+      if (this._patTrackerModeMenu) void closeTrackerModeMenu(this);
       if (this._patCombatantContextMenu?.element?.isConnected) closeParticipantContextMenu(this);
       this._syncOP2TabLayout();
 
@@ -2165,8 +2350,8 @@ export function registerTracker() {
           : activeScene();
         const uuid = button.dataset.participantUuid;
 
-        if (action === "switch-native") {
-          if (game.user.isGM) await setCombatTrackerMode(null, "native", this, event);
+        if (action === "switch-tracker") {
+          await openTrackerModeMenu(this, button, event);
           return;
         }
 
@@ -2557,27 +2742,23 @@ export function registerTracker() {
         return;
       }
 
-      // v0.3.13 placed this control at the top of the native Combat Tracker.
-      // Keep the same visible placement even when no native Combat is viewed.
+      // Both layouts open the same per-Combat tracker selector.
       const host = root.querySelector(".window-content") ?? root;
-      if (existing?.parentElement === host) return;
+      if (existing?.parentElement === host && existing.querySelector(".pat-tracker-switch-trigger")) return;
       existing?.remove();
 
       const wrapper = document.createElement("div");
       wrapper.className = "pat-native-mode-switch";
       wrapper.innerHTML =
-        "<span>Alternar visualização do tracker</span>" +
-        "<button type='button' class='pat-switch-button' aria-label='Abrir OP2 Tracker'>Abrir OP2 Tracker</button>";
+        "<button type='button' class='pat-switch-button pat-tracker-switch-trigger' title='Trocar Tracker' aria-label='Trocar Tracker'>" +
+        "<i class='fa-solid fa-arrow-right-arrow-left'></i></button>";
       host.prepend(wrapper);
 
-      wrapper.querySelector("button")?.addEventListener("click", async event => {
+      const button = wrapper.querySelector("button");
+      button?.addEventListener("click", async event => {
         event.preventDefault();
         event.stopPropagation();
-        if (!game.user?.isGM) return;
-
-        // This is a global view switch, not a request to select an encounter.
-        // It must work when there is no active Action Scene or mirrored Combat.
-        await setCombatTrackerMode(null, "op2", this);
+        await openTrackerModeMenu(this, button, event);
       });
     }
   }
