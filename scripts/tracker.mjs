@@ -37,7 +37,9 @@ async function ensurePhaseClockCombatants(combat) {
         value: combatant.initiative ?? null
       };
     }
-    const initiative = combatant.initiative ?? 0;
+    const hasSavedInitiative = saved !== undefined
+      && Object.prototype.hasOwnProperty.call(saved ?? {}, "value");
+    const initiative = combatant.initiative ?? (hasSavedInitiative ? (saved.value ?? 0) : 0);
     if (combatant.initiative !== initiative) changes.initiative = initiative;
     if (Object.keys(changes).length > 1) updates.push(changes);
   }
