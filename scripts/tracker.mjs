@@ -483,7 +483,10 @@ function actionSceneForCombat(combat, includePrepared = false) {
   if (!uuid) return null;
   try {
     const scene = fromUuidSync(uuid);
-    if (scene?.type !== "cena-acao" || scene.system?.tipo !== "combate") return null;
+    if (
+      scene?.type !== "cena-acao" ||
+      !["combate", "furtividade", "perseguicao"].includes(scene.system?.tipo)
+    ) return null;
     const hasCombatants = (combat.combatants?.size ?? [...(combat.combatants ?? [])].length) > 0;
     const preparedForRestart = scene.getFlag?.(MODULE_ID, "preparedForRestart") === true;
     // An inactive Scene is eligible for Start Combat only when the tracker
@@ -1938,7 +1941,13 @@ function trackerPresentationForCombat(combat) {
   if (!combat) return "native";
   const saved = combat.getFlag?.(MODULE_ID, "trackerPresentation");
   if (saved === "op2" || saved === "native") return saved;
-  if (isMirrorCombat(combat)) return "op2";
+  if (isMirrorCombat(combat)) {
+    // The OP2 panel currently implements the Combat UI. Keep Stealth and Chase
+    // mirrors selectable, but show their native phase/round clock until their
+    // dedicated OP2 presentation is implemented.
+    const scene = actionSceneForCombat(combat, true);
+    return scene?.system?.tipo === "combate" ? "op2" : "native";
+  }
   if (
     combat.getFlag?.(MODULE_ID, "improvisedPhaseLayout") ||
     combat.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ||
