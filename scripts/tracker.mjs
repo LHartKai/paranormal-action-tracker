@@ -1366,10 +1366,10 @@ async function startNativeCombat(combat) {
   }
   await ensurePhaseClockCombatants(combat);
   await combat.startCombat();
-  const logicalRound = Math.max(1, Number(combat.round) || 1);
-  await writeNativePhaseClock(combat, logicalRound, "geral");
+  const round = Math.max(1, Number(combat.round) || 1);
+  await writeNativePhaseClock(combat, "geral");
   await combat.setFlag(MODULE_ID, "improvisedActed", {
-    round: logicalRound,
+    round,
     ids: []
   });
   refreshActivePhaseTurnMarkers(combat);
@@ -1387,8 +1387,7 @@ async function previousNativeCombatPhase(combat) {
   const index = PHASES.findIndex(phase => phase.key === current);
 
   if (index > 0) {
-    const logicalRound = Math.max(0, Number(combat?.round) || 0);
-    await writeNativePhaseClock(combat, logicalRound, PHASES[index - 1].key);
+    await writeNativePhaseClock(combat, PHASES[index - 1].key);
   } else {
     // Previous Phase wraps to the prior round's last phase. At round one,
     // use the same Foundry Previous Round behavior and return to round zero
@@ -1414,8 +1413,7 @@ async function advanceNativeCombatPhase(combat) {
     return;
   }
 
-  const logicalRound = Math.max(0, Number(combat?.round) || 0);
-  await writeNativePhaseClock(combat, logicalRound, next.key);
+  await writeNativePhaseClock(combat, next.key);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
