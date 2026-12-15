@@ -4,98 +4,96 @@ import {
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 const SCENE_CLOCK_STEPS = Object.freeze({
-  combate: [
-    { key: "geral", label: "Geral" },
-    { key: "distancia", label: "Ataques à Distância" },
-    { key: "corpo", label: "Corpo a Corpo" }
-  ],
-  furtividade: [
-    { key: "personagens", label: "Personagens" },
-    { key: "criaturas", label: "Criaturas" }
-  ],
+  combate: ["geral", "distancia", "corpo"],
+  furtividade: ["personagens", "criaturas"]
 });
-const ACTIVE_SCENE_TYPES = new Set([...Object.keys(SCENE_CLOCK_STEPS), "perseguicao"]);
-
-function sceneClockSteps(scene) {
-  const configured = SCENE_CLOCK_STEPS[scene?.system?.tipo];
-  if (configured?.length) return configured;
-
-  // Keep unknown future Action Scene types representable as one native step
-  // instead of silently borrowing Combat's three-phase clock.
-  const phaseKey = String(scene?.system?.fase ?? "");
-  return [{ key: phaseKey, label: phaseKey || "Rodada" }];
-}
-
-function phaseClockValues(scene, orderedParticipantUuids = []) {
-  const round = Math.max(0, Number(scene?.system?.rodada) || 0);
-  if (!scene?.system?.ativa || round <= 0) return { round: 0, turn: null };
-
-  // Chase uses the real participant Combatants as individual native turns.
-  // The next unacted participant is the current turn; after the last action,
-  // the system advances the Action Scene round and resets this index to zero.
-  if (scene.system.tipo === "perseguicao") {
-    const acted = new Set((scene.system.agiram ?? [])
-      .filter(entry => !entry?.fase)
-      .map(entry => entry.ator));
-    if (!orderedParticipantUuids.length) return { round, turn: null };
-    const nextTurn = orderedParticipantUuids.findIndex(uuid => !acted.has(uuid));
-    return {
-      round,
-      turn: nextTurn >= 0 ? nextTurn : orderedParticipantUuids.length - 1
-    };
-  }
-
-  const phaseKey = String(scene.system.fase ?? "");
-  const steps = sceneClockSteps(scene);
-  const phaseIndex = steps.findIndex(step => step.key === phaseKey);
-  return { round, turn: phaseIndex >= 0 ? phaseIndex : 0 };
-}
-
-function phaseClockCombatantData(scene) {
-  // Chase has no shared phase turn: its real participants are the turns.
-  if (scene?.system?.tipo === "perseguicao") return [];
-
-  const sceneType = scene?.system?.tipo ?? "combate";
-  const steps = sceneClockSteps(scene);
-  return steps.map((step, index) => ({
-    name: sceneType === "perseguicao"
-      ? "Rodada — Perseguição"
-      : "Fase — " + step.label,
-    img: "icons/svg/d20.svg",
-    initiative: steps.length - index,
-    hidden: true,
-    roundJoined: Math.max(1, Number(scene?.system?.rodada) || 1),
-    type: "base",
-    flags: {
-      [MODULE_ID]: {
-        phaseClockMarker: true,
-        sceneType,
-        phaseKey: step.key,
-        source: "phase-clock"
-      }
-    }
-  }));
-}
 
 function isPhaseClockMarker(combatant) {
   return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
     || combatant?.flags?.[MODULE_ID]?.phaseClockMarker === true;
 }
 
-function phaseClockMarkerKey(combatant) {
-  const sceneType = combatant?.getFlag?.(MODULE_ID, "sceneType")
-    ?? combatant?.flags?.[MODULE_ID]?.sceneType
-    ?? "combate";
-  const phaseKey = combatant?.getFlag?.(MODULE_ID, "phaseKey")
-    ?? combatant?.flags?.[MODULE_ID]?.phaseKey
-    ?? "";
-  return `${sceneType}:${phaseKey}`;
+function scenePhaseGroups(scene, participants) {
+  const uuids = participants.map(({ uuid }) => uuid);
+  const participantSet = new Set(uuids);
+  const type = scene?.system?.tipo;
+  const keys = SCENE_CLOCK_STEPS[type] ?? [];
+  const groups = Object.fromEntries(keys.map(key => [key, []]));
+
+  if (type === "combate") {
+    const saved = scene.getFlag?.(MODULE_ID, "phaseLayout");
+    if (saved?.phases && Number(saved.round) === (Number(scene.system?.rodada) || 0)) {
+      for (const key of keys) {
+        groups[key] = (Array.isArray(saved.phases[key]) ? saved.phases[key] : [])
+          .filter(uuid => participantSet.has(uuid));
+      }
+    } else {
+      for (const action of scene.system?.agiram ?? []) {
+        if (groups[action?.fase] && participantSet.has(action.ator) && !groups[action.fase].includes(action.ator)) {
+          groups[action.fase].push(action.ator);
+        }
+      }
+    }
+    const placed = new Set(keys.flatMap(key => groups[key]));
+    for (const uuid of uuids) if (!placed.has(uuid)) groups.geral.push(uuid);
+    return groups;
+  }
+
+  if (type === "furtividade") {
+    groups.personagens = participants
+      .filter(({ actor }) => actor?.type === "personagem")
+      .map(({ uuid }) => uuid);
+    groups.criaturas = participants
+      .filter(({ actor }) => actor?.type === "npc")
+      .map(({ uuid }) => uuid);
+    const placed = new Set([...groups.personagens, ...groups.criaturas]);
+    const fallback = groups[scene.system?.fase] ? scene.system.fase : "personagens";
+    for (const uuid of uuids) if (!placed.has(uuid)) groups[fallback].push(uuid);
+    return groups;
+  }
+
+  return groups;
 }
 
-function phaseClockDataKey(data) {
-  const flags = data.flags[MODULE_ID];
-  return `${flags.sceneType}:${flags.phaseKey ?? ""}`;
+function orderedSceneParticipantUuids(scene, participants) {
+  const uuids = participants.map(({ uuid }) => uuid);
+  if (scene?.system?.tipo === "perseguicao") return uuids;
+  const groups = scenePhaseGroups(scene, participants);
+  const ordered = (SCENE_CLOCK_STEPS[scene?.system?.tipo] ?? [])
+    .flatMap(key => groups[key] ?? []);
+  const seen = new Set(ordered);
+  for (const uuid of uuids) if (!seen.has(uuid)) ordered.push(uuid);
+  return ordered;
 }
+
+function activeScenePhaseParticipantUuids(scene, participants, orderedUuids) {
+  if (scene?.system?.tipo === "perseguicao") return orderedUuids;
+  const groups = scenePhaseGroups(scene, participants);
+  const phase = String(scene?.system?.fase ?? "");
+  return groups[phase] ?? orderedUuids;
+}
+
+function currentSceneTurnIndex(scene, combat, participants, orderedUuids) {
+  const turns = Array.isArray(combat?.turns) ? combat.turns : [];
+  if (!turns.length) return null;
+
+  const activeUuids = new Set(activeScenePhaseParticipantUuids(scene, participants, orderedUuids));
+  const acted = new Set((scene.system?.agiram ?? [])
+    .filter(entry => scene.system?.tipo !== "perseguicao" || !entry?.fase)
+    .map(entry => entry.ator));
+  const index = turns.findIndex(combatant => {
+    const uuid = combatant.getFlag?.(MODULE_ID, "participantUuid");
+    return activeUuids.has(uuid) && !acted.has(uuid);
+  });
+  if (index >= 0) return index;
+
+  if (scene.system?.tipo === "perseguicao") return turns.length - 1;
+  const firstActive = turns.findIndex(combatant =>
+    activeUuids.has(combatant.getFlag?.(MODULE_ID, "participantUuid"))
+  );
+  return firstActive >= 0 ? firstActive : 0;
+}
+
 let syncing = false;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
@@ -109,87 +107,6 @@ function activeActionScene() {
     ACTIVE_SCENE_TYPES.has(actor.system?.tipo) &&
     actor.system?.ativa
   ) ?? null;
-}
-
-function isAuthoritativeGM() {
-  const activeGM = game.users?.activeGM;
-  return Boolean(game.user?.isGM && (!activeGM || activeGM.id === game.user.id));
-}
-
-function sharedPhaseKeyForHistory(combat, history, sceneType) {
-  const combatantId = history?.combatantId;
-  if (!combatantId) return "";
-  const marker = combat.combatants?.get?.(combatantId);
-  if (!isPhaseClockMarker(marker)) return "";
-  const markerSceneType = marker.getFlag?.(MODULE_ID, "sceneType")
-    ?? marker.flags?.[MODULE_ID]?.sceneType;
-  if (markerSceneType !== sceneType) return "";
-  return marker.getFlag?.(MODULE_ID, "phaseKey")
-    ?? marker.flags?.[MODULE_ID]?.phaseKey
-    ?? "";
-}
-
-function actorsForSharedPhase(scene, phaseKey, round) {
-  const participants = [...new Set(scene.system?.participantes ?? [])];
-  const participantSet = new Set(participants);
-  let uuids = [];
-
-  if (scene.system?.tipo === "combate") {
-    const saved = scene.getFlag?.(MODULE_ID, "phaseLayout");
-    const savedRound = Number(saved?.round);
-    if (saved?.phases && savedRound === Number(round)) {
-      uuids = Array.isArray(saved.phases[phaseKey])
-        ? saved.phases[phaseKey].filter(uuid => participantSet.has(uuid))
-        : [];
-    } else if (phaseKey === "geral") {
-      // Without a layout for this round, participants start together in Geral.
-      uuids = participants;
-    }
-  } else if (scene.system?.tipo === "furtividade") {
-    const actorType = phaseKey === "personagens"
-      ? "personagem"
-      : phaseKey === "criaturas"
-        ? "npc"
-        : null;
-    if (actorType) {
-      uuids = participants.filter(uuid => resolveParticipant(uuid)?.type === actorType);
-    }
-  }
-
-  return new Set(
-    uuids
-      .map(resolveParticipant)
-      .filter(actor => actor && typeof actor === "object")
-  );
-}
-
-async function refreshSharedPhaseEffectEvents(combat, prior, current) {
-  if (!isAuthoritativeGM() || !isMirrorCombat(combat)) return;
-
-  const scene = actionSceneForCombat(combat);
-  if (!scene || !["combate", "furtividade"].includes(scene.system?.tipo)) return;
-
-  const priorPhase = sharedPhaseKeyForHistory(combat, prior, scene.system.tipo);
-  const currentPhase = sharedPhaseKeyForHistory(combat, current, scene.system.tipo);
-  if (!priorPhase && !currentPhase) return;
-
-  const registry = foundry.documents?.ActiveEffect?.registry;
-  if (typeof registry?.refresh !== "function") {
-    console.warn(MODULE_ID + " | ActiveEffectRegistry.refresh indisponível; não foi possível atualizar efeitos por turno coletivo.");
-    return;
-  }
-
-  // A phase marker has no Actor of its own. Treat the actors assigned to that
-  // phase as the collective turn owner for Active Effect expiry events.
-  if (priorPhase) {
-    const actors = actorsForSharedPhase(scene, priorPhase, prior?.round);
-    if (actors.size) await registry.refresh("turnEnd", { actors, combat });
-  }
-
-  if (currentPhase) {
-    const actors = actorsForSharedPhase(scene, currentPhase, current?.round);
-    if (actors.size) await registry.refresh("turnStart", { actors, combat });
-  }
 }
 
 async function advanceCompletedPursuitRound(scene) {
@@ -242,7 +159,7 @@ function resolveParticipant(uuid) {
   }
 }
 
-function combatantDataFor(scene, uuid, actor, round, initiative = null) {
+function combatantDataFor(scene, uuid, actor, round, initiative = 0) {
   let participantDocument = null;
   try {
     participantDocument = fromUuidSync(uuid);
@@ -445,23 +362,14 @@ async function endActionSceneForDeletedMirror(combat) {
 }
 
 async function createMirror(scene, participantData) {
-  // Mirrors are unlinked by default, just like newly-created native Combats.
-  // Native CombatTracker can therefore list them from any viewed Scene. Token
-  // Combatants still retain their own Scene/Token references where available.
-  // Create the parent first, then attach participant rows and the native
-  // turn markers appropriate to this Action Scene type.
-  const orderedParticipantUuids = participantData
-    .filter(({ data }) => Number.isFinite(data.initiative))
-    .map(({ uuid }) => uuid);
-  const clock = phaseClockValues(scene, orderedParticipantUuids);
+  // The native Combat contains only real Action Scene participants. Each
+  // participant is an individual turn; phase names are never Combatants.
   const combat = await Combat.create({
     name: scene.name + " — OP2",
     type: "base",
     active: false,
-    // Start uninitialized; the native round/turn lifecycle is published
-    // only after the corresponding phase/participant Combatants exist.
-    round: 0,
-    turn: null,
+    round: Math.max(1, Number(scene.system.rodada) || 1),
+    turn: 0,
     flags: {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
@@ -475,15 +383,12 @@ async function createMirror(scene, participantData) {
   try {
     await combat.createEmbeddedDocuments(
       "Combatant",
-      [
-        ...participantData.map(({ data }) => data),
-        ...phaseClockCombatantData(scene)
-      ]
+      participantData.map(({ data }) => data)
     );
-
-    // Publish the first real OP2 round/turn only after the turn Combatants
-    // have been created. This invokes Foundry's native lifecycle pipeline.
-    await combat.update({ round: clock.round, turn: clock.turn });
+    const participants = participantData.map(({ uuid, actor }) => ({ uuid, actor }));
+    const orderedUuids = orderedSceneParticipantUuids(scene, participants);
+    const turn = currentSceneTurnIndex(scene, combat, participants, orderedUuids);
+    if (turn !== null && combat.turn !== turn) await combat.update({ turn });
   } catch (error) {
     try {
       await deleteMirrorWithoutEndingScene(combat);
@@ -555,23 +460,15 @@ export async function syncCombatMirror() {
     const participants = participantUuids
       .map(uuid => ({ uuid, actor: resolveParticipant(uuid) }))
       .filter(entry => entry.actor);
-    const pursuitParticipantUuids = scene.system.tipo === "perseguicao"
-      ? participants.map(({ uuid }) => uuid)
-      : [];
-    const participantData = participants.map(({ uuid, actor }) => {
-      const pursuitIndex = pursuitParticipantUuids.indexOf(uuid);
-      const initiative = pursuitIndex >= 0
-        ? pursuitParticipantUuids.length - pursuitIndex
-        : null;
-      return {
-        uuid,
-        actor,
-        data: combatantDataFor(scene, uuid, actor, round, initiative)
-      };
-    });
-    const orderedParticipantUuids = pursuitParticipantUuids;
-    const clock = phaseClockValues(scene, orderedParticipantUuids);
-    const desiredPhaseMarkerData = phaseClockCombatantData(scene);
+    const orderedParticipantUuids = orderedSceneParticipantUuids(scene, participants);
+    const initiativeByUuid = new Map(
+      orderedParticipantUuids.map((uuid, index) => [uuid, orderedParticipantUuids.length - index])
+    );
+    const participantData = participants.map(({ uuid, actor }) => ({
+      uuid,
+      actor,
+      data: combatantDataFor(scene, uuid, actor, round, initiativeByUuid.get(uuid) ?? 0)
+    }));
 
     // Every participant is a real native Combatant and receives an individual
     // turn in a Chase, regardless of Actor type or downed state.
@@ -597,39 +494,24 @@ export async function syncCombatMirror() {
       }
 
       const existing = [...combat.combatants];
-      const phaseMarkers = existing.filter(isPhaseClockMarker);
-      const desiredMarkerKeys = new Set(desiredPhaseMarkerData.map(phaseClockDataKey));
-      const markersByKey = new Map();
-      const obsoletePhaseMarkers = [];
-
-      // Migrate old Combat-only markers and remove duplicates or markers from a
-      // different scene type. Furtividade and Perseguição must never inherit
-      // stale Combat phase entries.
-      for (const marker of phaseMarkers) {
-        const key = phaseClockMarkerKey(marker);
-        if (!desiredMarkerKeys.has(key) || markersByKey.has(key)) {
-          obsoletePhaseMarkers.push(marker);
-        } else {
-          markersByKey.set(key, marker);
-        }
-      }
-      if (obsoletePhaseMarkers.length) {
+      const legacyPhaseMarkers = existing.filter(isPhaseClockMarker);
+      if (legacyPhaseMarkers.length) {
         await combat.deleteEmbeddedDocuments(
           "Combatant",
-          obsoletePhaseMarkers.map(marker => marker.id)
+          legacyPhaseMarkers.map(marker => marker.id)
         );
       }
-      const missingPhaseMarkers = desiredPhaseMarkerData.filter(marker =>
-        !markersByKey.has(phaseClockDataKey(marker))
-      );
+
       const byUuid = new Map();
       for (const combatant of existing) {
+        if (isPhaseClockMarker(combatant)) continue;
         const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
         if (uuid) byUuid.set(uuid, combatant);
       }
 
       const wanted = new Set(participantUuids);
       const stale = existing.filter(combatant => {
+        if (isPhaseClockMarker(combatant)) return false;
         const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
         return uuid && !wanted.has(uuid);
       });
@@ -637,7 +519,7 @@ export async function syncCombatMirror() {
         await combat.deleteEmbeddedDocuments("Combatant", stale.map(combatant => combatant.id));
       }
 
-      const create = [...missingPhaseMarkers];
+      const create = [];
       const update = [];
       for (const { uuid, data } of participantData) {
         const current = byUuid.get(uuid);
@@ -646,20 +528,16 @@ export async function syncCombatMirror() {
           continue;
         }
 
-        // Build a sparse update only for fields that actually changed. Rewriting
-        // every Combatant on each Scene update causes unnecessary database work,
-        // hook cascades, and tracker refreshes.
+        // Build a sparse update only for fields that actually changed.
         const changes = { _id: current.id };
         const compare = (field, value) => {
           if (current[field] !== value) changes[field] = value;
         };
         compare("name", data.name);
         compare("img", data.img);
+        compare("initiative", data.initiative);
         compare("hidden", data.hidden);
         compare("defeated", data.defeated);
-        // Shared-phase scenes keep real participants outside the native turn
-        // order; Chase participants keep their own unique native initiatives.
-        compare("initiative", data.initiative ?? null);
         compare("type", "base");
         compare("actorId", data.actorId ?? null);
         compare("tokenId", data.tokenId ?? null);
@@ -673,36 +551,12 @@ export async function syncCombatMirror() {
       if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
       if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
 
-      // Keep the technical turn markers in the exact order and shape expected
-      // for this scene type. Existing legacy Combat markers are upgraded in place.
-      const currentMarkers = [...combat.combatants].filter(isPhaseClockMarker);
-      const targetMarkerData = new Map(
-        desiredPhaseMarkerData.map(marker => [phaseClockDataKey(marker), marker])
-      );
-      const markerUpdates = currentMarkers.flatMap(marker => {
-        const expected = targetMarkerData.get(phaseClockMarkerKey(marker));
-        if (!expected) return [];
-        const changes = { _id: marker.id };
-        for (const field of ["name", "img", "initiative", "hidden", "roundJoined", "type"]) {
-          if (marker[field] !== expected[field]) changes[field] = expected[field];
-        }
-        const expectedFlags = expected.flags[MODULE_ID];
-        for (const flag of ["phaseClockMarker", "sceneType", "phaseKey", "source"]) {
-          const currentValue = marker.getFlag(MODULE_ID, flag);
-          const expectedValue = expectedFlags[flag];
-          if (currentValue !== expectedValue) {
-            changes[`flags.${MODULE_ID}.${flag}`] = expectedValue;
-          }
-        }
-        return Object.keys(changes).length > 1 ? [changes] : [];
-      });
-      if (markerUpdates.length) await combat.updateEmbeddedDocuments("Combatant", markerUpdates);
-
+      const turn = currentSceneTurnIndex(scene, combat, participants, orderedParticipantUuids);
       const combatUpdate = {};
-      // Keep the native Edit Name action persistent: the name is presentation
-      // metadata owned by Combat after mirror creation, not a source field.
-      if (combat.round !== clock.round) combatUpdate.round = clock.round;
-      if (combat.turn !== clock.turn) combatUpdate.turn = clock.turn;
+      // OP2 remains the authoritative round source, as in the original main
+      // implementation. The selected native turn is always a real participant.
+      if (combat.round !== round) combatUpdate.round = round;
+      if (combat.turn !== turn) combatUpdate.turn = turn;
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
 
     }
@@ -758,14 +612,6 @@ export function registerCombatMirror() {
   // the same placed-token texture and tokenId as native Combatants.
   Hooks.on("canvasReady", () => {
     if (activeActionScene()) void syncCombatMirror();
-  });
-  // Shared phase markers have no Actor. Refresh turn-based effects for
-  // every Actor represented by the phase that just ended / just began.
-  Hooks.on("combatTurnChange", (combat, prior, current) => {
-    if (!isMirrorCombat(combat)) return;
-    void refreshSharedPhaseEffectEvents(combat, prior, current).catch(error => {
-      console.error(MODULE_ID + " | falha ao atualizar efeitos de duração por turno coletivo.", error);
-    });
   });
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
