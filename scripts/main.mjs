@@ -19,6 +19,15 @@ Hooks.once("init", () => {
     }
   });
 
+  game.settings.register(MODULE_ID, "actorFolderImages", {
+    name: "Usar imagem principal do Actor no Combat Tracker",
+    hint: "Mostra a imagem da ficha do Actor em vez da imagem do Token nos trackers.",
+    scope: "world",
+    config: false,
+    type: Boolean,
+    default: true
+  });
+
   registerTracker();
   registerCombatMirror();
   console.log(`${MODULE_ID} | inicializado`);
