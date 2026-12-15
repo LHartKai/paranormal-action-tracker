@@ -12,6 +12,8 @@ const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
 const checks = [
+  [css.includes('.pat-phase-list {\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 0 0.24rem 0.35rem;') && css.includes('.pat-combatant {\n  position: relative;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;') && css.includes('padding: 0.34rem 0.42rem;') && css.includes('grid-template-columns: 2.75rem minmax(0, 1fr);'), "participant card outer gutters are slightly tighter without changing the internal card grid, portrait or content padding"],
+
   [tracker.includes('function statusCounterDisplayValue(effect)') && tracker.includes('game.modules?.get("statuscounter")?.active !== true') && tracker.includes('effect?.statusCounter?.displayValue') && tracker.includes('hasCounter: counter !== null'), "Status Icon Counters is optional and the tracker reads values through its documented ActiveEffect API only when active"],
   [template.includes('class="pat-effect-icon-wrap"') && template.includes('class="pat-effect-counter"') && template.includes('data-effect-counter="{{effect.counter}}"') && tracker.includes('effectIcon.dataset.effectCounter'), "status counter badges render over visible condition icons and are preserved in the +N overflow list"],
   [tracker.includes('"flags.statuscounter"') && tracker.includes('"flags"') && tracker.includes('Hooks.on("updateActiveEffect", updateParticipantEffect)') && tracker.includes('const trackedInNativeCombat = Boolean(') && tracker.includes('!isMirrorCombat(combat)'), "changes to Status Icon Counters values/configuration refresh both Action Scene participants and independent native Combat rows"],
