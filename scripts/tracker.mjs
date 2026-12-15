@@ -707,19 +707,6 @@ async function removeParticipantFromScene(scene, uuid) {
   scheduleTrackerRender();
 }
 
-function statusCounterDisplayValue(effect) {
-  // Status Icon Counters is optional. Its documented API exposes each
-  // ActiveEffect counter through effect.statusCounter.displayValue.
-  if (game.modules?.get("statuscounter")?.active !== true) return null;
-  try {
-    const value = effect?.statusCounter?.displayValue;
-    return value === null || value === undefined || value === "" ? null : String(value);
-  } catch {
-    // An effect with no configured counter may not have a display value.
-    return null;
-  }
-}
-
 function getStatusIcons(actor) {
   const icons = new Map();
   const seenImages = new Set();
@@ -728,12 +715,9 @@ function getStatusIcons(actor) {
     const img = effect.img;
     if (!img) continue;
     const key = effect.id ?? img;
-    const counter = statusCounterDisplayValue(effect);
     icons.set(key, {
       img,
-      name: effect.name ?? "Efeito",
-      counter,
-      hasCounter: counter !== null
+      name: effect.name ?? "Efeito"
     });
     seenImages.add(img);
   }
@@ -775,15 +759,6 @@ function buildEffectOverflowItem(effectIcon) {
   iconWrap.className = "pat-effect-icon-wrap";
   iconWrap.title = name;
   iconWrap.append(image);
-
-  const counterText = effectIcon.dataset.effectCounter;
-  if (effectIcon.dataset.hasCounter === "true" && counterText !== undefined) {
-    const counter = document.createElement("span");
-    counter.className = "pat-effect-counter";
-    counter.textContent = counterText;
-    counter.setAttribute("aria-label", "Contador: " + counterText);
-    iconWrap.append(counter);
-  }
 
   const label = document.createElement("span");
   label.textContent = name;
@@ -3343,7 +3318,7 @@ export function registerTracker() {
     if (trackedInScene || trackedInNativeCombat) scheduleTrackerRender();
   };
   const updateParticipantEffect = (effect, changes) => {
-    if (!hasAnyChange(changes, ["name", "img", "disabled", "showIcon", "flags.core.statusId", "flags.statuscounter", "flags"])) return;
+    if (!hasAnyChange(changes, ["name", "img", "disabled", "showIcon", "flags.core.statusId"])) return;
     refreshParticipantEffect(effect);
   };
   Hooks.on("createActiveEffect", refreshParticipantEffect);

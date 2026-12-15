@@ -68,9 +68,8 @@
                     <div class="pat-combatant-effects-area">
                       <span class="pat-combatant-effects" aria-label="Efeitos ativos">
                         {{#each participant.visibleEffects as |effect|}}
-                          <span class="pat-effect-icon-wrap" title="{{effect.name}}" data-effect-name="{{effect.name}}" {{#if effect.hasCounter}}data-has-counter="true" data-effect-counter="{{effect.counter}}"{{/if}}>
+                          <span class="pat-effect-icon-wrap" title="{{effect.name}}" data-effect-name="{{effect.name}}">
                           <img class="pat-effect-icon" src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
-                          {{#if effect.hasCounter}}<span class="pat-effect-counter" aria-label="Contador: {{effect.counter}}">{{effect.counter}}</span>{{/if}}
                         </span>
                         {{/each}}
                       </span>
