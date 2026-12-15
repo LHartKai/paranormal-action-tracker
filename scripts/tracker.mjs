@@ -1414,20 +1414,21 @@ async function advanceNativeCombatPhase(combat) {
 async function setNativeCombatRound(combat, direction) {
   if (!game.user?.isGM || !combat?.started || ![-1, 1].includes(direction)) return;
 
-  const currentRound = Math.max(0, Number(combat?.round) || 0);
-  const nextRound = currentRound + direction;
-  if (nextRound <= 0) {
-    // Rewind to setup while preserving all real Combatants.
-    await combat.update({ round: 0, turn: null });
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
-    await combat.setFlag(MODULE_ID, "improvisedActed", { round: 0, ids: [] });
-  } else {
-    const phase = direction < 0 ? PHASES[PHASES.length - 1].key : PHASES[0].key;
-    const turn = nativePhaseTurnIndex(combat, phase);
-    await combat.update({ round: nextRound, turn });
-    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
-    await combat.setFlag(MODULE_ID, "improvisedActed", { round: nextRound, ids: [] });
-  }
+  // Use Foundry's own round API, as main does, so native round lifecycle
+  // hooks run normally. The phase is metadata; after the round transition,
+  // select an actual participant as Combat.turn.
+  if (direction < 0) await combat.previousRound();
+  else await combat.nextRound();
+
+  const round = Math.max(0, Number(combat.round) || 0);
+  const phase = direction < 0 && round > 0
+    ? PHASES[PHASES.length - 1].key
+    : PHASES[0].key;
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
+  const turn = round > 0 ? nativePhaseTurnIndex(combat, phase) : null;
+  if (combat.turn !== turn) await combat.update({ turn });
+  await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
+
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
