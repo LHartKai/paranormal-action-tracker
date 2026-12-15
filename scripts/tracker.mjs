@@ -80,19 +80,160 @@ function useActorFolderImages() {
 }
 
 // Resolve the world Actor displayed in the Actors directory, not the Token texture.
-function actorFolderImageForActor(actor) {
-  if (!actor) return null;
-  const worldActor = game.actors?.get(actor.id) ?? actor;
-  return worldActor?.img || actor.img || null;
+const ACTOR_TOKEN_PORTRAITS_ID = "actor-token-portraits";
+const ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE = new Map();
+
+function actorTokenPortraitsIsActive() {
+  return game.modules?.get(ACTOR_TOKEN_PORTRAITS_ID)?.active === true;
 }
 
-function actorFolderImageForCombatant(combatant) {
+function actorTokenPortraitSetting(key, fallback) {
+  try {
+    return game.settings.get(ACTOR_TOKEN_PORTRAITS_ID, key) ?? fallback;
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível ler a configuração do Actor Token Portraits.", { key, error });
+    return fallback;
+  }
+}
+
+function actorPortraitFallbackImage(actor) {
+  let defaultArtwork = null;
+  try {
+    defaultArtwork = actor?.constructor?.getDefaultArtwork?.(actor.toObject?.()) ?? null;
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível resolver a arte padrão do Actor.", error);
+  }
+  return actor?.img
+    ?? defaultArtwork?.img
+    ?? actor?.constructor?.DEFAULT_ICON
+    ?? null;
+}
+
+function actorDirectoryFallbackImage(actor) {
+  let defaultArtwork = null;
+  try {
+    defaultArtwork = actor?.constructor?.getDefaultArtwork?.(actor.toObject?.()) ?? null;
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível resolver a imagem padrão da pasta de Actors.", error);
+  }
+  return actor?.img
+    ?? defaultArtwork?.texture?.src
+    ?? defaultArtwork?.img
+    ?? actor?.constructor?.DEFAULT_ICON
+    ?? null;
+}
+
+function renderedActorDirectoryImage(actor) {
+  if (!actor?.id) return null;
+  const selector = [
+    `[data-document-id="${CSS.escape(actor.id)}"]`,
+    `[data-entry-id="${CSS.escape(actor.id)}"]`,
+    `[data-actor-id="${CSS.escape(actor.id)}"]`
+  ].join(", ");
+
+  for (const directory of [ui.actors, ui.actors?.popout].filter(Boolean)) {
+    const root = directory.element instanceof HTMLElement
+      ? directory.element
+      : directory.element?.[0] instanceof HTMLElement
+        ? directory.element[0]
+        : null;
+    const image = root?.querySelector(selector + " img");
+    const source = image?.getAttribute("src") || image?.currentSrc || null;
+    // Actor Token Portraits replaces the directory image in-place. Ignore the
+    // original portrait while its render hook has not applied the replacement.
+    if (source && source !== actor.img) return source;
+  }
+  return null;
+}
+
+function actorTokenPortraitRandomImage(actor, images) {
+  const tokenPath = actor?.prototypeToken?.texture?.src ?? "";
+  const key = `${actor?.uuid ?? actor?.id ?? "unknown"}::${tokenPath}`;
+  const cached = ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.get(key);
+  if (cached && images.includes(cached)) return cached;
+  const selected = images[Math.floor(Math.random() * images.length)];
+  ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.set(key, selected);
+  return selected;
+}
+
+async function actorFolderImageForActor(actor) {
+  if (!actor || !useActorFolderImages()) return null;
+  const worldActor = game.actors?.get(actor.id) ?? actor;
+
+  // Without Actor Token Portraits, preserve the existing PAT behaviour.
+  if (!actorTokenPortraitsIsActive()) return worldActor?.img ?? actor.img ?? null;
+
+  // This is the dependency's client setting. When its own default-render
+  // option is enabled, it intentionally restores Foundry's original directory.
+  if (actorTokenPortraitSetting("useDefaultRender", false)) {
+    return actorDirectoryFallbackImage(worldActor);
+  }
+
+  const tokenImage = worldActor?.prototypeToken?.texture?.src ?? null;
+  if (!tokenImage) return actorDirectoryFallbackImage(worldActor);
+
+  const wildcard = worldActor?.prototypeToken?.randomImg === true || tokenImage.includes("*");
+  if (!wildcard) return tokenImage;
+
+  const wildcardMode = actorTokenPortraitSetting("wildcardTokenMode", "first");
+  if (wildcardMode === "actor") return actorPortraitFallbackImage(worldActor);
+
+  // Random mode is cached by Actor Token Portraits. If its directory entry is
+  // currently rendered, use that exact image so both interfaces stay in sync.
+  if (wildcardMode === "random") {
+    const directoryImage = renderedActorDirectoryImage(worldActor);
+    if (directoryImage) return directoryImage;
+  }
+
+  let images = [];
+  try {
+    images = typeof worldActor.getTokenImages === "function"
+      ? await worldActor.getTokenImages()
+      : [];
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível resolver as imagens wildcard do Actor Token Portraits.", {
+      actorUuid: worldActor.uuid,
+      error
+    });
+  }
+  images = Array.isArray(images) ? images.filter(Boolean) : [];
+  if (!images.length) return actorPortraitFallbackImage(worldActor);
+
+  if (wildcardMode === "random") {
+    return actorTokenPortraitRandomImage(worldActor, images);
+  }
+  return images[0];
+}
+
+async function actorFolderImageForCombatant(combatant) {
   const token = combatant?.token ?? null;
   const worldActor = (token?.actorId ? game.actors?.get(token.actorId) : null)
     ?? (combatant?.actor?.id ? game.actors?.get(combatant.actor.id) : null)
     ?? combatant?.actor
     ?? null;
-  return worldActor?.img || null;
+  return actorFolderImageForActor(worldActor);
+}
+
+async function applyActorFolderImagesToContext(context, { combat = null, scene = null } = {}) {
+  if (!useActorFolderImages() || !context?.hasScene || !Array.isArray(context.phases)) return;
+
+  const combatants = combat ? new Map(
+    [...(combat.combatants ?? [])].map(combatant => [combatant.id, combatant])
+  ) : null;
+  const updates = [];
+  for (const phase of context.phases) {
+    for (const participant of phase.participants ?? []) {
+      const actor = scene
+        ? resolveActor(participant.uuid, scene)
+        : combatants?.get(participant.combatantId)?.actor ?? null;
+      if (!actor) continue;
+      updates.push((async () => {
+        const image = await actorFolderImageForActor(actor);
+        if (image) participant.img = image;
+      })());
+    }
+  }
+  await Promise.all(updates);
 }
 
 // Add the opt-in to the unused area above Configure Carousel in Foundry's own settings sheet.
@@ -1236,8 +1377,7 @@ function prepareNativeCombatContext(combat) {
         actorUuid: combatant.token?.uuid ?? actor?.uuid ?? "",
         combatantId: combatant.id,
         name: combatant.name ?? actor?.name ?? "Combatente",
-        img: (useActorFolderImages() ? actorFolderImageForCombatant(combatant) : null)
-          ?? combatant.texture?.src
+        img: combatant.texture?.src
           ?? combatant.img
           ?? actor?.img
           ?? "icons/svg/mystery-man.svg",
@@ -1595,8 +1735,7 @@ function prepareContext(scene, combat) {
         uuid,
         combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
-        img: (useActorFolderImages() ? actorFolderImageForActor(actor) : null)
-          ?? mirrorCombatant?.token?.texture?.src
+        img: mirrorCombatant?.token?.texture?.src
           ?? participantToken?.texture?.src
           ?? mirrorCombatant?.texture?.src
           ?? mirrorCombatant?.img
@@ -2062,12 +2201,16 @@ export function registerTracker() {
           isOP2: trackerPresentationForCombat(entry) === "op2"
         }));
       }
+      await applyActorFolderImagesToContext(context, {
+        combat: nativeCombat,
+        scene: nativeCombat ? null : scene
+      });
       return context;
     }
 
     async _getCombatantThumbnail(combatant) {
       if (useActorFolderImages()) {
-        const actorImage = actorFolderImageForCombatant(combatant);
+        const actorImage = await actorFolderImageForCombatant(combatant);
         if (actorImage) return actorImage;
       }
       return super._getCombatantThumbnail(combatant);
@@ -2980,7 +3123,13 @@ export function registerTracker() {
 
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;
-    if (key === `${MODULE_ID}.trackerView` || key === `${MODULE_ID}.actorFolderImages`) {
+    if (
+      key === `${MODULE_ID}.trackerView` ||
+      key === `${MODULE_ID}.actorFolderImages` ||
+      key === `${ACTOR_TOKEN_PORTRAITS_ID}.useDefaultRender` ||
+      key === `${ACTOR_TOKEN_PORTRAITS_ID}.wildcardTokenMode`
+    ) {
+      ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.clear();
       combatForPartsRender = null;
       scheduleTrackerRender(0);
     }
