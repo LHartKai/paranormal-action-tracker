@@ -552,7 +552,6 @@ function getStatusIcons(actor) {
     const label = status.name ?? status.label ?? statusId;
     icons.set(statusId, { img, name: game.i18n.localize(label) });
     seenImages.add(img);
-    if (icons.size >= 8) break;
   }
   return [...icons.values()];
 }
