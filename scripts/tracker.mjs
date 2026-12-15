@@ -1,5 +1,5 @@
 import {
-  syncCombatMirror, getMirrorCombatant, importNativeParticipantStates,
+  syncCombatMirror, getMirrorCombatant,
   endActionSceneCombat
 } from "./combat-mirror.mjs";
 import {
@@ -1761,10 +1761,10 @@ export function registerTracker() {
       "O tracker de " + label + " será implementado em uma próxima etapa. O combate atual não foi alterado."
     );
     return [
-      { name: "Nativo", label: "Nativo", icon: '<i class="fa-solid fa-list"></i>', group: "paranormal-action-tracker", onClick: selectMode("native") },
-      { name: "Combate", label: "Combate", icon: '<i class="fa-solid fa-swords"></i>', group: "paranormal-action-tracker", onClick: selectMode("op2") },
-      { name: "Perseguição", label: "Perseguição", icon: '<i class="fa-solid fa-person-running"></i>', group: "paranormal-action-tracker", onClick: notReady("Perseguição") },
-      { name: "Furtividade", label: "Furtividade", icon: '<i class="fa-solid fa-user-secret"></i>', group: "paranormal-action-tracker", onClick: notReady("Furtividade") }
+      { name: "Nativo", label: "Nativo", icon: "fa-solid fa-list", group: "paranormal-action-tracker", onClick: selectMode("native") },
+      { name: "Combate", label: "Combate", icon: "fa-solid fa-crosshairs", group: "paranormal-action-tracker", onClick: selectMode("op2") },
+      { name: "Perseguição", label: "Perseguição", icon: "fa-solid fa-person-running", group: "paranormal-action-tracker", onClick: notReady("Perseguição") },
+      { name: "Furtividade", label: "Furtividade", icon: "fa-solid fa-eye-slash", group: "paranormal-action-tracker", onClick: notReady("Furtividade") }
     ];
   }
 
