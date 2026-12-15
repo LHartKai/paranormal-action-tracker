@@ -568,6 +568,12 @@ async function panParticipant(tracker, uuid, scene = null) {
   await canvas.animatePan({ x: token.center.x, y: token.center.y });
 }
 
+function addContextMenuClass(menu, className) {
+  if (!menu || !className) return;
+  if (!Array.isArray(menu._classes)) menu._classes = [];
+  if (!menu._classes.includes(className)) menu._classes.push(className);
+}
+
 function removeCombatHeaderMenuDismissListeners(tracker) {
   for (const [property, type] of [
     ["_patCombatHeaderMenuOutsideHandler", "pointerdown"],
@@ -2201,13 +2207,13 @@ export function registerTracker() {
           relative: "target",
           closeOnSelect: true,
           jQuery: false,
-          classes: ["pat-tracker-mode-menu"],
           onClose: () => {
             if (tracker._patTrackerModeMenu === menu) tracker._patTrackerModeMenu = null;
             removeTrackerModeMenuDismissListeners(tracker);
           }
         }
       );
+      addContextMenuClass(menu, "pat-tracker-mode-menu");
       tracker._patTrackerModeMenu = menu;
       await menu.render(trigger);
       installTrackerModeMenuDismissListeners(tracker, trigger, menu);
@@ -2402,10 +2408,10 @@ export function registerTracker() {
           relative: "cursor",
           closeOnSelect: true,
           jQuery: false,
-          classes: ["pat-combatant-context-menu"]
         }
       );
 
+      addContextMenuClass(menu, "pat-combatant-context-menu");
       const renderMenu = menu.render.bind(menu);
       menu.render = async (target, renderOptions = {}) => {
         closeParticipantContextMenu(this);
@@ -2417,7 +2423,10 @@ export function registerTracker() {
 
     _getCombatContextOptions() {
       let entries = super._getCombatContextOptions?.() ?? [];
-      const viewed = viewedCombatFor(this) ?? this._patDisplayedCombat;
+      const viewed = viewedCombatFor(this)
+        ?? this._patDisplayedCombat
+        ?? this._patCombatForPartsRender
+        ?? nativeCombatForTracker(this);
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
       const scene = viewingIndependentCombat
         ? null
@@ -2455,8 +2464,8 @@ export function registerTracker() {
         label: "Abrir ficha de Cena",
         icon: "fa-solid fa-file-lines",
         group: "paranormal-action-tracker",
-        visible: () => Boolean(game.user?.isGM && (viewed || sceneForSheet)),
-        onClick: () => openActionSceneForCombat(viewed)
+        visible: () => Boolean(game.user?.isGM && (viewed || sceneForSheet || activeScene())),
+        onClick: () => openActionSceneForCombat(viewed ?? null)
       });
 
       return entries;
@@ -2613,26 +2622,45 @@ export function registerTracker() {
       return entries;
     }
 
-    _getHeaderControls() {
-      const controls = super._getHeaderControls?.() ?? [];
-      const withoutPATSwitch = controls.filter(control => control.action !== "patSwitchTracker");
-      if (!game.user?.isGM) return withoutPATSwitch;
+    _syncNativeTrackerSwitch() {
+      const root = this.element;
+      const existing = root?.querySelector(".pat-native-tracker-switch");
+      if (!root) return;
+      if (!game.user?.isGM) {
+        existing?.remove();
+        return;
+      }
 
-      return [
-        ...withoutPATSwitch,
-        {
-          action: "patSwitchTracker",
-          icon: "fa-solid fa-arrow-right-arrow-left",
-          label: "Trocar de tracker",
-          visible: () => Boolean(game.user?.isGM),
-          onClick: event => {
-            const trigger = event?.currentTarget instanceof HTMLElement
-              ? event.currentTarget
-              : this.element?.querySelector('[data-action="patSwitchTracker"]');
-            if (trigger) void openTrackerModeMenu(this, trigger, event);
-          }
-        }
-      ];
+      const settingsButton = root.querySelector('[data-action="trackerSettings"]');
+      if (!settingsButton?.parentElement) {
+        existing?.remove();
+        return;
+      }
+
+      const host = settingsButton.parentElement;
+      let wrapper = existing;
+      if (!wrapper) {
+        wrapper = document.createElement("span");
+        wrapper.className = "pat-native-tracker-switch";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "pat-switch-button pat-tracker-switch-trigger";
+        button.title = "Trocar de tracker";
+        button.setAttribute("aria-label", "Trocar de tracker");
+        button.innerHTML = '<i class="fa-solid fa-arrow-right-arrow-left"></i>';
+        button.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopPropagation();
+          void openTrackerModeMenu(this, button, event);
+        });
+        wrapper.append(button);
+      }
+
+      // Insert directly beside the real native Settings gear. The native
+      // CombatTracker header control menu is a separate UI surface.
+      if (wrapper.parentElement !== host || wrapper.nextElementSibling !== settingsButton) {
+        host.insertBefore(wrapper, settingsButton);
+      }
     }
 
     async _onRender(context, options) {
@@ -2655,7 +2683,7 @@ export function registerTracker() {
         const markerCombat = this._patDisplayedCombat
           ?? (activeScene() ? (isMirrorCombat(combat) ? combat : null) : combat);
         refreshActivePhaseTurnMarkers(markerCombat);
-        this.element?.querySelectorAll(".pat-native-mode-switch").forEach(el => el.remove());
+        this.element?.querySelectorAll(".pat-native-mode-switch, .pat-native-tracker-switch").forEach(el => el.remove());
         if (this._patCombatantContextMenu) {
           this._patCombatantContextMenu.menuItems = this._getPATCombatantContextOptions();
         }
@@ -2663,7 +2691,7 @@ export function registerTracker() {
         refreshEffectOverflow(this.element);
       } else {
         refreshFoundryNativeTurnMarkers(combat ?? this._patDisplayedCombat);
-        // The tracker switch is rendered as a native Application header control.
+        this._syncNativeTrackerSwitch();
       }
     }
 
@@ -2872,7 +2900,6 @@ export function registerTracker() {
                 relative: "target",
                 closeOnSelect: true,
                 jQuery: false,
-                classes: ["pat-combat-header-menu"],
                 onClose: () => {
                   if (this._patCombatHeaderMenu === menu) {
                     this._patCombatHeaderMenu = null;
@@ -2881,6 +2908,7 @@ export function registerTracker() {
                 }
               }
             );
+            addContextMenuClass(menu, "pat-combat-header-menu");
             this._patCombatHeaderMenu = menu;
             await menu.render(button);
             installCombatHeaderMenuDismissListeners(this, button, menu);
