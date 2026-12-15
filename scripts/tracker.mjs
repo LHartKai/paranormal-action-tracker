@@ -1713,7 +1713,14 @@ export function registerTracker() {
       }
     }
     if (!targetCombat) {
-      ui.notifications.info("Selecione um combate no tracker antes de trocar sua visualização.");
+      // With no selected/active encounter, the choice becomes the world's
+      // default tracker view. This keeps the switch usable before the first Combat.
+      await game.settings.set(MODULE_ID, "trackerView", mode);
+      if (!tracker) return;
+      tracker._patDisplayedCombat = null;
+      tracker._patCombatForPartsRender = null;
+      combatForPartsRender = null;
+      await tracker.render({ force: true });
       return;
     }
     if (!tracker) return;
@@ -2764,8 +2771,8 @@ export function registerTracker() {
       const wrapper = document.createElement("div");
       wrapper.className = "pat-native-mode-switch";
       wrapper.innerHTML =
-        "<button type='button' class='pat-switch-button pat-tracker-switch-trigger' title='Trocar Tracker' aria-label='Trocar Tracker'>" +
-        "<i class='fa-solid fa-arrow-right-arrow-left'></i></button>";
+        "<button type='button' class='pat-switch-button pat-tracker-switch-trigger' title='Trocar de tracker' aria-label='Trocar de tracker'>" +
+        "<i class='fa-solid fa-arrow-right-arrow-left'></i><span>Trocar de tracker</span></button>";
       host.prepend(wrapper);
 
       const button = wrapper.querySelector("button");
