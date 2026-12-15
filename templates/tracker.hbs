@@ -67,24 +67,15 @@
               </div>
 
               <div class="pat-combatant-effects-area">
-                {{#if participant.visibleEffects.length}}
+                {{#if participant.hasEffects}}
                   <span class="pat-combatant-effects" aria-label="Efeitos ativos">
                     {{#each participant.visibleEffects as |effect|}}
                       <img class="pat-effect-icon" src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
                     {{/each}}
                   </span>
-                {{/if}}
-                {{#if participant.hasOverflowEffects}}
-                  <details class="pat-effects-overflow">
-                    <summary class="pat-effects-overflow-trigger" title="Mostrar os outros {{participant.overflowEffects.length}} efeitos" aria-label="Mostrar os outros {{participant.overflowEffects.length}} efeitos">+{{participant.overflowEffects.length}}</summary>
-                    <div class="pat-effects-overflow-menu" role="list" aria-label="Outros efeitos ativos">
-                      {{#each participant.overflowEffects as |effect|}}
-                        <div class="pat-effects-overflow-item" role="listitem">
-                          <img class="pat-effect-icon" src="{{effect.img}}" alt="" loading="lazy">
-                          <span>{{effect.name}}</span>
-                        </div>
-                      {{/each}}
-                    </div>
+                  <details class="pat-effects-overflow" hidden>
+                    <summary class="pat-effects-overflow-trigger" title="Mostrar efeitos adicionais" aria-label="Mostrar efeitos adicionais">+0</summary>
+                    <div class="pat-effects-overflow-menu" role="list" aria-label="Outros efeitos ativos"></div>
                   </details>
                 {{/if}}
               </div>
