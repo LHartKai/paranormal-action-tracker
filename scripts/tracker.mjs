@@ -70,6 +70,85 @@ function actorForDocument(document) {
   return null;
 }
 
+function useActorFolderImages() {
+  try {
+    return game.settings.get(MODULE_ID, "actorFolderImages") !== false;
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível ler a preferência de imagem do Actor.", error);
+    return true;
+  }
+}
+
+// Resolve the world Actor displayed in the Actors directory, not the Token texture.
+function actorFolderImageForActor(actor) {
+  if (!actor) return null;
+  const worldActor = game.actors?.get(actor.id) ?? actor;
+  return worldActor?.img || actor.img || null;
+}
+
+function actorFolderImageForCombatant(combatant) {
+  const token = combatant?.token ?? null;
+  const worldActor = (token?.actorId ? game.actors?.get(token.actorId) : null)
+    ?? (combatant?.actor?.id ? game.actors?.get(combatant.actor.id) : null)
+    ?? combatant?.actor
+    ?? null;
+  return worldActor?.img || null;
+}
+
+// Add the opt-in to the unused area above Configure Carousel in Foundry's own settings sheet.
+function addActorFolderImageSetting(application, html) {
+  if (application?.constructor?.name !== "CombatTrackerConfig") return;
+  const element = html instanceof HTMLElement ? html : html?.[0];
+  if (!element || element.querySelector(".pat-actor-folder-image-setting")) return;
+
+  const form = element.querySelector("form") ?? element;
+  const configureCarousel = [...form.querySelectorAll("button")]
+    .find(button => /configure carousel/i.test(button.textContent ?? ""));
+  if (!configureCarousel) return;
+
+  const setting = document.createElement("div");
+  setting.className = "form-group pat-actor-folder-image-setting";
+
+  const label = document.createElement("label");
+  label.textContent = "Usar imagem principal do Actor";
+
+  const fields = document.createElement("div");
+  fields.className = "form-fields";
+
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.className = "pat-actor-folder-image-checkbox";
+  checkbox.checked = useActorFolderImages();
+  checkbox.disabled = !game.user?.isGM;
+  checkbox.setAttribute("aria-label", "Usar imagem principal do Actor no Combat Tracker");
+
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent = "Usa a imagem exibida na pasta de Atores, em vez da imagem do Token.";
+
+  fields.append(checkbox);
+  setting.append(label, fields, hint);
+  configureCarousel.parentElement.insertBefore(setting, configureCarousel);
+
+  checkbox.addEventListener("change", async () => {
+    if (!game.user?.isGM) {
+      checkbox.checked = useActorFolderImages();
+      return;
+    }
+    const nextValue = checkbox.checked;
+    checkbox.disabled = true;
+    try {
+      await game.settings.set(MODULE_ID, "actorFolderImages", nextValue);
+    } catch (error) {
+      checkbox.checked = !nextValue;
+      console.error(MODULE_ID + " | não foi possível salvar a preferência de imagem do Actor.", error);
+      ui.notifications.error("Paranormal Action Tracker: não foi possível salvar a preferência de imagem.");
+    } finally {
+      checkbox.disabled = !game.user?.isGM;
+    }
+  });
+}
+
 function participantReferences(scene) {
   if (!scene) return { uuids: new Set(), actorUuids: new Set(), documents: new Map() };
   const participants = scene.system.participantes ?? [];
@@ -1147,7 +1226,11 @@ function prepareNativeCombatContext(combat) {
         actorUuid: combatant.token?.uuid ?? actor?.uuid ?? "",
         combatantId: combatant.id,
         name: combatant.name ?? actor?.name ?? "Combatente",
-        img: combatant.texture?.src ?? combatant.img ?? actor?.img ?? "icons/svg/mystery-man.svg",
+        img: (useActorFolderImages() ? actorFolderImageForCombatant(combatant) : null)
+          ?? combatant.texture?.src
+          ?? combatant.img
+          ?? actor?.img
+          ?? "icons/svg/mystery-man.svg",
         status: combatant.defeated
           ? "Derrotado"
           : hasActed
@@ -1502,7 +1585,8 @@ function prepareContext(scene, combat) {
         uuid,
         combatantId: mirrorCombatant?.id ?? "",
         name: actor.name ?? "Participante",
-        img: mirrorCombatant?.token?.texture?.src
+        img: (useActorFolderImages() ? actorFolderImageForActor(actor) : null)
+          ?? mirrorCombatant?.token?.texture?.src
           ?? participantToken?.texture?.src
           ?? mirrorCombatant?.texture?.src
           ?? mirrorCombatant?.img
@@ -1670,47 +1754,6 @@ export function registerTracker() {
     }
   }
 
-  function constrainContextMenuToViewport(menu, target, event = null, anchor = "target") {
-    if (!menu) return;
-
-    const margin = 8;
-    const viewportWidth = Math.max(1, window.innerWidth || document.documentElement.clientWidth);
-    const viewportHeight = Math.max(1, window.innerHeight || document.documentElement.clientHeight);
-
-    menu.style.position = "fixed";
-    menu.style.boxSizing = "border-box";
-    menu.style.maxWidth = Math.max(1, viewportWidth - margin * 2) + "px";
-    menu.style.maxHeight = Math.max(1, viewportHeight - margin * 2) + "px";
-    menu.style.overflowX = "hidden";
-    menu.style.overflowY = "auto";
-    menu.style.overscrollBehavior = "contain";
-    menu.style.right = "auto";
-    menu.style.bottom = "auto";
-    menu.style.transform = "none";
-
-    const bounds = menu.getBoundingClientRect();
-    const width = Math.min(bounds.width || menu.offsetWidth, viewportWidth - margin * 2);
-    const height = Math.min(bounds.height || menu.offsetHeight, viewportHeight - margin * 2);
-    let left = margin;
-    let top = margin;
-
-    if (anchor === "cursor" && event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
-      left = event.clientX;
-      top = event.clientY;
-      if (left + width > viewportWidth - margin) left = event.clientX - width;
-      if (top + height > viewportHeight - margin) top = event.clientY - height;
-    } else if (target?.getBoundingClientRect) {
-      const targetBounds = target.getBoundingClientRect();
-      left = targetBounds.right - width;
-      top = targetBounds.bottom + margin;
-      if (top + height > viewportHeight - margin) top = targetBounds.top - height - margin;
-    }
-
-    left = Math.max(margin, Math.min(left, viewportWidth - width - margin));
-    top = Math.max(margin, Math.min(top, viewportHeight - height - margin));
-    menu.style.left = Math.round(left) + "px";
-    menu.style.top = Math.round(top) + "px";
-  }
 
   async function setCombatTrackerMode(_combat, mode, sourceTracker = null, event = null) {
     if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
@@ -1898,7 +1941,6 @@ export function registerTracker() {
       tracker._patTrackerModeMenu = menu;
       await menu.render(trigger);
       menu.element?.classList.add("pat-tracker-mode-menu");
-      constrainContextMenuToViewport(menu.element, trigger, null, "target");
       installTrackerModeMenuDismissListeners(tracker, trigger, menu);
     } catch (error) {
       console.error(MODULE_ID + " | não foi possível abrir o seletor de tracker.", error);
@@ -2012,6 +2054,14 @@ export function registerTracker() {
       return context;
     }
 
+    async _getCombatantThumbnail(combatant) {
+      if (useActorFolderImages()) {
+        const actorImage = actorFolderImageForCombatant(combatant);
+        if (actorImage) return actorImage;
+      }
+      return super._getCombatantThumbnail(combatant);
+    }
+
     async _onCombatCycle(event, target) {
       const combat = await super._onCombatCycle(event, target);
       this._patDisplayedCombat = combat ?? viewedCombatFor(this);
@@ -2087,12 +2137,6 @@ export function registerTracker() {
         closeParticipantContextMenu(this);
         await renderMenu(target, renderOptions);
         menu.element?.classList.add("pat-combatant-context-menu");
-        constrainContextMenuToViewport(
-          menu.element,
-          target,
-          renderOptions.event,
-          "cursor"
-        );
         installParticipantContextMenuDismissListeners(this, menu);
       };
       this._patCombatantContextMenu = menu;
@@ -2466,7 +2510,6 @@ export function registerTracker() {
             this._patCombatHeaderMenu = menu;
             await menu.render(button);
             menu.element?.classList.add("pat-combat-header-menu");
-            constrainContextMenuToViewport(menu.element, button, null, "target");
             installCombatHeaderMenuDismissListeners(this, button, menu);
           } catch (error) {
             console.error(MODULE_ID + " | não foi possível abrir o menu contextual do combate.", error);
@@ -2784,23 +2827,34 @@ export function registerTracker() {
       const root = this.element;
       if (!root) return;
 
-      const existing = root.querySelector(".pat-native-mode-switch");
+      const existing = root.querySelector(".pat-native-tracker-switch");
       if (!game.user?.isGM) {
         existing?.remove();
         return;
       }
 
-      // Both layouts open the same per-Combat tracker selector.
-      const host = root.querySelector(".window-content") ?? root;
-      if (existing?.parentElement === host && existing.querySelector(".pat-tracker-switch-trigger")) return;
+      // Place the arrows directly beside Foundry's native tracker-settings gear.
+      const settingsButton = root.querySelector('[data-action="trackerSettings"]');
+      const host = settingsButton?.parentElement
+        ?? root.querySelector(".combat-tracker-header .header-actions")
+        ?? root.querySelector(".combat-tracker-header")
+        ?? root.querySelector(".window-content")
+        ?? root;
+      if (
+        existing?.parentElement === host &&
+        settingsButton?.parentElement === host &&
+        existing.nextElementSibling === settingsButton
+      ) return;
       existing?.remove();
 
-      const wrapper = document.createElement("div");
-      wrapper.className = "pat-native-mode-switch";
+      const wrapper = document.createElement("span");
+      wrapper.className = "pat-native-tracker-switch";
       wrapper.innerHTML =
         "<button type='button' class='pat-switch-button pat-tracker-switch-trigger' title='Trocar de tracker' aria-label='Trocar de tracker'>" +
-        "<i class='fa-solid fa-arrow-right-arrow-left'></i><span>Trocar de tracker</span></button>";
-      host.prepend(wrapper);
+        "<i class='fa-solid fa-arrow-right-arrow-left'></i></button>";
+
+      if (settingsButton?.parentElement === host) host.insertBefore(wrapper, settingsButton);
+      else host.prepend(wrapper);
 
       const button = wrapper.querySelector("button");
       button?.addEventListener("click", async event => {
@@ -2893,9 +2947,11 @@ export function registerTracker() {
     else refreshFoundryNativeTurnMarkers(combat);
   });
 
+  Hooks.on("renderCombatTrackerConfig", addActorFolderImageSetting);
+
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;
-    if (key === `${MODULE_ID}.trackerView`) {
+    if (key === `${MODULE_ID}.trackerView` || key === `${MODULE_ID}.actorFolderImages`) {
       combatForPartsRender = null;
       scheduleTrackerRender(0);
     }
