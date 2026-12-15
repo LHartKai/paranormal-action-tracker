@@ -147,7 +147,7 @@
 .pat-combatant {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto;
   align-items: stretch;
   column-gap: 0.42rem;
@@ -164,8 +164,9 @@
   min-width: 0;
   grid-column: 1;
   grid-row: 1;
-  grid-template-columns: 2.5rem minmax(0, 1fr);
-  grid-template-rows: minmax(2.5rem, 1fr) auto;
+  width: 100%;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  grid-template-rows: minmax(2.75rem, auto) auto;
   align-items: center;
   column-gap: 0.48rem;
   row-gap: 0.08rem;
@@ -182,12 +183,13 @@
   grid-column: 1;
   grid-row: 1 / span 2;
   align-self: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
   flex: 0 0 auto;
-  border: 1px solid var(--color-border-light-2, #65585a);
-  border-radius: 2px;
-  object-fit: cover;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  object-fit: contain;
   cursor: pointer;
 }
 .pat-combatant-info {
@@ -206,8 +208,25 @@
   justify-self: start;
   margin-left: 0;
 }
-.pat-combatant-name { overflow: hidden; color: var(--color-text-light-1, #eee); font-size: 0.92rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.pat-combatant-status { overflow: hidden; color: var(--color-text-light-5, #aaa); font-size: 0.76rem; text-overflow: ellipsis; white-space: nowrap; }
+.pat-combatant-name {
+  overflow: visible;
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pat-combatant-status {
+  overflow: visible;
+  color: var(--color-text-light-5, #aaa);
+  font-size: 0.76rem;
+  line-height: 1.2;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .pat-combatant-status.has-detail { color: #c5a6a4; }
 .pat-phase-empty { padding: 0.62rem 0.4rem; color: var(--color-text-light-5, #999); font-size: 0.72rem; font-style: italic; text-align: center; }
 .pat-drop-hint { display: none; min-height: 1.85rem; align-items: center; justify-content: center; gap: 0.35rem; margin-top: 0.12rem; border: 1px dashed transparent; border-radius: 2px; color: var(--color-text-light-5, #999); font-size: 0.68rem; }
@@ -340,14 +359,16 @@
   gap: 0.08rem;
 }
 .pat-combatant-controls {
-  display: inline-flex;
+  display: flex;
+  width: 100%;
+  min-width: 0;
   grid-column: 2;
   grid-row: 2;
   align-self: start;
-  justify-self: start;
+  justify-self: stretch;
   align-items: center;
   gap: 0.12rem;
-  min-width: 0;
+  flex-wrap: nowrap;
 }
 .pat-combatant-control {
   display: inline-grid;
@@ -382,23 +403,26 @@
 .pat-combatant-effects-area {
   position: relative;
   display: flex;
-  width: 100%;
+  width: auto;
   min-width: 0;
-  grid-column: 2;
-  grid-row: 1;
+  flex: 1 1 auto;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: flex-end;
   gap: 0.18rem;
 }
 .pat-combatant-effects {
   display: flex;
   flex: 1 1 auto;
-  width: 100%;
+  width: auto;
   min-width: 0;
   align-items: center;
+  flex-direction: row-reverse;
   justify-content: flex-start;
   gap: 2px;
   overflow: hidden;
+}
+.pat-effect-icon[hidden] {
+  display: none !important;
 }
 .pat-effect-icon {
   display: block;
@@ -480,7 +504,7 @@
 }
 .pat-combatant-acted-area {
   display: flex;
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
   align-items: center;
   justify-content: center;
@@ -1351,18 +1375,12 @@
     column-gap: 0.24rem;
     padding-inline: 0.28rem;
   }
-  .pat-combatant {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  }
-  .pat-combatant-effects-area {
-    max-width: none;
-  }
   .pat-combatant-main {
-    grid-template-columns: 2.25rem minmax(0, 1fr);
+    grid-template-columns: 2.75rem minmax(0, 1fr);
   }
   .pat-combatant-image {
-    width: 2.25rem;
-    height: 2.25rem;
+    width: 2.75rem;
+    height: 2.75rem;
   }
   .pat-combatant-acted-control {
     width: 1.7rem;
