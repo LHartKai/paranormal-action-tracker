@@ -1690,9 +1690,9 @@ export function registerTracker() {
 
     const tracker = sourceTracker ?? ui?.combat;
     const selectedCandidate = _combat
+      ?? viewedCombatFor(tracker)
       ?? tracker?._patDisplayedCombat
-      ?? tracker?._patCombatForPartsRender
-      ?? viewedCombatFor(tracker);
+      ?? tracker?._patCombatForPartsRender;
     const targetCombat = isSelectableTrackerCombat(selectedCandidate) ? selectedCandidate : null;
     if (!targetCombat) {
       if (selectedCandidate) {
@@ -1823,9 +1823,9 @@ export function registerTracker() {
       await closeTrackerModeMenu(tracker);
       return;
     }
-    const candidate = tracker._patDisplayedCombat
-      ?? tracker._patCombatForPartsRender
-      ?? viewedCombatFor(tracker);
+    const candidate = viewedCombatFor(tracker)
+      ?? tracker._patDisplayedCombat
+      ?? tracker._patCombatForPartsRender;
     const selectedCombat = isSelectableTrackerCombat(candidate) ? candidate : null;
     const ContextMenu = foundry.applications?.ux?.ContextMenu;
     if (!ContextMenu) {
@@ -2052,7 +2052,7 @@ export function registerTracker() {
 
     _getCombatContextOptions() {
       let entries = super._getCombatContextOptions?.() ?? [];
-      const viewed = this._patDisplayedCombat ?? viewedCombatFor(this);
+      const viewed = viewedCombatFor(this) ?? this._patDisplayedCombat;
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
       const scene = viewingIndependentCombat
         ? null
@@ -2274,7 +2274,7 @@ export function registerTracker() {
         }
         this._bindPATEvents();
       } else {
-        refreshFoundryNativeTurnMarkers(this._patDisplayedCombat ?? combat);
+        refreshFoundryNativeTurnMarkers(combat ?? this._patDisplayedCombat);
         // Match v0.3.13: always offer the return button in native mode.
         // The native tracker may have no viewed Combat yet, so visibility must
         // not depend on this.viewed being an active OP2 mirror.
