@@ -497,7 +497,7 @@ export async function syncCombatMirror() {
     const desiredPhaseMarkerData = phaseClockCombatantData(scene);
 
     // Combatants for NPCs and downed characters stay visible but are excluded
-    // from the native Chase turn order.    const desiredPhaseMarkerData = phaseClockCombatantData(scene);
+    // from the native Chase turn order.
 
     // Do not create an empty Combat. Empty encounters are not meaningful to
     // OP2 and can trigger Foundry's turn lifecycle with no current Combatant.
