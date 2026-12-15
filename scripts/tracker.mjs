@@ -554,7 +554,16 @@ function getStatusIcons(actor) {
     seenImages.add(img);
     if (icons.size >= 8) break;
   }
-  return [...icons.values()].slice(0, 8);
+  return [...icons.values()];
+}
+
+function effectDisplay(actor) {
+  const effects = getStatusIcons(actor);
+  return {
+    visibleEffects: effects.slice(0, 3),
+    overflowEffects: effects.slice(3),
+    hasOverflowEffects: effects.length > 3
+  };
 }
 
 async function advanceActionScenePhaseIfComplete(scene) {
@@ -1243,7 +1252,7 @@ function prepareNativeCombatContext(combat) {
         isCurrent: false,
         isHidden: hidden,
         isDefeated: Boolean(combatant.defeated),
-        effects: getStatusIcons(actor),
+        ...effectDisplay(actor),
         canDrag: Boolean(game.user?.isGM),
         canControl: Boolean(game.user?.isGM),
         actedTitle: hasActed ? "Desmarcar como já agiu" : "Marcar como já agiu",
@@ -1600,7 +1609,7 @@ function prepareContext(scene, combat) {
         isActed: actions.length > 0,
         isHidden: state.hidden,
         isDefeated: state.defeated,
-        effects: getStatusIcons(actor),
+        ...effectDisplay(actor),
         canDrag: game.user.isGM,
         canControl: game.user.isGM,
         actedTitle: actions.length ? "Desmarcar como já agiu" : "Marcar como já agiu",
@@ -2420,6 +2429,23 @@ export function registerTracker() {
       BOUND.add(root);
 
       root.addEventListener("click", event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const openDetails = target?.closest(".pat-effects-overflow") ?? null;
+        root.querySelectorAll(".pat-effects-overflow[open]").forEach(details => {
+          if (details !== openDetails) details.removeAttribute("open");
+        });
+        // Keep effect dropdown interactions from activating/selecting the Combatant row.
+        if (target?.closest(".pat-effects-overflow")) event.stopPropagation();
+      }, true);
+
+      root.addEventListener("keydown", event => {
+        if (event.key !== "Escape") return;
+        root.querySelectorAll(".pat-effects-overflow[open]").forEach(details => {
+          details.removeAttribute("open");
+        });
+      }, true);
+
+      root.addEventListener("click", event => {
         const createButton = event.target instanceof Element
           ? event.target.closest('[data-action="createCombat"]')
           : null;
@@ -2720,7 +2746,7 @@ export function registerTracker() {
           return;
         }
         const row = event.target.closest('.pat-combatant[data-pat-source="native-combat"]');
-        if (!row || event.target.closest("button, a, input")) return;
+        if (!row || event.target.closest("button, a, input, summary, .pat-effects-overflow")) return;
         this._patPendingRowActivation = {
           row,
           pointerId: event.pointerId,
