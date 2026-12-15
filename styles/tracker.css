@@ -1128,3 +1128,34 @@
     padding-right: 1.87rem;
   }
 }
+
+
+/* Shared icon-only tracker switch: OP2 header and native Foundry layout. */
+.pat-header-controls .pat-mode-button {
+  width: 1.75rem;
+  min-width: 1.75rem;
+  max-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  max-height: 1.75rem;
+  flex: 0 0 1.75rem;
+  gap: 0;
+  padding: 0;
+}
+.pat-native-mode-switch {
+  justify-content: flex-end;
+  min-height: 0;
+}
+.pat-native-mode-switch .pat-switch-button {
+  display: inline-grid;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  place-items: center;
+  gap: 0;
+  padding: 0;
+}
+.pat-tracker-mode-menu {
+  z-index: 100;
+}
