@@ -1147,14 +1147,18 @@
   min-height: 0;
 }
 .pat-native-mode-switch .pat-switch-button {
-  display: inline-grid;
-  width: 1.75rem;
-  min-width: 1.75rem;
+  display: inline-flex;
+  width: auto;
+  min-width: max-content;
+  max-width: 100%;
   height: 1.75rem;
   min-height: 1.75rem;
-  place-items: center;
-  gap: 0;
-  padding: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.18rem 0.52rem;
+  font-size: 0.73rem;
+  white-space: nowrap;
 }
 .pat-tracker-mode-menu {
   z-index: 100;
