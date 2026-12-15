@@ -12,6 +12,8 @@ const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
 const checks = [
+  [(tracker.match(/new ContextMenu\(/g) ?? []).length === 3 && (tracker.match(/classes: \["pat-(?:tracker-mode|combatant-context|combat-header)-menu"\]/g) ?? []).length === 3 && !/menu\.element\?\.classList\.add\("pat-(?:tracker-mode|combatant-context|combat-header)-menu"\)/.test(tracker), "all dropdown sizing classes are installed by ContextMenu constructor before its initial position and opening animation"],
+
   [tracker.includes("function updateEffectOverflowArea(area)") && tracker.includes("area.clientWidth") && tracker.includes("firstIconWidth") && tracker.includes("triggerWidth") && tracker.includes("visibleCount") && tracker.includes("summary.textContent = \"+\" + overflowIcons.length"), "the +N overflow badge is calculated from the actual effect-bar width and appears only when icons no longer fit"],
   [tracker.includes("function refreshEffectOverflow(root)") && tracker.includes("new ResizeObserver") && tracker.includes("refreshEffectOverflow(this.element)"), "effect overflow recalculates after rendering and when the tracker width changes"],
   [css.includes("grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;") && css.includes("width: 100%;\n  min-width: 0;\n  grid-column: 2;") && css.includes("justify-content: flex-start;") && !css.includes("max-width: 7rem;"), "effect icons use the full space between the left controls and the acted button"],
@@ -137,7 +139,7 @@ const checks = [
   [tracker.includes('openTrackerModeMenu(this, trigger, event)') && tracker.includes('action: "patSwitchTracker"'), "native-mode switch opens the shared tracker selection menu"],
   [tracker.includes("const currentlyViewed = viewedCombatFor(tracker)") && tracker.includes("currentlyViewed?.id !== targetCombat.id") && tracker.includes("tracker._patDisplayedCombat = targetCombat"), "switching to the native tracker activates the synced mirror so its participants are displayed"],
   [tracker.includes('new ContextMenu(') && tracker.includes('relative: "cursor"') && tracker.includes('fixed: true') && tracker.includes('eventName: "contextmenu"'), "participant context menu uses fixed cursor positioning outside the sidebar"],
-  [tracker.includes('menu.element?.classList.add("pat-combatant-context-menu")') && !tracker.includes('constrainContextMenuToViewport') && tracker.includes('relative: "cursor"'), "participant context menu keeps Foundry's first cursor-based position without a second reposition"],
+  [tracker.includes('classes: ["pat-combatant-context-menu"]') && !tracker.includes('menu.element?.classList.add("pat-combatant-context-menu")') && tracker.includes('relative: "cursor"'), "participant context menu receives its CSS sizing before Foundry calculates the cursor-based position"],
   [!tracker.includes('constrainContextMenuToViewport') && tracker.includes('menu.element?.classList.add("pat-combat-header-menu")') && css.includes(".pat-combat-header-menu"), "header context menu keeps Foundry's first target-based position and CSS viewport limits"],
   [tracker.includes('data-pat-action="switch-native"') === false && tracker.includes('action === "switch-tracker"') && tracker.includes('openTrackerModeMenu(this, button, event)'), "OP2 header opens the per-Combat tracker selection menu"],
   [!tracker.includes("pat-op2-injected-header") && !tracker.includes("pat-op2-injected-view"), "OP2 content no longer replaces or injects into the native CombatTracker header and parts"],
