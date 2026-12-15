@@ -9,81 +9,27 @@ const PHASES = [
   { key: "corpo", label: "Corpo a Corpo" }
 ];
 
-function phaseClockMode() {
-  return game.settings?.get(MODULE_ID, "phaseClockMode") === "round" ? "round" : "turn";
-}
-
 function phaseClockValues(round, phaseKey) {
   const logicalRound = Math.max(0, Number(round) || 0);
   const phaseIndex = Math.max(0, PHASES.findIndex(phase => phase.key === phaseKey));
-  if (!logicalRound) return { round: 0, turn: null };
-  return phaseClockMode() === "round"
-    ? { round: ((logicalRound - 1) * PHASES.length) + phaseIndex + 1, turn: 0 }
-    : { round: logicalRound, turn: phaseIndex };
+  return logicalRound > 0 ? { round: logicalRound, turn: phaseIndex } : { round: 0, turn: null };
 }
 
-function phaseClockCombatantData(existingCombatants = [], activePhaseKey = "geral") {
-  const activePhaseIndex = Math.max(0, PHASES.findIndex(phase => phase.key === activePhaseKey));
-  const maxInitiative = Math.max(
-    0,
-    ...existingCombatants
-      .filter(combatant => !combatant.getFlag?.(MODULE_ID, "phaseClockMarker"))
-      .map(combatant => Number(combatant.initiative))
-      .filter(Number.isFinite)
-  );
-  return PHASES.map((phase, index) => {
-    const relativeIndex = phaseClockMode() === "round"
-      ? (index - activePhaseIndex + PHASES.length) % PHASES.length
-      : index;
-    return {
-      name: "Fase — " + phase.label,
-      img: "icons/svg/d20.svg",
-      initiative: maxInitiative + PHASES.length - relativeIndex,
-      hidden: true,
-      roundJoined: 1,
-      type: "base",
-      flags: {
-        [MODULE_ID]: {
-          phaseClockMarker: true,
-          phaseKey: phase.key,
-          source: "phase-clock"
-        }
-      }
-    };
-  });
+function phaseClockCombatantData() {
+  return PHASES.map((phase, index) => ({
+    name: "Fase — " + phase.label,
+    img: "icons/svg/d20.svg",
+    initiative: PHASES.length - index,
+    hidden: true,
+    roundJoined: 1,
+    type: "base",
+    flags: { [MODULE_ID]: { phaseClockMarker: true, phaseKey: phase.key, source: "phase-clock" } }
+  }));
 }
 let syncing = false;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
 const endingActionScenes = new WeakMap();
-
-const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
-
-function installMirrorTurnEventGuard() {
-  const prototype = globalThis.Combat?.prototype;
-  const original = prototype?._manageTurnEvents;
-  if (typeof original !== "function") {
-    console.warn(MODULE_ID + " | Combat._manageTurnEvents indisponível; não foi possível isolar o ciclo de eventos do espelho OP2.");
-    return false;
-  }
-  if (original[MIRROR_TURN_EVENT_GUARD]) return true;
-
-  const guarded = function (...args) {
-    const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
-    const clockMode = phaseClockMode();
-    // The native current Combatant is a hidden phase marker rather than an
-    // individual participant, so core lifecycle processing can safely run.
-    if (source === "action-scene-mirror" && !["round", "turn"].includes(clockMode)) {
-      return Promise.resolve();
-    }
-    return original.apply(this, args);
-  };
-  Object.defineProperty(guarded, MIRROR_TURN_EVENT_GUARD, { value: true });
-  Object.defineProperty(guarded, "original", { value: original });
-  prototype._manageTurnEvents = guarded;
-  console.info(MODULE_ID + " | ciclo nativo de rodadas/turnos habilitado para fases OP2.");
-  return true;
-}
 
 function activeActionScene() {
   return game.actors?.find(actor =>
@@ -136,7 +82,9 @@ function combatantDataFor(scene, uuid, actor, round) {
     name: actor?.name ?? "Participante",
     img: tokenTexture,
     texture: { src: tokenTexture },
-    initiative: 0,
+    // Action Scene participants are rows, not individual native turns.
+    // The three hidden phase marker Combatants provide the native turn order.
+    initiative: null,
     hidden: participantState.hidden ?? Boolean(token?.hidden),
     defeated: participantState.defeated ?? Boolean(
       actor?.statuses?.has?.(CONFIG.specialStatusEffects?.DEFEATED ?? "dead")
@@ -307,9 +255,7 @@ async function createMirror(scene, participantData) {
   // Mirrors are unlinked by default, just like newly-created native Combats.
   // Native CombatTracker can therefore list them from any viewed Scene. Token
   // Combatants still retain their own Scene/Token references where available.
-  // The Combat document lifecycle runs before child Combatants can be relied on
-  // during _onCreate. Create the parent first (with turn events disabled only
-  // for this OP2 mirror), then explicitly create its embedded Combatants.
+  // Create the parent first, then attach participant rows and the three phase markers that form the native OP2 turn order.
   const logicalRound = Math.max(1, Number(scene.system.rodada) || 1);
   const clock = phaseClockValues(logicalRound, scene.system.fase);
   const combat = await Combat.create({
@@ -335,7 +281,7 @@ async function createMirror(scene, participantData) {
       "Combatant",
       [
         ...participantData.map(({ data }) => data),
-        ...phaseClockCombatantData([], scene.system.fase ?? "geral")
+        ...phaseClockCombatantData()
       ]
     );
   } catch (error) {
@@ -443,13 +389,8 @@ export async function syncCombatMirror() {
       const markersByPhase = new Set(
         phaseMarkers.map(combatant => combatant.getFlag(MODULE_ID, "phaseKey"))
       );
-      const previousPhase = combat.getFlag(MODULE_ID, "phaseClockPhase") ?? "geral";
-      const previousMarkerData = new Map(
-        phaseClockCombatantData(existing, previousPhase).map(marker => [
-          marker.flags[MODULE_ID].phaseKey,
-          marker
-        ])
-      );
+      const missingPhaseMarkers = phaseClockCombatantData()
+        .filter(marker => !markersByPhase.has(marker.flags[MODULE_ID].phaseKey));
       const missingPhaseMarkers = [...previousMarkerData.entries()]
         .filter(([phaseKey]) => !markersByPhase.has(phaseKey))
         .map(([, marker]) => marker);
@@ -488,6 +429,8 @@ export async function syncCombatMirror() {
         compare("img", data.img);
         compare("hidden", data.hidden);
         compare("defeated", data.defeated);
+        // Participants remain in the Combat for tracker rows, but phase markers alone are turns.
+        compare("initiative", null);
         compare("type", "base");
         compare("actorId", data.actorId ?? null);
         compare("tokenId", data.tokenId ?? null);
@@ -514,7 +457,7 @@ export async function syncCombatMirror() {
         combatant.getFlag(MODULE_ID, "phaseClockMarker") === true
       );
       const targetMarkerData = new Map(
-        phaseClockCombatantData([...combat.combatants], scene.system.fase ?? "geral").map(marker => [
+        phaseClockCombatantData().map(marker => [
           marker.flags[MODULE_ID].phaseKey,
           marker
         ])
@@ -572,7 +515,6 @@ function hasRelevantSceneChange(changes) {
 }
 
 export function registerCombatMirror() {
-  installMirrorTurnEventGuard();
   installMirrorEndCombatSceneSync();
   // Keep one native Combat entry for every active Action Scene, regardless of
   // which tracker view is selected for that Combat. Native CombatTracker then
@@ -587,10 +529,6 @@ export function registerCombatMirror() {
   });
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao" && hasRelevantSceneChange(changes)) void syncCombatMirror();
-  });
-  Hooks.on("updateSetting", setting => {
-    const key = setting?.key ?? setting?.id;
-    if (key === `${MODULE_ID}.phaseClockMode`) void syncCombatMirror();
   });
   Hooks.on("createActor", actor => {
     if (actor?.type === "cena-acao") void syncCombatMirror();
