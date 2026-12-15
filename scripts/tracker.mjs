@@ -802,7 +802,7 @@ async function createActionSceneFromCombat(combat) {
   await combat.setFlag(MODULE_ID, "actionSceneUuid", scene.uuid);
   return scene;
 }
-remove unnecessary layout helper
+
 async function openActionSceneForCombat(combat = null) {
   if (!game.user?.isGM) return;
   try {
