@@ -868,7 +868,7 @@ async function createActionSceneFromCombat(combat) {
   const scene = await Actor.create({
     name: sceneName,
     type: "cena-acao",
-    system: { tipo: "combate", participantes },
+    system: { tipo: "combate", participantes: participants },
     flags: {
       [MODULE_ID]: {
         sourceCombatUuid: combat.uuid,
@@ -1942,6 +1942,7 @@ export function registerTracker() {
           fixed: true,
           relative: "target",
           closeOnSelect: true,
+          jQuery: false,
           onClose: () => {
             if (tracker._patTrackerModeMenu === menu) tracker._patTrackerModeMenu = null;
             removeTrackerModeMenuDismissListeners(tracker);
@@ -2526,6 +2527,7 @@ export function registerTracker() {
                 fixed: true,
                 relative: "target",
                 closeOnSelect: true,
+                jQuery: false,
                 onClose: () => {
                   if (this._patCombatHeaderMenu === menu) {
                     this._patCombatHeaderMenu = null;
