@@ -1705,20 +1705,9 @@
   --pat-phase-wash: rgba(163, 74, 67, 0.12);
   --pat-phase-border: rgba(194, 83, 75, 0.82);
 }
-.pat-phase--aliados,
-.pat-phase--inimigos {
-  border-color: var(--pat-phase-border);
-  box-shadow: inset 3px 0 var(--pat-phase-accent);
-}
 .pat-phase--aliados .pat-phase-heading,
 .pat-phase--inimigos .pat-phase-heading {
   border-left: 2px solid var(--pat-phase-accent);
-  background: var(--pat-phase-wash);
-}
-.pat-phase--aliados.is-current,
-.pat-phase--inimigos.is-current {
-  border-color: var(--pat-phase-border);
-  box-shadow: inset 4px 0 var(--pat-phase-accent);
 }
 .pat-phase-list > .pat-combatant.is-stealth-no-hideout,
 .pat-phase-list > .pat-combatant.is-stealth-no-hideout:hover,
