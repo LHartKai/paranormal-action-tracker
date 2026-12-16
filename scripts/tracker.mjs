@@ -1511,6 +1511,8 @@ function stealthParticipantRow({
     isActed,
     isHidden,
     isDefeated,
+    conditions: [...(actor.system?.estado?.condicoes ?? [])]
+      .map(condition => game.i18n.localize("OP2.Condicao." + condition)),
     ...effectDisplay(actor),
     canDrag: Boolean(game.user?.isGM),
     canControl: Boolean(game.user?.isGM),
