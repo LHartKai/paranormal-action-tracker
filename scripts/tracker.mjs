@@ -2038,6 +2038,155 @@ function isCriticalOp2Roll(roll, dice) {
   return [...counts.values()].some(count => count >= 2);
 }
 
+function actorFromStealthChatMessage(message) {
+  const speaker = message?.speaker ?? {};
+  const sceneId = speaker.scene ?? speaker.sceneId;
+  const tokenId = speaker.token;
+  const tokenDocument = sceneId && tokenId
+    ? game.scenes?.get(sceneId)?.tokens?.get(tokenId)
+    : null;
+  const tokenActor = tokenDocument?.actor ?? tokenDocument?.object?.actor ?? null;
+  if (tokenActor) return tokenActor;
+
+  const actorId = message?.getFlag?.("ordem-paranormal-2e", "atorId")
+    ?? speaker.actor;
+  return actorId ? game.actors?.get(actorId) ?? null : null;
+}
+
+function stealthEncounterContainsActor(actor) {
+  if (actor?.type !== "personagem") return false;
+  const scene = activeStealthScene();
+  if (scene && (scene.system.participantes ?? []).some(uuid =>
+    resolveActor(uuid, scene)?.uuid === actor.uuid
+  )) return true;
+
+  const tracker = ui?.combat;
+  const candidates = [
+    tracker?._patDisplayedCombat,
+    tracker?._patCombatForPartsRender,
+    tracker?.viewed,
+    game?.combats?.viewed,
+    game?.combat
+  ].filter(Boolean);
+  return candidates.some(combat =>
+    isSelectableTrackerCombat(combat) &&
+    trackerPresentationForCombat(combat) === "stealth" &&
+    nativeCombatantOrder(combat).some(combatant =>
+      actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+    )
+  );
+}
+
+function stealthSkillRollFromMessage(message, actor) {
+  if (message?.getFlag?.("ordem-paranormal-2e", "tipo") !== "teste") return null;
+  const flaggedActorId = message.getFlag("ordem-paranormal-2e", "atorId");
+  if (flaggedActorId && flaggedActorId !== actor?.id) return null;
+  const roll = (Array.isArray(message.rolls) ? message.rolls : []).find(candidate => {
+    const components = candidate?.options?.componentes;
+    return Array.isArray(components) &&
+      components.some(component => component?.tipo === "pericia") &&
+      op2RollHideoutDice(candidate).some(die =>
+        Number(die.resultado ?? die.valor) > 0
+      );
+  });
+  return roll ?? null;
+}
+
+async function addSkillChatRollToStealthHideout(message, actor, roll, button) {
+  if (!message?.id || !actor || actor.type !== "personagem") return false;
+  if (!game.user?.isGM && !actor.isOwner) {
+    ui.notifications.warn("Você não tem permissão para alterar os dados de esconderijo deste personagem.");
+    return false;
+  }
+  if (!stealthEncounterContainsActor(actor) || stealthActorIsDefeated(actor)) return false;
+
+  const usedIds = actor.getFlag(MODULE_ID, "stealthHideoutChatMessages") ?? [];
+  if (usedIds.includes(message.id)) {
+    button?.classList.add("op2-botao--usado");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Usado como Esconderijo";
+    }
+    return false;
+  }
+
+  const dice = op2RollHideoutDice(roll);
+  const added = dice
+    .filter(die => die.contado && !die.pavor && !die.anulado)
+    .map(die => ({
+      dado: String(die.dado ?? ("d" + die.faces)).toLowerCase(),
+      valor: Number(die.resultado ?? die.valor) || 0
+    }))
+    .filter(die => die.valor > 0);
+  if (!added.length) {
+    ui.notifications.warn("Esta rolagem não possui dados válidos para usar como esconderijo.");
+    return false;
+  }
+
+  // Keep the OP2 critical-test rule: a critical adds one extra die of the first
+  // counted component's size. All other counted dice are preserved as rolled.
+  if (isCriticalOp2Roll(roll, dice)) {
+    const extra = await new Roll("1" + added[0].dado).evaluate();
+    added.push({ dado: added[0].dado, valor: extra.total });
+  }
+
+  await ensureStealthActorState(actor);
+  const existing = stealthActorProgress(actor).hideout;
+  await actor.update({
+    "system.estado.furtividade.esconderijo": [...existing, ...added],
+    "system.estado.furtividade.testou": true,
+    ["flags." + MODULE_ID + ".stealthHideoutChatMessages"]: [...usedIds, message.id].slice(-100)
+  });
+
+  if (button) {
+    button.disabled = true;
+    button.classList.add("op2-botao--usado");
+    button.textContent = "Usado como Esconderijo";
+  }
+  refreshStealthTokenOverlays(actor);
+  scheduleTrackerRender(0);
+  ui.notifications.info("Os dados da rolagem foram adicionados ao esconderijo de " + actor.name + ".");
+  return true;
+}
+
+function renderStealthSkillRollAction(message, html) {
+  if (!message?.getFlag || !html?.querySelector) return;
+  if (message.getFlag("ordem-paranormal-2e", "tipo") !== "teste") return;
+
+  const actor = actorFromStealthChatMessage(message);
+  if (!actor || !stealthEncounterContainsActor(actor)) return;
+  if (!game.user?.isGM && !actor.isOwner) return;
+
+  const roll = stealthSkillRollFromMessage(message, actor);
+  if (!roll) return;
+  const usedIds = actor.getFlag(MODULE_ID, "stealthHideoutChatMessages") ?? [];
+  if (usedIds.includes(message.id)) return;
+
+  const actions = html.querySelector(".op2-card__acoes");
+  if (!actions || actions.querySelector("[data-pat-stealth-chat-roll]")) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "op2-botao op2-botao--pequeno";
+  button.dataset.patStealthChatRoll = message.id;
+  button.textContent = "Usar como Esconderijo";
+  button.title = "Adicionar os dados contados desta rolagem ao esconderijo";
+  button.addEventListener("click", async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const applied = await addSkillChatRollToStealthHideout(message, actor, roll, button);
+      if (!applied) button.disabled = false;
+    } catch (error) {
+      button.disabled = false;
+      console.error(MODULE_ID + " | não foi possível usar a rolagem como esconderijo.", error);
+      ui.notifications.error("Não foi possível adicionar os dados ao esconderijo. Consulte o console.");
+    }
+  });
+  actions.append(button);
+}
+
 async function applyChatHideoutRoll(actor, roll) {
   const dice = op2RollHideoutDice(roll);
   const dados = dice
@@ -4842,6 +4991,10 @@ export function registerTracker() {
         console.error(MODULE_ID + " | falha ao atualizar o tracker após encerrar a Cena de Ação.", error);
       });
     }
+  });
+
+  Hooks.on("renderChatMessageHTML", (message, html) => {
+    renderStealthSkillRollAction(message, html);
   });
 
   Hooks.on("drawToken", token => renderStealthTokenOverlay(token));
