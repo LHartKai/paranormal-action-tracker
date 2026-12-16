@@ -146,7 +146,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 0 0.24rem 0.35rem;
+  padding: 0 0.55rem 0.35rem;
 }
 .pat-phase + .pat-phase { margin-top: 0.4rem; }
 .pat-combatant {
@@ -1424,7 +1424,7 @@
   flex-wrap: wrap;
   gap: 0.18rem;
   padding: 0.16rem 0.22rem;
-  border: 1px solid var(--color-border-light-2, #655456);
+  border: 1px dotted var(--color-border-light-2, #655456);
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.14);
   cursor: pointer;
@@ -1684,8 +1684,13 @@
 .pat-stealth-add:hover { opacity: 1; color: #fff; }
 .pat-stealth-name-alert { margin: 0; color: #e2b84d; font-size: 0.72rem; }
 .pat-combatant.is-stealth .pat-combatant-acted-area {
-  align-self: start; flex-direction: column; justify-content: flex-start;
-  gap: 0.08rem; min-width: 2rem; padding-top: 0.04rem;
+  align-self: center;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.08rem;
+  min-width: 2rem;
+  padding-top: 0;
 }
 .pat-stealth-acted-alert {
   display: inline-grid; width: 1rem; height: 1rem; place-items: center;
@@ -1700,23 +1705,27 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: transparent;
+  background-color: transparent;
+  background-image: var(--initiative-icon, url("icons/svg/d20-grey.svg"));
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 1.42rem 1.42rem;
   opacity: 0.9;
   cursor: pointer;
 }
-.pat-stealth-prep-die img {
-  display: block;
-  width: 1.42rem;
-  height: 1.42rem;
-  object-fit: contain;
+.pat-stealth-prep-die:hover {
+  background-image: var(--initiative-icon-hover, var(--initiative-icon, url("icons/svg/d20-grey.svg")));
+  opacity: 1;
+  filter: brightness(1.25);
 }
-.pat-stealth-prep-die:hover { opacity: 1; filter: brightness(1.25); }
 .pat-stealth-prep-results {
   display: inline-flex;
+  min-width: 0;
+  min-height: 1.72rem;
   align-items: center;
   justify-content: center;
+  justify-self: center;
   gap: 0.12rem;
-  min-height: 1.72rem;
 }
 .pat-stealth-prep-result {
   display: inline-grid;
@@ -1725,8 +1734,17 @@
   flex: 0 0 1.48rem;
   place-items: center;
   font-size: 0.78rem;
+  line-height: 1;
 }
-.pat-stealth-prep-result .op2-dado__texto { font-size: inherit; }
+.pat-stealth-prep-result .op2-dado__texto {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: 1;
+  text-align: center;
+}
 .pat-stealth-advance-segment {
   width: 0.52rem;
   height: 0.52rem;
