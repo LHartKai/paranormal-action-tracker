@@ -433,7 +433,7 @@ function isOP2TrackerView(combat = null) {
     ...(game?.combats?.contents ?? game?.combats ?? [])
   ].find(isSelectableTrackerCombat) ?? null;
   return selected
-    ? trackerPresentationForCombat(selected) === "op2"
+    ? ["op2", "stealth"].includes(trackerPresentationForCombat(selected))
     : trackerViewMode() === "op2";
 }
 
@@ -474,6 +474,17 @@ function activeStealthScene() {
     actor.system?.ativa &&
     actor.system?.tipo === "furtividade"
   ) ?? null;
+}
+
+function viewedCombatForTrackerFallback() {
+  const tracker = ui?.combat;
+  return [
+    tracker?.viewed,
+    game?.combats?.viewed,
+    game?.combat,
+    tracker?._patDisplayedCombat,
+    tracker?._patCombatForPartsRender
+  ].find(isSelectableTrackerCombat) ?? null;
 }
 
 function activeScene() {
@@ -1295,7 +1306,7 @@ function sortStealthRows(rows) {
 
 function stealthParticipantRow({
   actor, uuid, combatantId = "", img = "", isHidden = false, isDefeated = false,
-  isActed = false, phaseKey = "aliados", waiting = false, order = 0
+  isActed = false, phaseKey = "aliados", waiting = false, order = 0, threshold = 0
 }) {
   if (!actor) return null;
   const { state, hideout, advances, diceSum } = stealthActorProgress(actor);
@@ -1307,12 +1318,6 @@ function stealthParticipantRow({
     index,
     playerColor
   })) : [];
-  const threshold = stealthHideoutThreshold(
-    activeStealthScene(),
-    ui?.combat?._patDisplayedCombat && !isMirrorCombat(ui.combat._patDisplayedCombat)
-      ? ui.combat._patDisplayedCombat
-      : null
-  );
   const isStealthAlly = phaseKey === "aliados" && !waiting;
   const isReady = Boolean(threshold && advances >= threshold && !waiting && isStealthAlly);
   return {
@@ -1379,7 +1384,8 @@ function prepareStealthActionSceneContext(scene, combat) {
       isActed: acted.has(uuid),
       phaseKey,
       waiting,
-      order: index
+      order: index,
+      threshold: stealthHideoutThreshold(scene, null)
     });
   };
   const phases = STEALTH_PHASES.map(phase => {
@@ -1446,7 +1452,8 @@ function prepareNativeStealthContext(combat) {
       isActed: acted.has(combatant.id),
       phaseKey,
       waiting,
-      order: index
+      order: index,
+      threshold: stealthHideoutThreshold(null, combat)
     });
   };
   const phases = STEALTH_PHASES.map(phase => {
@@ -1710,7 +1717,9 @@ async function moveStealthActorToWaiting(actor) {
   if (!game.user?.isGM || actor?.type !== "personagem") return;
   const tracker = ui?.combat;
   const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
-  const scene = isMirrorCombat(combat) ? actionSceneForCombat(combat) : activeStealthScene();
+  const scene = combat
+    ? (isMirrorCombat(combat) ? actionSceneForCombat(combat) : null)
+    : activeStealthScene();
   const threshold = stealthHideoutThreshold(scene, !scene ? combat : null);
   if (!threshold || stealthActorProgress(actor).advances < threshold) return;
 
@@ -1733,7 +1742,9 @@ async function moveStealthActorToWaiting(actor) {
 async function configureStealthWaitingThreshold(tracker) {
   if (!game.user?.isGM) return;
   const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
-  const scene = isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : activeStealthScene();
+  const scene = combat
+    ? (isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null)
+    : activeStealthScene();
   const current = stealthHideoutThreshold(scene, !scene ? combat : null);
   const value = await foundry.applications.api.DialogV2.prompt({
     window: { title: "Configurar faixa Esperando" },
@@ -2581,13 +2592,12 @@ function refreshFoundryNativeTurnMarkers(combat = null) {
 function trackerPresentationForCombat(combat) {
   if (!combat) return "native";
   const saved = combat.getFlag?.(MODULE_ID, "trackerPresentation");
-  if (saved === "op2" || saved === "native") return saved;
+  if (["op2", "stealth", "native"].includes(saved)) return saved;
   if (isMirrorCombat(combat)) {
-    // The OP2 panel currently implements the Combat UI. Keep Stealth and Chase
-    // mirrors selectable, but show their native phase/round clock until their
-    // dedicated OP2 presentation is implemented.
     const scene = actionSceneForCombat(combat, true);
-    return scene?.system?.tipo === "combate" ? "op2" : "native";
+    if (scene?.system?.tipo === "combate") return "op2";
+    if (scene?.system?.tipo === "furtividade") return "stealth";
+    return "native";
   }
   if (
     combat.getFlag?.(MODULE_ID, "improvisedPhaseLayout") ||
@@ -2848,7 +2858,7 @@ export function registerTracker() {
 
 
   async function setCombatTrackerMode(_combat, mode, sourceTracker = null, event = null) {
-    if (!game.user?.isGM || !["op2", "native"].includes(mode)) return;
+    if (!game.user?.isGM || !["op2", "stealth", "native"].includes(mode)) return;
 
     const tracker = sourceTracker ?? ui?.combat;
     const selectedCandidate = _combat
@@ -2864,7 +2874,7 @@ export function registerTracker() {
     // Preserve the active system Scene fallback only when no Combat is currently
     // selected. An explicitly displayed native or mirrored Combat always wins.
     if (!selectedCandidate) {
-      const scene = activeScene();
+      const scene = activeScene() ?? (mode === "stealth" ? activeStealthScene() : null);
       if (scene) {
         if (mode === "op2") await importNativeParticipantStates(scene);
         targetCombat = await syncCombatMirror();
@@ -2929,6 +2939,8 @@ export function registerTracker() {
 
     if (mode === "op2" && !isMirrorCombat(targetCombat)) {
       await markAsImprovisedCombat(targetCombat);
+    } else if (mode === "stealth" && !isMirrorCombat(targetCombat)) {
+      await markAsStealthCombat(targetCombat);
     } else {
       await targetCombat.setFlag(MODULE_ID, "trackerPresentation", mode);
     }
@@ -2948,7 +2960,7 @@ export function registerTracker() {
       { name: "Nativo", label: "Nativo", icon: "fa-solid fa-list", group: "paranormal-action-tracker", onClick: selectMode("native") },
       { name: "Combate", label: "Combate", icon: "fa-solid fa-crosshairs", group: "paranormal-action-tracker", onClick: selectMode("op2") },
       { name: "Perseguição", label: "Perseguição", icon: "fa-solid fa-person-running", group: "paranormal-action-tracker", onClick: notReady("Perseguição") },
-      { name: "Furtividade", label: "Furtividade", icon: "fa-solid fa-eye-slash", group: "paranormal-action-tracker", onClick: notReady("Furtividade") }
+      { name: "Furtividade", label: "Furtividade", icon: "fa-solid fa-eye-slash", group: "paranormal-action-tracker", onClick: selectMode("stealth") }
     ];
   }
 
