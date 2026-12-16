@@ -337,6 +337,8 @@ const checks = [
   [tracker.includes("function refreshStealthTokenOverlays(actor = null, { repositionOnly = false } = {})") && tracker.includes("refreshStealthTokenOverlays(null, { repositionOnly: true });"), "canvasReady reuses overlays already created by drawToken instead of rebuilding PIXI objects"],
   [mirror.includes("function combatantDataFor(scene, uuid, actor, round, placedTokenByActor = new Map())") && mirror.includes("const placedTokenByActor = new Map();") && mirror.includes("for (const placeable of canvas?.tokens?.placeables ?? [])") && mirror.includes("combatantDataFor(scene, uuid, actor, round, placedTokenByActor)"), "Combat Mirror indexes Canvas token documents once per sync pass"],
 
+  [tracker.includes("const documentsByUuid = new Map(references.documents);") && tracker.includes("if (document) documentsByUuid.set(uuid, document);") && tracker.includes("const document = documentsByUuid.get(uuid);"), "participant token index retains direct documents for every layout row, including persisted waiting UUIDs"],
+
 ];
 
 let failures = 0;
