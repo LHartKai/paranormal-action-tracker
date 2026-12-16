@@ -657,7 +657,7 @@ function normalizedStatusLabel(value) {
     .trim()
     .toLocaleLowerCase()
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "");
+    .replace(/[\u0300-\u036f]/g, "");
 }
 
 function actorHasDefeatedStatus(actor) {
@@ -3492,6 +3492,7 @@ function prepareNativeCombatContext(combat) {
       if (!game.user?.isGM && hidden) return null;
 
       const hasActed = acted.has(combatant.id);
+      const defeated = Boolean(combatant.defeated || actorHasDefeatedStatus(actor));
 
       return {
         // For native encounters the row identity is the Combatant ID, not the
@@ -3507,7 +3508,7 @@ function prepareNativeCombatContext(combat) {
         isActed: hasActed,
         isCurrent: false,
         isHidden: hidden,
-        isDefeated: Boolean(combatant.defeated),
+        isDefeated: defeated,
         ...effectDisplay(actor),
         canDrag: Boolean(game.user?.isGM),
         canControl: Boolean(game.user?.isGM),
@@ -3515,7 +3516,7 @@ function prepareNativeCombatContext(combat) {
         hiddenTitle: hidden
           ? "Mostrar no Combat Tracker para os jogadores"
           : "Ocultar no Combat Tracker para os jogadores",
-        defeatedTitle: combatant.defeated
+        defeatedTitle: defeated
           ? "Desmarcar como derrotado"
           : "Marcar como derrotado",
         order: index
