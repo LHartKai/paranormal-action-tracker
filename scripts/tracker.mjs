@@ -1505,16 +1505,8 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
   const safeFillColor = Number.isFinite(fillColor) ? fillColor : 0x9b3d48;
   const op2Style = alert ? null : stealthOp2DiceStyle(die, size);
 
-  if (alert) {
-    shape.lineStyle(1.5, 0xf0c75e, 1);
-    shape.beginFill(0x4a3511, 0.96);
-    shape.drawCircle(size / 2, size / 2, size * 0.46);
-    shape.endFill();
-  } else {
-    // Same silhouettes as the real .op2-dado classes from _dados.scss:
-    // d4 triangle, d6 square, d8 diamond, d10 kite, d12 octagon, d20 circle.
-    // There is deliberately no white outline: the original OP2 icons are flat
-    // clip-path shapes, not bordered polygon badges.
+  if (!alert) {
+    // Match the flat silhouettes of the system's official .op2-dado classes.
     shape.beginFill(safeFillColor, 1);
     if (op2Style?.isCircle || die === "d20") {
       shape.drawCircle(size / 2, size / 2, size / 2);
@@ -1522,34 +1514,61 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
       shape.drawPolygon(stealthDiePolygon(die, size, op2Style));
     }
     shape.endFill();
+    badge.addChild(shape);
   }
-  badge.addChild(shape);
 
-  const labelStyle = alert ? {
-    fontFamily: "Arial, sans-serif",
-    fontSize: 17,
-    fontWeight: "bold",
-    fill: "#ffe7a1",
-    stroke: "#171419",
-    strokeThickness: 3,
-    align: "center"
-  } : {
-    fontFamily: op2Style?.fontFamily ?? "Oswald, Arial Narrow, sans-serif",
-    fontSize: op2Style?.fontSize ?? size * 0.52,
-    fontWeight: op2Style?.fontWeight ?? "700",
-    fill: op2Style?.color ?? "#ffffff",
-    align: "center"
-  };
-  const label = new PIXI.Text(String(text), labelStyle);
+  let labelText = String(text);
+  let labelStyle;
+  if (alert) {
+    // Use the exact Font Awesome glyph and color from the participant-card
+    // warning (.pat-stealth-name-alert), rather than a separate circle badge.
+    const iconProbe = document.createElement("i");
+    iconProbe.className = "fa-solid fa-triangle-exclamation pat-stealth-name-alert pat-stealth-acted-alert";
+    Object.assign(iconProbe.style, {
+      position: "absolute",
+      left: "-10000px",
+      top: "-10000px",
+      margin: "0",
+      fontSize: `${size * 0.74}px`,
+      visibility: "hidden",
+      pointerEvents: "none"
+    });
+    document.body.append(iconProbe);
+    try {
+      const iconStyle = getComputedStyle(iconProbe, "::before");
+      const baseStyle = getComputedStyle(iconProbe);
+      const content = iconStyle.content ?? "";
+      const codepoint = content.match(/\\([0-9a-f]{1,6})/i)?.[1];
+      labelText = codepoint ? String.fromCodePoint(Number.parseInt(codepoint, 16)) : "\\uf071";
+      labelStyle = {
+        fontFamily: iconStyle.fontFamily || "Font Awesome 6 Pro",
+        fontSize: size * 0.74,
+        fontWeight: iconStyle.fontWeight || "900",
+        fill: baseStyle.color || "#e2b84d",
+        align: "center"
+      };
+    } finally {
+      iconProbe.remove();
+    }
+  } else {
+    labelStyle = {
+      fontFamily: op2Style?.fontFamily ?? "Oswald, Arial Narrow, sans-serif",
+      fontSize: op2Style?.fontSize ?? size * 0.52,
+      fontWeight: op2Style?.fontWeight ?? "700",
+      fill: op2Style?.color ?? "#ffffff",
+      align: "center"
+    };
+  }
+  const label = new PIXI.Text(labelText, labelStyle);
   const rendererResolution = Number(canvas?.app?.renderer?.resolution) || 1;
   label.resolution = Math.max(3, Math.ceil(rendererResolution * 2));
   label.roundPixels = false;
   label.updateText?.();
   label.anchor.set(0.5);
-  const labelY = !alert && die === "d4" && op2Style?.alignItems === "end"
-    ? size - (op2Style.paddingBottom ?? 0) - (op2Style.lineHeight ?? labelStyle.fontSize) / 2
-    : size / 2;
-  label.position.set(size / 2, labelY);
+  // Keep the number's visual center in the center of every die's bounding
+  // box. In particular, do not apply the system's sheet-only d4 bottom offset
+  // to the map overlay.
+  label.position.set(size / 2, size / 2);
   badge.addChild(label);
   return badge;
 }
