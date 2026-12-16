@@ -100,6 +100,29 @@ let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
 let participantReferenceCache = null;
 let trackerRenderTimer = null;
+const ACTION_SCENE_ROUND_STATES = new WeakMap();
+
+function updateActionSceneRoundSnapshot(scene) {
+  if (scene?.type !== "cena-acao") return null;
+  const previous = ACTION_SCENE_ROUND_STATES.get(scene);
+  const current = {
+    active: Boolean(scene.system?.ativa),
+    type: scene.system?.tipo ?? "",
+    round: Math.max(0, Number(scene.system?.rodada) || 0)
+  };
+  ACTION_SCENE_ROUND_STATES.set(scene, current);
+
+  if (
+    previous?.active &&
+    current.active &&
+    previous.type === "combate" &&
+    current.type === "combate" &&
+    current.round > previous.round
+  ) {
+    return { previousRound: previous.round, currentRound: current.round };
+  }
+  return null;
+}
 
 function hasChangePath(changes, path) {
   if (!changes || typeof changes !== "object") return false;
@@ -788,7 +811,7 @@ function getStatusIcons(actor) {
   const icons = new Map();
   const seenImages = new Set();
   for (const effect of actor?.effects ?? []) {
-    if (effect.disabled || effect.isSuppressed || Number(effect.showIcon) === 0) continue;
+    if (effect.disabled || effect.isSuppressed || effect.duration?.expired || Number(effect.showIcon) === 0) continue;
     const img = effect.img;
     if (!img) continue;
     const key = effect.id ?? img;
@@ -3401,6 +3424,109 @@ export function registerTracker() {
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
 
+  function actionSceneMirrorFor(scene) {
+    if (!scene?.uuid) return null;
+    return [...(game.combats ?? [])].find(candidate =>
+      isMirrorCombat(candidate) &&
+      candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+    ) ?? null;
+  }
+
+  async function refreshActionSceneActiveEffects(scene, expectedRound) {
+    if (!game.user?.isGM || scene?.system?.tipo !== "combate" || !scene.system?.ativa) return;
+
+    const activeGM = game.users?.activeGM
+      ?? [...(game.users ?? [])].find(user => user.isGM && user.active)
+      ?? null;
+    if (activeGM && activeGM.id !== game.user.id) return;
+
+    const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
+    const registry = ActiveEffectClass?.registry;
+    if (typeof registry?.refresh !== "function") return;
+
+    // The mirror-sync hook is registered separately and may still be finishing
+    // its Combat/Combatant writes when this Actor update hook runs.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (!scene.system?.ativa || scene.system?.tipo !== "combate") return;
+
+    let combat = actionSceneMirrorFor(scene);
+    if (!combat) {
+      const synchronized = await syncCombatMirror();
+      combat = isMirrorCombat(synchronized) &&
+        synchronized.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+        ? synchronized
+        : actionSceneMirrorFor(scene);
+    }
+    if (!combat) {
+      console.warn(MODULE_ID + " | não foi possível localizar o Combat espelhado para atualizar a duração dos Active Effects.", {
+        sceneUuid: scene.uuid,
+        round: expectedRound
+      });
+      return;
+    }
+
+    const round = Math.max(1, Number(scene.system.rodada) || Number(expectedRound) || 1);
+    if (Number(combat.round) !== round) await combat.update({ round });
+
+    // A mirror left inactive by the OP2 presentation does not pass through
+    // Foundry's native Combat lifecycle. Run its public expiry registry at the
+    // same two boundaries as a normal Combat round. Active native mirrors keep
+    // using Foundry's own lifecycle and must not be ticked twice here.
+    if (combat.active) return;
+    const context = { combat };
+    await registry.refresh("roundEnd", context);
+    await registry.refresh("roundStart", context);
+  }
+
+  function prepareActionSceneActiveEffect(effect) {
+    const duration = effect?.duration ?? effect?._source?.duration;
+    const units = duration?.units;
+    const value = duration?.value;
+    if (
+      !["rounds", "turns"].includes(units) ||
+      value === null ||
+      value === undefined ||
+      !Number.isFinite(Number(value))
+    ) return;
+
+    const tracker = ui?.combat;
+    const selected = tracker?._patDisplayedCombat ?? tracker?._patCombatForPartsRender ?? null;
+    let combat = isMirrorCombat(selected) ? selected : null;
+    let scene = combat ? actionSceneForCombat(combat) : null;
+
+    // Do not replace the timing context of an explicitly selected native Combat.
+    if (!combat && selected && isSelectableTrackerCombat(selected)) return;
+    if (!combat && trackerViewMode() === "op2") {
+      scene = game.actors?.find(actor =>
+        actor.type === "cena-acao" &&
+        actor.system?.tipo === "combate" &&
+        actor.system?.ativa
+      ) ?? null;
+      combat = actionSceneMirrorFor(scene);
+    }
+
+    if (
+      !scene ||
+      !combat ||
+      !scene.system?.ativa ||
+      scene.system?.tipo !== "combate" ||
+      trackerPresentationForCombat(combat) !== "op2" ||
+      !isParticipantDocument(effect, scene)
+    ) return;
+
+    const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
+    const start = ActiveEffectClass?.getEffectStart?.(combat);
+    if (start) effect.updateSource({ start });
+  }
+
+  Hooks.on("preCreateActiveEffect", prepareActionSceneActiveEffect);
+
+  Hooks.once("ready", () => {
+    for (const actor of game.actors ?? []) {
+      if (actor.type === "cena-acao") updateActionSceneRoundSnapshot(actor);
+    }
+  });
+
   const sceneRenderFields = [
     "name", "system.ativa", "system.tipo", "system.rodada", "system.fase",
     "system.participantes", "system.agiram",
@@ -3408,6 +3534,18 @@ export function registerTracker() {
   ];
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
+      if (hasAnyChange(changes, ["system.ativa", "system.tipo", "system.rodada"])) {
+        const roundAdvance = updateActionSceneRoundSnapshot(actor);
+        if (roundAdvance) {
+          void refreshActionSceneActiveEffects(actor, roundAdvance.currentRound).catch(error => {
+            console.error(MODULE_ID + " | falha ao atualizar a duração dos Active Effects no fim da rodada OP2.", {
+              sceneUuid: actor.uuid,
+              ...roundAdvance,
+              error
+            });
+          });
+        }
+      }
       const encounterStateChanged = hasAnyChange(changes, ["system.ativa", "system.tipo"]);
       if (encounterStateChanged) {
         invalidateActiveSceneCache();
@@ -3462,7 +3600,10 @@ export function registerTracker() {
     if (trackedInScene || trackedInNativeCombat) scheduleTrackerRender();
   };
   const updateParticipantEffect = (effect, changes) => {
-    if (!hasAnyChange(changes, ["name", "img", "disabled", "showIcon", "flags.core.statusId"])) return;
+    if (!hasAnyChange(changes, [
+      "name", "img", "disabled", "showIcon", "statuses",
+      "duration", "start", "flags"
+    ])) return;
     refreshParticipantEffect(effect);
   };
   Hooks.on("createActiveEffect", refreshParticipantEffect);
@@ -3476,11 +3617,13 @@ export function registerTracker() {
 
   Hooks.on("createActor", actor => {
     if (actor?.type !== "cena-acao") return;
+    updateActionSceneRoundSnapshot(actor);
     invalidateActiveSceneCache();
     scheduleTrackerRender();
   });
   Hooks.on("deleteActor", actor => {
     if (actor?.type !== "cena-acao") return;
+    ACTION_SCENE_ROUND_STATES.delete(actor);
     invalidateActiveSceneCache();
     scheduleTrackerRender();
   });
