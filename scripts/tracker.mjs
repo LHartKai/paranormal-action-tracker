@@ -1680,7 +1680,7 @@ function stealthParticipantRow({
   const waitingStatusItems = [
     ...conditionKeys.map((condition, index) => ({
       name: conditions[index],
-      iconClass: STEALTH_CONDITION_ICONS[condition] ?? STEALTH_CONDITION_ICONS[conditionKeys[index]] ?? "fa-solid fa-circle-exclamation",
+      iconClass: STEALTH_CONDITION_ICONS[conditionKeys[index]] ?? "fa-solid fa-circle-exclamation",
       img: ""
     })),
     ...effects.visibleEffects.map(effect => ({
