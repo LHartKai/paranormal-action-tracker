@@ -300,6 +300,11 @@ const checks = [
   [tracker.includes("function startStealthActionScene(scene)") && tracker.includes("foundry.utils.deepClone(actor.system?.estado?.furtividade?.esconderijo ?? [])") && tracker.includes("await startStealthActionScene(selectedScene)"), "starting an OP2 Stealth Scene restores hideout results rolled during preparation"],
   [tracker.includes('"system.estado.furtividade.avancos": 0') && tracker.includes('"system.estado.furtividade.esconderijo": dice'), "native stealth startup resets advances without deleting already rolled hideout dice"],
 
+
+  [tracker.includes("function stealthEncounterContainsActor(actor)") && tracker.includes("function stealthSkillRollFromMessage(message, actor)") && tracker.includes('message.getFlag("ordem-paranormal-2e", "tipo") !== "teste"'), "chat roll conversion is limited to OP2 test cards from Stealth encounter participants"],
+  [tracker.includes('component?.tipo === "pericia"') && tracker.includes('html.querySelector(".op2-card__acoes")') && tracker.includes('button.className = "op2-botao op2-botao--pequeno"'), "any OP2 skill test card receives the action using the system's native button style"],
+  [tracker.includes("async function addSkillChatRollToStealthHideout") && tracker.includes("[...existing, ...added]") && tracker.includes("stealthHideoutChatMessages"), "using a skill roll appends counted dice to existing hideout and prevents using the same message twice"],
+  [tracker.includes('Hooks.on("renderChatMessageHTML"') && tracker.includes("renderStealthSkillRollAction(message, html)"), "the hideout action is injected into the original OP2 chat message without creating a separate card"],
   [manifest.id === "paranormal-action-tracker", "manifest module ID is correct"],
   [/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version), "manifest version is valid semantic version"],
   [manifest.esmodules?.includes("scripts/main.mjs") && manifest.styles?.includes("styles/tracker.css"), "manifest references existing entry points"],
