@@ -7,7 +7,29 @@ const SCENE_CLOCK_STEPS = Object.freeze({
   combate: ["geral", "distancia", "corpo"],
   furtividade: ["personagens", "criaturas"]
 });
-const ACTIVE_SCENE_TYPES = new Set([...Object.keys(SCENE_CLOCK_STEPS), "perseguicao"]);
+const ACTION_SCENE_LIFECYCLES = new Map();
+const ACTIVE_SCENE_TYPES = new Set();
+
+export function registerActionSceneLifecycle(type, adapter = {}) {
+  if (typeof type !== "string" || !type.trim()) {
+    throw new TypeError("O tipo da Cena de Ação precisa ser uma string não vazia.");
+  }
+  if (typeof adapter.getTurnParticipantUuid !== "undefined" && typeof adapter.getTurnParticipantUuid !== "function") {
+    throw new TypeError("getTurnParticipantUuid precisa ser uma função.");
+  }
+  ACTION_SCENE_LIFECYCLES.set(type, {
+    rounds: adapter.rounds !== false,
+    turns: adapter.turns !== false,
+    getTurnParticipantUuid: adapter.getTurnParticipantUuid ?? currentSceneTurnParticipantUuid
+  });
+  ACTIVE_SCENE_TYPES.add(type);
+}
+
+// Existing Vigilância scenes use the same core Active Effect clock.
+// Future Action Scene types can register a custom turn resolver here.
+for (const type of ["combate", "perseguicao", "furtividade"]) {
+  registerActionSceneLifecycle(type);
+}
 
 function isPhaseClockMarker(combatant) {
   return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
@@ -272,6 +294,7 @@ async function deactivateMirrors(preserveScene = null) {
     // before deleting the compatibility mirror.
     if (hasCombatants && combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted") !== false) {
       await refreshMirrorActiveEffects(combat, "combatEnd");
+      await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", false);
     }
     await deleteMirrorWithoutEndingScene(combat);
   }
@@ -408,7 +431,7 @@ async function createMirror(scene, participantData) {
         sourceSceneUuid: scene.uuid,
         source: "action-scene-mirror",
         sceneLinkChoiceMade: false,
-        activeEffectLifecycleStarted: true
+        activeEffectLifecycleStarted: false
       }
     }
   });
