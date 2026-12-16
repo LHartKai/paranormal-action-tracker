@@ -1639,10 +1639,16 @@ function renderStealthTokenOverlay(token) {
     overlay.eventMode = "passive";
   }
 
-  const tokenWidth = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
-  overlay.position.set((tokenWidth - totalWidth) / 2, -size - 5);
-  overlay.zIndex = 1000;
-  token.addChild(overlay);
+  // Keep the overlay as a sibling in the Token layer, not as a child of the
+  // Token. Its icons sit above the Token's own bounds; nested hit testing can
+  // otherwise reject pointer input before it reaches those out-of-bounds children.
+  const tokenLayer = canvas?.tokens;
+  if (!tokenLayer?.addChild) {
+    overlay.destroy({ children: true });
+    return;
+  }
+  overlay.zIndex = 10000;
+  tokenLayer.addChild(overlay);
   token[STEALTH_TOKEN_OVERLAY_KEY] = overlay;
   refreshStealthTokenOverlayPosition(token);
 }
@@ -1656,19 +1662,32 @@ function refreshStealthTokenOverlays(actor = null) {
 
 function refreshStealthTokenOverlayPosition(token) {
   const overlay = token?.[STEALTH_TOKEN_OVERLAY_KEY];
-  if (!overlay) return;
+  const tokenLayer = canvas?.tokens;
+  if (!overlay || !tokenLayer?.addChild || !token?.getGlobalPosition) return;
+
   const actor = token.actor;
   const hideout = stealthActorProgress(actor).hideout;
   const size = hideout.length ? 25 : 23;
   const width = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
   const totalWidth = overlay.children.length * size + Math.max(0, overlay.children.length - 1) * 3;
-  overlay.position.set((width - totalWidth) / 2, -size - 5);
 
-  // Token.draw may append its mesh, border and effects after drawToken hooks.
-  // Re-assert the overlay's topmost child position on every refresh so the
-  // badge is rendered above the portrait rather than hidden behind its mesh.
-  if (overlay.parent === token && token.children?.length) {
-    token.setChildIndex(overlay, token.children.length - 1);
+  // Convert the Token's world/global origin into the Token layer's local space.
+  // This keeps the overlay attached through pan/zoom, token movement and refresh,
+  // while leaving its interactive bounds independent from the Token's bounds.
+  const globalPosition = token.getGlobalPosition();
+  const layerPosition = tokenLayer.toLocal(globalPosition);
+  overlay.position.set(
+    layerPosition.x + (width - totalWidth) / 2,
+    layerPosition.y - size - 5
+  );
+
+  if (overlay.parent !== tokenLayer) {
+    overlay.parent?.removeChild(overlay);
+    tokenLayer.addChild(overlay);
+  }
+  overlay.zIndex = 10000;
+  if (tokenLayer.children?.length) {
+    tokenLayer.setChildIndex(overlay, tokenLayer.children.length - 1);
   }
 }
 
