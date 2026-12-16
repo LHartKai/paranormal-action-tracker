@@ -4787,10 +4787,30 @@ export function registerTracker() {
         const scene = currentScene();
         const uuid = currentUuid(target);
         if (scene?.system?.tipo === "combate" && uuid) {
+          if (!(scene.system.participantes ?? []).includes(uuid)) return;
           const layout = phaseLayout(scene);
-          const sourcePhase = PHASES.find(phase => layout.phases[phase.key].includes(uuid))?.key;
-          if (!sourcePhase || sourcePhase === "geral") return;
-          await saveMove(scene, { uuid, sourcePhase, copy: false }, "geral", layout.phases.geral.length);
+          for (const phase of PHASES) {
+            layout.phases[phase.key] = layout.phases[phase.key].filter(id => id !== uuid);
+          }
+          layout.phases.geral.push(uuid);
+
+          // Clear reopens the participant's action without advancing the phase.
+          // Remove the acted record directly instead of using toggleActed(),
+          // whose completion check may advance the encounter.
+          await scene.update({
+            "system.agiram": (scene.system.agiram ?? []).filter(entry => entry.ator !== uuid)
+          });
+          await scene.setFlag(MODULE_ID, "phaseLayout", {
+            round: Number(scene.system.rodada) || 0,
+            phases: layout.phases
+          });
+
+          const mirror = [...(game.combats ?? [])].find(candidate =>
+            isMirrorCombat(candidate) &&
+            candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+          );
+          refreshActivePhaseTurnMarkers(mirror);
+          scheduleTrackerRender(0);
           return;
         }
 
@@ -4798,9 +4818,36 @@ export function registerTracker() {
         const combatantId = contextCombatantId(target) ?? nativeCombatantId(target);
         if (!combat || isMirrorCombat(combat) || !combatantId) return;
         const layout = nativeCombatPhaseLayout(combat);
-        if (!layout.phases.geral.includes(combatantId)) {
-          await saveNativeCombatMove(combat, combatantId, "geral", layout.phases.geral.length);
+        if (!layout.combatants.some(combatant => combatant.id === combatantId)) return;
+
+        for (const phase of PHASES) {
+          layout.phases[phase.key] = layout.phases[phase.key].filter(id => id !== combatantId);
         }
+        layout.phases.geral.push(combatantId);
+
+        const round = layout.round;
+        const stored = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
+        const acted = new Set(
+          stored.round === round && Array.isArray(stored.ids) ? stored.ids : []
+        );
+        const phases = stored.round === round && stored.phases && typeof stored.phases === "object"
+          ? { ...stored.phases }
+          : {};
+        acted.delete(combatantId);
+        delete phases[combatantId];
+
+        // Persist both changes without running phase/round auto-advance.
+        await combat.setFlag(MODULE_ID, "improvisedPhaseLayout", {
+          round,
+          phases: layout.phases
+        });
+        await combat.setFlag(MODULE_ID, "improvisedActed", {
+          round,
+          ids: [...acted],
+          phases
+        });
+        refreshActivePhaseTurnMarkers(combat);
+        scheduleTrackerRender(0);
       };
       const moveTo = (target, phaseKey) => {
         const row = contextRow(target);
