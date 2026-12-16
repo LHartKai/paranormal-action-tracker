@@ -74,7 +74,7 @@ function resolveParticipant(uuid) {
   }
 }
 
-function combatantDataFor(scene, uuid, actor, round) {
+function combatantDataFor(scene, uuid, actor, round, placedTokenByActor = new Map()) {
   let participantDocument = null;
   try {
     participantDocument = fromUuidSync(uuid);
@@ -89,10 +89,9 @@ function combatantDataFor(scene, uuid, actor, round) {
     : actor?.isToken ? actor.token : null;
   const placedTokenDocument = token
     ? null
-    : canvas?.tokens?.placeables?.find(candidate =>
-        candidate.actor?.uuid === actor?.uuid ||
-        candidate.document?.actorId === actor?.id
-      )?.document ?? null;
+    : placedTokenByActor.get(actor?.uuid)
+      ?? placedTokenByActor.get(actor?.id)
+      ?? null;
   const tokenDocument = token ?? placedTokenDocument;
   const tokenScene = tokenDocument?.parent ?? null;
   const tokenTexture = tokenDocument?.texture?.src
@@ -360,10 +359,25 @@ async function syncCombatMirrorPass() {
     const participants = participantUuids
       .map(uuid => ({ uuid, actor: resolveParticipant(uuid) }))
       .filter(entry => entry.actor);
+    // Index placed token documents once for the whole sync pass. The previous
+    // implementation scanned every Canvas token separately for every Actor.
+    const placedTokenByActor = new Map();
+    for (const placeable of canvas?.tokens?.placeables ?? []) {
+      const tokenDocument = placeable.document;
+      if (!tokenDocument) continue;
+      const actorUuid = placeable.actor?.uuid ?? tokenDocument.actor?.uuid;
+      const actorId = tokenDocument.actorId ?? placeable.actor?.id;
+      if (actorUuid && !placedTokenByActor.has(actorUuid)) {
+        placedTokenByActor.set(actorUuid, tokenDocument);
+      }
+      if (actorId && !placedTokenByActor.has(actorId)) {
+        placedTokenByActor.set(actorId, tokenDocument);
+      }
+    }
     const participantData = participants.map(({ uuid, actor }) => ({
       uuid,
       actor,
-      data: combatantDataFor(scene, uuid, actor, round)
+      data: combatantDataFor(scene, uuid, actor, round, placedTokenByActor)
     }));
 
     // Every participant is a real native Combatant and receives an individual
