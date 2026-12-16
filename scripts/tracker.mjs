@@ -112,16 +112,24 @@ function updateActionSceneRoundSnapshot(scene) {
   };
   ACTION_SCENE_ROUND_STATES.set(scene, current);
 
-  if (
-    previous?.active &&
+  if (!previous) return null;
+
+  const combatStarted = current.active &&
+    current.type === "combate" &&
+    (!previous.active || previous.type !== "combate");
+  const roundChanged = previous.active &&
     current.active &&
     previous.type === "combate" &&
     current.type === "combate" &&
-    current.round > previous.round
-  ) {
-    return { previousRound: previous.round, currentRound: current.round };
-  }
-  return null;
+    current.round !== previous.round;
+  if (!combatStarted && !roundChanged) return null;
+
+  return {
+    combatStarted,
+    roundChanged,
+    previousRound: previous.round,
+    currentRound: current.round
+  };
 }
 
 function hasChangePath(changes, path) {
@@ -3432,8 +3440,8 @@ export function registerTracker() {
     ) ?? null;
   }
 
-  async function refreshActionSceneActiveEffects(scene, expectedRound) {
-    if (!game.user?.isGM || scene?.system?.tipo !== "combate" || !scene.system?.ativa) return;
+  async function refreshActionSceneActiveEffects(scene, lifecycle) {
+    if (!game.user?.isGM || !lifecycle?.combatStarted || scene?.system?.tipo !== "combate" || !scene.system?.ativa) return;
 
     const activeGM = game.users?.activeGM
       ?? [...(game.users ?? [])].find(user => user.isGM && user.active)
@@ -3458,24 +3466,23 @@ export function registerTracker() {
         : actionSceneMirrorFor(scene);
     }
     if (!combat) {
-      console.warn(MODULE_ID + " | não foi possível localizar o Combat espelhado para atualizar a duração dos Active Effects.", {
+      console.warn(MODULE_ID + " | não foi possível localizar o Combat espelhado para iniciar o ciclo dos Active Effects.", {
         sceneUuid: scene.uuid,
-        round: expectedRound
+        round: lifecycle.currentRound
       });
       return;
     }
 
-    const round = Math.max(1, Number(scene.system.rodada) || Number(expectedRound) || 1);
+    const round = Math.max(1, Number(scene.system.rodada) || Number(lifecycle.currentRound) || 1);
     if (Number(combat.round) !== round) await combat.update({ round });
 
-    // A mirror left inactive by the OP2 presentation does not pass through
-    // Foundry's native Combat lifecycle. Run its public expiry registry at the
-    // same two boundaries as a normal Combat round. Active native mirrors keep
-    // using Foundry's own lifecycle and must not be ticked twice here.
-    if (combat.active) return;
+    // Action Scenes start outside Combat.startCombat(). Reproduce the same
+    // public ActiveEffect lifecycle boundaries on the mirrored encounter.
     const context = { combat };
-    await registry.refresh("roundEnd", context);
+    await registry.refresh("combatStart", context);
     await registry.refresh("roundStart", context);
+    if (combat.combatant) await registry.refresh("turnStart", context);
+    await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", true);
   }
 
   function prepareActionSceneActiveEffect(effect) {
@@ -3496,7 +3503,7 @@ export function registerTracker() {
 
     // Do not replace the timing context of an explicitly selected native Combat.
     if (!combat && selected && isSelectableTrackerCombat(selected)) return;
-    if (!combat && trackerViewMode() === "op2") {
+    if (!combat) {
       scene = game.actors?.find(actor =>
         actor.type === "cena-acao" &&
         actor.system?.tipo === "combate" &&
@@ -3510,7 +3517,6 @@ export function registerTracker() {
       !combat ||
       !scene.system?.ativa ||
       scene.system?.tipo !== "combate" ||
-      trackerPresentationForCombat(combat) !== "op2" ||
       !isParticipantDocument(effect, scene)
     ) return;
 
@@ -3535,12 +3541,12 @@ export function registerTracker() {
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
       if (hasAnyChange(changes, ["system.ativa", "system.tipo", "system.rodada"])) {
-        const roundAdvance = updateActionSceneRoundSnapshot(actor);
-        if (roundAdvance) {
-          void refreshActionSceneActiveEffects(actor, roundAdvance.currentRound).catch(error => {
-            console.error(MODULE_ID + " | falha ao atualizar a duração dos Active Effects no fim da rodada OP2.", {
+        const lifecycle = updateActionSceneRoundSnapshot(actor);
+        if (lifecycle?.combatStarted) {
+          void refreshActionSceneActiveEffects(actor, lifecycle).catch(error => {
+            console.error(MODULE_ID + " | falha ao iniciar o ciclo dos Active Effects na Cena de Ação.", {
               sceneUuid: actor.uuid,
-              ...roundAdvance,
+              ...lifecycle,
               error
             });
           });
