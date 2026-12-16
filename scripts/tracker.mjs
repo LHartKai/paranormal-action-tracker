@@ -3443,7 +3443,11 @@ export function registerTracker() {
   });
 
   const refreshParticipantEffect = effect => {
-    const scene = activeScene();
+    const scene = game.actors?.find(actor =>
+      actor.type === "cena-acao" &&
+      actor.system?.ativa &&
+      ["combate", "perseguicao", "furtividade"].includes(actor.system?.tipo)
+    ) ?? null;
     const trackedInScene = Boolean(scene && isParticipantDocument(effect, scene));
     const actor = actorForDocument(effect);
     const tracker = ui?.combat;
