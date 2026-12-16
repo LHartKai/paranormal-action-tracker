@@ -120,6 +120,11 @@ let cachedActiveStealthScene = null;
 let activeStealthSceneCacheDirty = true;
 let participantReferenceCache = null;
 let trackerRenderTimer = null;
+// Track only Tokens whose turn marker was touched by the previous pass. Once
+// the current Canvas is initialized, phase changes no longer need to invoke
+// the PIXI marker renderer for every unrelated Token on the Scene.
+let lastTurnMarkerTokens = new Set();
+let lastTurnMarkerSceneId = null;
 function hasChangePath(changes, path) {
   if (!changes || typeof changes !== "object") return false;
   if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
@@ -3688,11 +3693,6 @@ function refreshActivePhaseTurnMarkers(combat = null) {
     canvasVisualReconciliationSceneId === canvas.scene.id
   ) return;
 
-  // In v14, game.combat is a shortcut for game.combats.viewed. The native
-  // token marker reads game.combat.combatant, so temporarily expose the
-  // encounter being rendered and refresh every token against its own
-  // Combatant. The original collection and Combat accessors are restored
-  // synchronously after each core marker refresh.
   const encounters = game?.combats;
   if (!encounters) return;
   const priorViewed = Object.getOwnPropertyDescriptor(encounters, "viewed");
@@ -3709,6 +3709,10 @@ function refreshActivePhaseTurnMarkers(combat = null) {
     }
   }
 
+  const sceneId = canvas.scene.id;
+  const fullRefresh = lastTurnMarkerSceneId !== sceneId;
+  const previouslyMarkedTokens = lastTurnMarkerTokens;
+  const currentMarkerTokens = new Set();
   const phaseCombatantIds = activePhaseCombatantIds(combat);
   const allCombatants = [...(combat.combatants ?? [])];
   const combatantsByTokenId = new Map(
@@ -3717,9 +3721,8 @@ function refreshActivePhaseTurnMarkers(combat = null) {
       .map(combatant => [combatant.tokenId, combatant])
   );
   // Action Scene participants are often Actor UUIDs rather than Token UUIDs.
-  // Their mirror Combatants therefore have actorId but no tokenId. Keep those
-  // entries available as a fallback so every rendered token for that Actor
-  // receives the same phase marker as a token-backed/native Combatant.
+  // Their mirror Combatants therefore need an Actor fallback for each placed
+  // Token belonging to that Actor.
   const combatantsByActorId = new Map();
   const combatantsByActorUuid = new Map();
   for (const combatant of allCombatants) {
@@ -3740,10 +3743,7 @@ function refreshActivePhaseTurnMarkers(combat = null) {
 
   try {
     for (const token of canvas.tokens?.placeables ?? []) {
-      // A placeable can briefly remain in the layer while its PIXI mesh is
-      // being drawn or destroyed during Scene transitions. Do not invoke
-      // protected Token rendering methods until its visual object is valid.
-      if (!isReadyCanvasTokenForMarker(token)) continue;
+      if (!isReadyCanvasTokenForMarker(token, sceneId)) continue;
       const tokenDocument = token.document;
       const directCombatant = combatantsByTokenId.get(tokenDocument.id);
       const actorUuid = token.actor?.uuid ?? tokenDocument?.actor?.uuid;
@@ -3753,11 +3753,15 @@ function refreshActivePhaseTurnMarkers(combat = null) {
         ?? null;
       const combatant = directCombatant ?? actorCombatant;
       const isActivePhaseCombatant = Boolean(combatant && phaseCombatantIds.has(combatant.id));
+
+      if (isActivePhaseCombatant) currentMarkerTokens.add(token);
+      // On the first pass of each Canvas, retain the complete cleanup behavior.
+      // Later passes only refresh active Tokens and those touched by the prior
+      // phase/combat, which is enough to set new markers and clear old ones.
+      if (!fullRefresh && !isActivePhaseCombatant && !previouslyMarkedTokens.has(token)) continue;
+
       const priorCombatant = Object.getOwnPropertyDescriptor(combat, "combatant");
       try {
-        // The native marker renderer identifies a token through Combatant.tokenId.
-        // For Actor-backed participants, provide the matching canvas Token ID
-        // through a read-only proxy instead of mutating the Combatant document.
         const markerCombatant = isActivePhaseCombatant
           ? directCombatant
             ? directCombatant
@@ -3784,10 +3788,27 @@ function refreshActivePhaseTurnMarkers(combat = null) {
         else delete combat.combatant;
       }
     }
+    lastTurnMarkerTokens = currentMarkerTokens;
+    lastTurnMarkerSceneId = sceneId;
   } finally {
     if (priorViewed) Object.defineProperty(encounters, "viewed", priorViewed);
     else delete encounters.viewed;
   }
+}
+
+function tokenMatchesNativeCombatant(token, combatant) {
+  if (!token || !combatant) return false;
+  if (combatant.tokenId) return token.document?.id === combatant.tokenId;
+  const actor = combatant.actor ?? null;
+  const actorUuid = actor?.uuid;
+  const actorId = combatant.actorId ?? actor?.id;
+  return Boolean(
+    (actorUuid && token.actor?.uuid === actorUuid) ||
+    (actorId && (
+      token.document?.actorId === actorId ||
+      token.actor?.id === actorId
+    ))
+  );
 }
 
 function refreshFoundryNativeTurnMarkers(combat = null) {
@@ -3806,10 +3827,23 @@ function refreshFoundryNativeTurnMarkers(combat = null) {
       enumerable: false,
       value: combat
     });
+
+    const sceneId = canvas.scene.id;
+    const fullRefresh = lastTurnMarkerSceneId !== sceneId;
+    const previouslyMarkedTokens = lastTurnMarkerTokens;
+    const currentCombatant = combat.combatant ?? null;
+    const currentMarkerTokens = new Set();
+
     for (const token of canvas.tokens?.placeables ?? []) {
-      if (!isReadyCanvasTokenForMarker(token)) continue;
+      if (!isReadyCanvasTokenForMarker(token, sceneId)) continue;
+      const isCurrentCombatantToken = tokenMatchesNativeCombatant(token, currentCombatant);
+      if (isCurrentCombatantToken) currentMarkerTokens.add(token);
+      if (!fullRefresh && !isCurrentCombatantToken && !previouslyMarkedTokens.has(token)) continue;
       token._refreshTurnMarker();
     }
+
+    lastTurnMarkerTokens = currentMarkerTokens;
+    lastTurnMarkerSceneId = sceneId;
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível restaurar o marcador nativo do Foundry.", error);
   } finally {
@@ -5538,7 +5572,10 @@ export function registerTracker() {
     if (token?.[STEALTH_TOKEN_OVERLAY_KEY]) refreshStealthTokenOverlayPosition(token);
     else renderStealthTokenOverlay(token);
   });
-  Hooks.on("destroyToken", token => removeStealthTokenOverlay(token));
+  Hooks.on("destroyToken", token => {
+    lastTurnMarkerTokens.delete(token);
+    removeStealthTokenOverlay(token);
+  });
 
   Hooks.on("canvasReady", () => {
     queueCanvasTokenVisualReconciliation(canvas?.scene?.id);
