@@ -1468,6 +1468,18 @@
   flex: 0 0 0.72rem;
   object-fit: contain;
 }
+.pat-stealth-waiting-condition {
+  display: inline-flex;
+  min-height: 1.25rem;
+  align-items: center;
+  padding: 0.05rem 0.24rem;
+  border: 1px solid rgba(194, 160, 112, 0.45);
+  border-radius: 2px;
+  background: rgba(119, 84, 44, 0.2);
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.62rem;
+  line-height: 1.15;
+}
 
 .pat-combatant.is-stealth {
   min-height: 5.35rem;
