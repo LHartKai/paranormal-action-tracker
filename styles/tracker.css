@@ -2338,3 +2338,20 @@
   border-color: var(--color-border-highlight, #b8a6a0);
   color: var(--color-text-light-1, #fff);
 }
+
+
+/* Defeated stealth participants no longer need a hideout row. Their advances
+   occupy that row, so the card collapses back to the regular combat-card height. */
+.pat-combatant.is-stealth.is-defeated {
+  min-height: 4.15rem;
+  row-gap: 0;
+}
+.pat-combatant.is-stealth.is-defeated .pat-stealth-bars {
+  margin-top: -0.25rem;
+  padding-bottom: 0;
+}
+.pat-combatant.is-stealth.is-defeated .pat-stealth-advances-bar {
+  min-height: 1.3rem;
+  height: 1.3rem;
+  margin-top: 0;
+}
