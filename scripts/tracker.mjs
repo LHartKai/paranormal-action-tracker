@@ -21,11 +21,10 @@ const STEALTH_PHASES = [
 const STEALTH_PHASE_LABELS = Object.fromEntries(STEALTH_PHASES.map(phase => [phase.key, phase.label]));
 
 function nativeInitiativeIcon() {
-  const configured = CONFIG.Combat?.initiativeIcon;
-  const fallback = "icons/svg/d20-grey.svg";
+  const configured = CONFIG.Combat?.initiativeIcon ?? {};
   return {
-    icon: configured?.icon ?? fallback,
-    hover: configured?.hover ?? configured?.icon ?? fallback
+    icon: configured.icon ?? "icons/svg/d20-grey.svg",
+    hover: configured.hover ?? "icons/svg/d20-black.svg"
   };
 }
 
