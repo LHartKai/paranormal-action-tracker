@@ -15,10 +15,19 @@ const PHASES = [
 ];
 const PHASE_LABELS = Object.fromEntries(PHASES.map(p => [p.key, p.label]));
 const STEALTH_PHASES = [
-  { key: "aliados", label: "Fase dos Aliados" },
-  { key: "inimigos", label: "Fase dos Inimigos" }
+  { key: "aliados", label: "Aliados" },
+  { key: "inimigos", label: "Inimigos" }
 ];
 const STEALTH_PHASE_LABELS = Object.fromEntries(STEALTH_PHASES.map(phase => [phase.key, phase.label]));
+
+function nativeInitiativeIcon() {
+  const configured = CONFIG.Combat?.initiativeIcon;
+  const fallback = "icons/svg/d20-grey.svg";
+  return {
+    icon: configured?.icon ?? fallback,
+    hover: configured?.hover ?? configured?.icon ?? fallback
+  };
+}
 
 function isPhaseClockCombatant(combatant) {
   return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
@@ -1732,6 +1741,7 @@ function prepareStealthActionSceneContext(scene, combat) {
   return {
     hasScene: true,
     isStealth: true,
+    initiativeIcon: nativeInitiativeIcon(),
     isNativeCombat: false,
     isStealthStarted: Boolean(scene.system.ativa),
     isCombatStarted: Boolean(scene.system.ativa),
@@ -1801,6 +1811,7 @@ function prepareNativeStealthContext(combat) {
   return {
     hasScene: true,
     isStealth: true,
+    initiativeIcon: nativeInitiativeIcon(),
     isNativeCombat: true,
     isNativeStarted: Boolean(combat?.started),
     isStealthStarted: Boolean(combat?.started),
