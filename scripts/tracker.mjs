@@ -1148,6 +1148,346 @@ function nativeCombatPhaseLayout(combat) {
   return { round, phases, combatants };
 }
 
+
+function stealthDispositionPhase(combatant) {
+  const dispositions = CONST.TOKEN_DISPOSITIONS ?? {};
+  const token = combatant?.token;
+  const disposition = token?.disposition
+    ?? token?.document?.disposition
+    ?? combatant?.actor?.prototypeToken?.disposition
+    ?? dispositions.NEUTRAL
+    ?? 0;
+  const settingKey = disposition === (dispositions.FRIENDLY ?? 1)
+    ? "stealthDispositionFriendly"
+    : disposition === (dispositions.NEUTRAL ?? 0)
+      ? "stealthDispositionNeutral"
+      : disposition === (dispositions.SECRET ?? -2)
+        ? "stealthDispositionSecret"
+        : "stealthDispositionHostile";
+  let configured = "allies";
+  try {
+    configured = game.settings.get(MODULE_ID, settingKey) ?? "allies";
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível ler a configuração de Disposition da Furtividade.", {
+      settingKey, error
+    });
+  }
+  return configured === "enemies" ? "inimigos" : "aliados";
+}
+
+function stealthSceneLayout(scene) {
+  const participantUuids = new Set(scene?.system?.participantes ?? []);
+  const stored = scene?.getFlag?.(MODULE_ID, "stealthTrackerLayout") ?? {};
+  const phases = { aliados: [], inimigos: [] };
+  const waiting = [];
+  const placed = new Set();
+
+  for (const uuid of Array.isArray(stored.waiting) ? stored.waiting : []) {
+    if (!participantUuids.has(uuid) || placed.has(uuid)) continue;
+    waiting.push(uuid);
+    placed.add(uuid);
+  }
+  for (const phase of STEALTH_PHASES) {
+    const saved = Array.isArray(stored[phase.key]) ? stored[phase.key] : [];
+    for (const uuid of saved) {
+      if (!participantUuids.has(uuid) || placed.has(uuid)) continue;
+      phases[phase.key].push(uuid);
+      placed.add(uuid);
+    }
+  }
+  for (const uuid of participantUuids) {
+    if (placed.has(uuid)) continue;
+    const actor = resolveActor(uuid, scene);
+    const phase = actor?.type === "personagem" ? "aliados" : "inimigos";
+    phases[phase].push(uuid);
+    placed.add(uuid);
+  }
+  return { phases, waiting };
+}
+
+function stealthNativeLayout(combat) {
+  const combatants = nativeCombatantOrder(combat);
+  const participantIds = new Set(combatants.map(combatant => combatant.id));
+  const stored = combat?.getFlag?.(MODULE_ID, "stealthTrackerLayout") ?? {};
+  const phases = { aliados: [], inimigos: [] };
+  const waiting = [];
+  const placed = new Set();
+
+  for (const id of Array.isArray(stored.waiting) ? stored.waiting : []) {
+    if (!participantIds.has(id) || placed.has(id)) continue;
+    waiting.push(id);
+    placed.add(id);
+  }
+  for (const phase of STEALTH_PHASES) {
+    const saved = Array.isArray(stored[phase.key]) ? stored[phase.key] : [];
+    for (const id of saved) {
+      if (!participantIds.has(id) || placed.has(id)) continue;
+      phases[phase.key].push(id);
+      placed.add(id);
+    }
+  }
+  for (const combatant of combatants) {
+    if (placed.has(combatant.id)) continue;
+    phases[stealthDispositionPhase(combatant)].push(combatant.id);
+    placed.add(combatant.id);
+  }
+  return { phases, waiting, combatants };
+}
+
+function stealthNativePhase(combat) {
+  const phase = combat?.getFlag?.(MODULE_ID, "stealthCurrentPhase");
+  return STEALTH_PHASE_LABELS[phase] ? phase : "aliados";
+}
+
+function stealthHideoutThreshold(scene = null, combat = null) {
+  const raw = scene
+    ? scene.getFlag?.(MODULE_ID, "stealthWaitingThreshold")
+    : combat?.getFlag?.(MODULE_ID, "stealthWaitingThreshold");
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+function stealthPlayerOwner(actor) {
+  if (!actor) return null;
+  const ownerLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+  return [...(game.users ?? [])].find(user =>
+    !user.isGM && actor.testUserPermission?.(user, ownerLevel)
+  ) ?? null;
+}
+
+function stealthPlayerColor(actor) {
+  const owner = stealthPlayerOwner(actor);
+  const raw = owner?.color?.css ?? owner?.color ?? "";
+  const color = String(raw || "").trim();
+  return /^#[0-9a-f]{3,8}$/i.test(color) ? color : "#9b3d48";
+}
+
+function canViewStealthHideout(actor) {
+  if (game.user?.isGM) return true;
+  let setting = "all";
+  try {
+    setting = game.settings.get(MODULE_ID, "stealthHideoutVisibility") ?? "all";
+  } catch (_) {}
+  if (setting === "own") return Boolean(actor?.isOwner);
+  if (setting === "playerOwned") return Boolean(actor?.type === "personagem" && actor?.hasPlayerOwner);
+  return true;
+}
+
+function stealthActorProgress(actor) {
+  const state = actor?.system?.estado?.furtividade ?? {};
+  const hideout = Array.isArray(state.esconderijo) ? state.esconderijo : [];
+  const advances = Math.max(0, Math.floor(Number(state.avancos) || 0));
+  const diceSum = hideout.reduce((sum, die) => sum + (Number(die.valor) || 0), 0);
+  return { state, hideout, advances, diceSum };
+}
+
+function sortStealthRows(rows) {
+  let order = "alphabetical";
+  try {
+    order = game.settings.get(MODULE_ID, "stealthSortOrder") ?? "alphabetical";
+  } catch (_) {}
+  return [...rows].sort((a, b) => {
+    if (order === "advances" && b.advances !== a.advances) return b.advances - a.advances;
+    if (order === "hideoutSum" && b.hideoutSum !== a.hideoutSum) return b.hideoutSum - a.hideoutSum;
+    return ACTOR_NAME_COLLATOR.compare(a.name, b.name) || a.uuid.localeCompare(b.uuid);
+  });
+}
+
+function stealthParticipantRow({
+  actor, uuid, combatantId = "", img = "", isHidden = false, isDefeated = false,
+  isActed = false, phaseKey = "aliados", waiting = false, order = 0
+}) {
+  if (!actor) return null;
+  const { state, hideout, advances, diceSum } = stealthActorProgress(actor);
+  const canViewData = canViewStealthHideout(actor);
+  const playerColor = stealthPlayerColor(actor);
+  const hideoutDice = canViewData ? hideout.map((die, index) => ({
+    dado: String(die.dado ?? "d4").toLowerCase(),
+    valor: Number(die.valor) || 0,
+    index,
+    playerColor
+  })) : [];
+  const threshold = stealthHideoutThreshold(
+    activeStealthScene(),
+    ui?.combat?._patDisplayedCombat && !isMirrorCombat(ui.combat._patDisplayedCombat)
+      ? ui.combat._patDisplayedCombat
+      : null
+  );
+  const isStealthAlly = phaseKey === "aliados" && !waiting;
+  const isReady = Boolean(threshold && advances >= threshold && !waiting && isStealthAlly);
+  return {
+    uuid,
+    actorUuid: actor.uuid,
+    combatantId,
+    name: actor.name ?? "Participante",
+    img: img || actor.prototypeToken?.texture?.src || actor.img || "icons/svg/mystery-man.svg",
+    status: isDefeated ? "Derrotado" : isActed ? "Já agiu" : "Aguardando",
+    statusDetail: "",
+    isActed,
+    isHidden,
+    isDefeated,
+    ...effectDisplay(actor),
+    canDrag: Boolean(game.user?.isGM),
+    canControl: Boolean(game.user?.isGM),
+    canEditStealthData: Boolean(game.user?.isGM || actor.isOwner),
+    isStealthAlly,
+    isStealthNoHideout: Boolean(isStealthAlly && canViewData && hideout.length === 0),
+    isStealthReady: isReady,
+    stealthDataVisible: canViewData,
+    hideoutDice,
+    advanceSegments: Array.from({ length: Math.min(advances, 60) }, (_value, index) => ({ index })),
+    advances,
+    hideoutSum: diceSum,
+    playerColor,
+    isWaiting: waiting,
+    order,
+    actedTitle: isActed ? "Desmarcar como já agiu" : "Marcar como já agiu",
+    hiddenTitle: isHidden ? "Mostrar no Combat Tracker para os jogadores" : "Ocultar no Combat Tracker para os jogadores",
+    defeatedTitle: isDefeated ? "Desmarcar como derrotado" : "Marcar como derrotado"
+  };
+}
+
+function prepareStealthActionSceneContext(scene, combat) {
+  const layout = stealthSceneLayout(scene);
+  const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
+  const mirrorCombatants = new Map();
+  for (const combatant of combat?.combatants ?? []) {
+    const uuid = combatant.getFlag?.(MODULE_ID, "participantUuid");
+    if (uuid) mirrorCombatants.set(uuid, combatant);
+  }
+  const savedStates = scene.getFlag(MODULE_ID, "participantStates") ?? {};
+  const buildRow = (uuid, phaseKey, waiting = false, index = 0) => {
+    const actor = resolveActor(uuid, scene);
+    if (!actor) return null;
+    const state = getParticipantState(scene, uuid, actor, savedStates);
+    if (!game.user?.isGM && state.hidden) return null;
+    const mirrorCombatant = mirrorCombatants.get(uuid);
+    const token = participantTokenDocuments(uuid, actor).find(document =>
+      document.parent?.id === canvas?.scene?.id
+    );
+    return stealthParticipantRow({
+      actor,
+      uuid,
+      combatantId: mirrorCombatant?.id ?? "",
+      img: mirrorCombatant?.token?.texture?.src
+        ?? token?.texture?.src
+        ?? mirrorCombatant?.texture?.src
+        ?? mirrorCombatant?.img
+        ?? "",
+      isHidden: state.hidden,
+      isDefeated: state.defeated,
+      isActed: acted.has(uuid),
+      phaseKey,
+      waiting,
+      order: index
+    });
+  };
+  const phases = STEALTH_PHASES.map(phase => {
+    const participants = sortStealthRows((layout.phases[phase.key] ?? [])
+      .map((uuid, index) => buildRow(uuid, phase.key, false, index))
+      .filter(Boolean));
+    return {
+      key: phase.key,
+      label: phase.label,
+      isCurrent: (scene.system.fase === "criaturas" ? "inimigos" : "aliados") === phase.key,
+      count: participants.length,
+      participants
+    };
+  });
+  const waitingParticipants = sortStealthRows(layout.waiting
+    .map((uuid, index) => buildRow(uuid, "esperando", true, index))
+    .filter(Boolean));
+  const currentPhaseKey = scene.system.fase === "criaturas" ? "inimigos" : "aliados";
+  return {
+    hasScene: true,
+    isStealth: true,
+    isNativeCombat: false,
+    isCombatStarted: Boolean(scene.system.ativa),
+    canControl: Boolean(game.user?.isGM),
+    sceneName: scene.name,
+    brandName: scene.name || "ACTION TRACKER",
+    round: scene.system.rodada,
+    currentPhaseKey,
+    currentPhaseLabel: STEALTH_PHASE_LABELS[currentPhaseKey],
+    isFirstPhase: currentPhaseKey === "aliados",
+    isLastPhase: currentPhaseKey === "inimigos",
+    isFirstRound: Number(scene.system.rodada) <= 1,
+    phases,
+    waitingParticipants,
+    waitingCount: waitingParticipants.length,
+    dragHint: game.user?.isGM
+      ? "Arraste os participantes entre Aliados, Inimigos e a faixa superior."
+      : ""
+  };
+}
+
+function prepareNativeStealthContext(combat) {
+  const layout = stealthNativeLayout(combat);
+  const currentPhase = stealthNativePhase(combat);
+  const round = Math.max(0, Number(combat?.round) || 0);
+  const actedRecord = combat?.getFlag?.(MODULE_ID, "stealthActed") ?? {};
+  const acted = new Set(
+    actedRecord.round === round && Array.isArray(actedRecord.ids) ? actedRecord.ids : []
+  );
+  const combatantsById = new Map(layout.combatants.map(combatant => [combatant.id, combatant]));
+  const buildRow = (id, phaseKey, waiting = false, index = 0) => {
+    const combatant = combatantsById.get(id);
+    if (!combatant) return null;
+    const actor = combatant.actor ?? null;
+    if (!actor || (!game.user?.isGM && combatant.hidden)) return null;
+    return stealthParticipantRow({
+      actor,
+      uuid: combatant.id,
+      actorUuid: combatant.token?.uuid ?? actor.uuid,
+      combatantId: combatant.id,
+      img: combatant.texture?.src ?? combatant.img ?? "",
+      isHidden: Boolean(combatant.hidden),
+      isDefeated: Boolean(combatant.defeated),
+      isActed: acted.has(combatant.id),
+      phaseKey,
+      waiting,
+      order: index
+    });
+  };
+  const phases = STEALTH_PHASES.map(phase => {
+    const participants = sortStealthRows((layout.phases[phase.key] ?? [])
+      .map((id, index) => buildRow(id, phase.key, false, index))
+      .filter(Boolean));
+    return {
+      key: phase.key,
+      label: phase.label,
+      isCurrent: currentPhase === phase.key,
+      count: participants.length,
+      participants
+    };
+  });
+  const waitingParticipants = sortStealthRows(layout.waiting
+    .map((id, index) => buildRow(id, "esperando", true, index))
+    .filter(Boolean));
+  return {
+    hasScene: true,
+    isStealth: true,
+    isNativeCombat: true,
+    isNativeStarted: Boolean(combat?.started),
+    isCombatStarted: Boolean(combat?.started),
+    canControl: Boolean(game.user?.isGM),
+    sceneName: combat?.name ?? "Furtividade",
+    brandName: "ACTION TRACKER",
+    round,
+    currentPhaseKey: currentPhase,
+    currentPhaseLabel: STEALTH_PHASE_LABELS[currentPhase],
+    isFirstPhase: currentPhase === "aliados",
+    isLastPhase: currentPhase === "inimigos",
+    isFirstRound: round <= 1,
+    phases,
+    waitingParticipants,
+    waitingCount: waitingParticipants.length,
+    dragHint: game.user?.isGM
+      ? "Arraste os participantes entre Aliados, Inimigos e a faixa superior."
+      : ""
+  };
+}
+
 function actionSceneDocumentForCombat(combat) {
   if (!combat) return null;
   const linkedUuids = [
