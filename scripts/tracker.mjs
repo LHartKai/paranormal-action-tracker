@@ -1,6 +1,6 @@
 import {
   syncCombatMirror, getMirrorCombatant, importNativeParticipantStates,
-  endActionSceneCombat
+  endActionSceneCombat, hasActionSceneLifecycle
 } from "./combat-mirror.mjs";
 import {
   readParticipantState, writeParticipantState, deleteParticipantState
@@ -3446,7 +3446,7 @@ export function registerTracker() {
     const scene = game.actors?.find(actor =>
       actor.type === "cena-acao" &&
       actor.system?.ativa &&
-      ["combate", "perseguicao", "furtividade"].includes(actor.system?.tipo)
+      hasActionSceneLifecycle(actor.system?.tipo)
     ) ?? null;
     const trackedInScene = Boolean(scene && isParticipantDocument(effect, scene));
     const actor = actorForDocument(effect);
