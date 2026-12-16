@@ -116,6 +116,8 @@ const AUTO_ADVANCE_PENDING = new WeakSet();
 let combatForPartsRender = null;
 let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
+let cachedActiveStealthScene = null;
+let activeStealthSceneCacheDirty = true;
 let participantReferenceCache = null;
 let trackerRenderTimer = null;
 function hasChangePath(changes, path) {
@@ -146,6 +148,7 @@ function scheduleTrackerRender(delay = 90) {
 
 function invalidateActiveSceneCache() {
   activeSceneCacheDirty = true;
+  activeStealthSceneCacheDirty = true;
   participantReferenceCache = null;
 }
 
@@ -420,7 +423,15 @@ function relevantParticipantActorUpdate(changes) {
   return hasAnyChange(changes, [
     "name", "img", "prototypeToken.name", "prototypeToken.texture", "prototypeToken.texture.src",
     "system.estado.furtividade.esconderijo", "system.estado.furtividade.avancos",
-    "system.estado.furtividade.esperando", "system.estado.furtividade.testou"
+    "system.estado.furtividade.esperando", "system.estado.furtividade.testou",
+    "system.estado.perseguicao.derrubado"
+  ]);
+}
+
+function actorUpdateRequiresCombatMirrorSync(changes) {
+  return hasAnyChange(changes, [
+    "name", "img", "prototypeToken.texture", "prototypeToken.texture.src",
+    "system.estado.perseguicao.derrubado"
   ]);
 }
 
@@ -499,11 +510,14 @@ function isSelectableTrackerCombat(combat) {
 }
 
 function activeStealthScene() {
-  return game.actors?.find(actor =>
+  if (!activeStealthSceneCacheDirty) return cachedActiveStealthScene;
+  cachedActiveStealthScene = game.actors?.find(actor =>
     actor.type === "cena-acao" &&
     actor.system?.ativa &&
     actor.system?.tipo === "furtividade"
   ) ?? null;
+  activeStealthSceneCacheDirty = false;
+  return cachedActiveStealthScene;
 }
 
 function viewedCombatForTrackerFallback() {
@@ -538,7 +552,66 @@ function resolveActor(uuid, scene = activeScene()) {
   }
 }
 
-function participantTokenDocuments(uuid, actor = null) {
+function participantTokenDocumentIndex(scene, participantUuids = scene?.system?.participantes ?? []) {
+  const references = participantReferences(scene);
+  const actorUuids = new Set();
+  const actorIds = new Set();
+  const explicitTokens = new Map();
+
+  for (const uuid of participantUuids) {
+    const document = references.documents.get(uuid) ?? (() => {
+      try { return fromUuidSync(uuid); } catch (_) { return null; }
+    })();
+    if (!document) continue;
+    if (document.documentName === "Token") {
+      explicitTokens.set(uuid, [document]);
+      continue;
+    }
+    const actor = actorForDocument(document);
+    if (!actor) continue;
+    if (actor.uuid) actorUuids.add(actor.uuid);
+    if (actor.id) actorIds.add(actor.id);
+  }
+
+  const tokensByActorUuid = new Map();
+  const tokensByActorId = new Map();
+  for (const token of canvas?.tokens?.placeables ?? []) {
+    const tokenDocument = token.document;
+    if (!tokenDocument) continue;
+    const actorUuid = token.actor?.uuid ?? tokenDocument.actor?.uuid;
+    const actorId = tokenDocument.actorId ?? token.actor?.id;
+    if (actorUuid && actorUuids.has(actorUuid)) {
+      const entries = tokensByActorUuid.get(actorUuid) ?? [];
+      entries.push(tokenDocument);
+      tokensByActorUuid.set(actorUuid, entries);
+    }
+    if (actorId && actorIds.has(actorId)) {
+      const entries = tokensByActorId.get(actorId) ?? [];
+      entries.push(tokenDocument);
+      tokensByActorId.set(actorId, entries);
+    }
+  }
+
+  const index = new Map(explicitTokens);
+  for (const uuid of participantUuids) {
+    if (index.has(uuid)) continue;
+    const document = references.documents.get(uuid);
+    const actor = actorForDocument(document);
+    if (!actor) {
+      index.set(uuid, []);
+      continue;
+    }
+    const matches = tokensByActorUuid.get(actor.uuid)
+      ?? tokensByActorId.get(actor.id)
+      ?? [];
+    index.set(uuid, matches);
+  }
+  return index;
+}
+
+function participantTokenDocuments(uuid, actor = null, tokenIndex = null) {
+  if (tokenIndex?.has(uuid)) return tokenIndex.get(uuid) ?? [];
+
   let document = null;
   try { document = fromUuidSync(uuid); }
   catch (error) { console.warn(MODULE_ID + " | UUID de participante inválido ao resolver token.", error); }
@@ -569,10 +642,10 @@ function actorHasDefeatedStatus(actor) {
   return Boolean(statuses?.has?.(statusId) || statuses?.includes?.(statusId));
 }
 
-function getParticipantState(scene, uuid, actor, allStates = null) {
+function getParticipantState(scene, uuid, actor, allStates = null, tokenIndex = null) {
   allStates ??= scene.getFlag(MODULE_ID, "participantStates") ?? {};
   const saved = readParticipantState(allStates, uuid);
-  const tokenDocuments = participantTokenDocuments(uuid, actor);
+  const tokenDocuments = participantTokenDocuments(uuid, actor, tokenIndex);
   const tokenHidden = tokenDocuments.some(token => token.hidden);
   return {
     hidden: saved.hidden ?? (tokenDocuments.length ? tokenHidden : Boolean(actor?.token?.hidden)),
@@ -1690,9 +1763,13 @@ function renderStealthTokenOverlay(token) {
   refreshStealthTokenOverlayPosition(token);
 }
 
-function refreshStealthTokenOverlays(actor = null) {
+function refreshStealthTokenOverlays(actor = null, { repositionOnly = false } = {}) {
   for (const token of canvas?.tokens?.placeables ?? []) {
     if (actor && token.actor?.uuid !== actor.uuid) continue;
+    if (repositionOnly && token?.[STEALTH_TOKEN_OVERLAY_KEY]) {
+      refreshStealthTokenOverlayPosition(token);
+      continue;
+    }
     renderStealthTokenOverlay(token);
   }
 }
@@ -1829,6 +1906,11 @@ function stealthParticipantRow({
 
 function prepareStealthActionSceneContext(scene, combat) {
   const layout = stealthSceneLayout(scene);
+  const participantUuids = [
+    ...STEALTH_PHASES.flatMap(phase => layout.phases[phase.key] ?? []),
+    ...layout.waiting
+  ];
+  const tokenIndex = participantTokenDocumentIndex(scene, participantUuids);
   const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
   const mirrorCombatants = new Map();
   for (const combatant of combat?.combatants ?? []) {
@@ -1839,10 +1921,10 @@ function prepareStealthActionSceneContext(scene, combat) {
   const buildRow = (uuid, phaseKey, waiting = false, index = 0) => {
     const actor = resolveActor(uuid, scene);
     if (!actor) return null;
-    const state = getParticipantState(scene, uuid, actor, savedStates);
+    const state = getParticipantState(scene, uuid, actor, savedStates, tokenIndex);
     if (!game.user?.isGM && state.hidden) return null;
     const mirrorCombatant = mirrorCombatants.get(uuid);
-    const token = participantTokenDocuments(uuid, actor).find(document =>
+    const token = participantTokenDocuments(uuid, actor, tokenIndex).find(document =>
       document.parent?.id === canvas?.scene?.id
     );
     return stealthParticipantRow({
@@ -5347,6 +5429,10 @@ export function registerTracker() {
       return;
     }
 
+    // Actor hooks are global. Reject unrelated changes before resolving the
+    // active Scene, walking participant UUIDs or inspecting Combatants.
+    if (!relevantParticipantActorUpdate(changes)) return;
+
     const scene = activeScene() ?? activeStealthScene();
     const sceneParticipant = Boolean(scene && isParticipantDocument(actor, scene));
     const tracker = ui?.combat;
@@ -5362,7 +5448,6 @@ export function registerTracker() {
       )
     );
     if (!sceneParticipant && !nativeStealthParticipant) return;
-    if (!relevantParticipantActorUpdate(changes)) return;
     refreshStealthTokenOverlays(actor);
     scheduleTrackerRender();
     if (hasAnyChange(changes, ["system.estado.furtividade.avancos"])) {
@@ -5371,7 +5456,9 @@ export function registerTracker() {
     if (hasAnyChange(changes, ["system.estado.furtividade.esperando"])) {
       void synchronizeStealthWaitingState(actor);
     }
-    if (sceneParticipant) void syncCombatMirror();
+    if (sceneParticipant && actorUpdateRequiresCombatMirrorSync(changes)) {
+      void syncCombatMirror();
+    }
   });
 
   const refreshParticipantEffect = effect => {
@@ -5453,7 +5540,9 @@ export function registerTracker() {
 
   Hooks.on("canvasReady", () => {
     queueCanvasTokenVisualReconciliation(canvas?.scene?.id);
-    refreshStealthTokenOverlays();
+    // drawToken already created overlays for the new Canvas. Reuse those
+    // objects and only correct their positions after the layer is ready.
+    refreshStealthTokenOverlays(null, { repositionOnly: true });
   });
 
   Hooks.on("renderApplicationV2", addActorFolderImageSetting);
