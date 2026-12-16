@@ -114,7 +114,10 @@ function currentSceneTurnParticipantUuid(scene, participants, orderedUuids) {
 function currentSceneTurnIndex(scene, combat, participants, orderedUuids) {
   const turns = Array.isArray(combat?.turns) ? combat.turns : [];
   if (!turns.length) return null;
-  const currentUuid = currentSceneTurnParticipantUuid(scene, participants, orderedUuids);
+  const lifecycle = ACTION_SCENE_LIFECYCLES.get(scene?.system?.tipo);
+  const currentUuid = lifecycle?.getTurnParticipantUuid
+    ? lifecycle.getTurnParticipantUuid(scene, participants, orderedUuids)
+    : currentSceneTurnParticipantUuid(scene, participants, orderedUuids);
   if (!currentUuid) return null;
   const index = turns.findIndex(combatant =>
     combatant.getFlag?.(MODULE_ID, "participantUuid") === currentUuid
@@ -532,116 +535,141 @@ async function syncCombatMirrorPass() {
     }
 
     let combat = await findMirror(scene);
+    const created = !combat;
     if (!combat) {
       combat = await createMirror(scene, participantData);
       if (!combat) return;
-    } else {
-      // Active mirrors created by older releases have no lifecycle marker.
-      // Treat an already-running Scene as in progress, rather than replaying
-      // combatStart when the world is reloaded.
-      const lifecycleFlag = combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted");
-      const preparedForRestart = scene.getFlag?.(MODULE_ID, "preparedForRestart") === true;
-      const lifecycleStarted = lifecycleFlag === true || (lifecycleFlag === undefined && !preparedForRestart);
-      if (lifecycleFlag === undefined && lifecycleStarted) {
-        await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", true);
+    }
+
+    const lifecycle = ACTION_SCENE_LIFECYCLES.get(scene.system?.tipo) ?? {
+      rounds: true,
+      turns: true,
+      getTurnParticipantUuid: currentSceneTurnParticipantUuid
+    };
+    // An unmarked legacy mirror is assumed to be in progress after reload.
+    // New mirrors and deliberate restarts, however, must receive combatStart.
+    const lifecycleFlag = combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted");
+    const preparedForRestart = scene.getFlag?.(MODULE_ID, "preparedForRestart") === true;
+    const lifecycleStarted = lifecycleFlag === true || (
+      lifecycleFlag === undefined && !created && !preparedForRestart
+    );
+    if (lifecycleFlag === undefined && lifecycleStarted) {
+      await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", true);
+    }
+
+    const previousRound = Math.max(1, Number(combat.round) || 1);
+    const previousTurnUuid = combat.combatant?.getFlag?.(MODULE_ID, "participantUuid") ?? null;
+    const nextTurnUuid = lifecycle.getTurnParticipantUuid(
+      scene,
+      participants,
+      orderedParticipantUuids
+    );
+    const roundChanged = lifecycleStarted && lifecycle.rounds && previousRound !== round;
+    const turnChanged = lifecycleStarted && lifecycle.turns && (
+      roundChanged || previousTurnUuid !== nextTurnUuid
+    );
+
+    // The native Foundry lifecycle handles active Combats. Inactive mirrors
+    // need the same events dispatched explicitly before changing their clock.
+    if (!combat.active && turnChanged && previousTurnUuid) {
+      await refreshMirrorActiveEffects(combat, "turnEnd");
+    }
+    if (!combat.active && roundChanged) {
+      await refreshMirrorActiveEffects(combat, "roundEnd");
+    }
+
+    // Older releases linked mirrors automatically to the canvas Scene.
+    // Migrate those legacy links once; after this marker is set, the native
+    // Link/Unlink Viewed Scene menu is fully user-controlled.
+    if (!combat.getFlag(MODULE_ID, "sceneLinkChoiceMade") && combat.scene) {
+      await combat.update({ scene: null });
+      await combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true);
+    }
+
+    const existing = [...combat.combatants];
+    const legacyPhaseMarkers = existing.filter(isPhaseClockMarker);
+    if (legacyPhaseMarkers.length) {
+      await combat.deleteEmbeddedDocuments(
+        "Combatant",
+        legacyPhaseMarkers.map(marker => marker.id)
+      );
+    }
+
+    const byUuid = new Map();
+    for (const combatant of existing) {
+      if (isPhaseClockMarker(combatant)) continue;
+      const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+      if (uuid) byUuid.set(uuid, combatant);
+    }
+
+    const wanted = new Set(participantUuids);
+    const stale = existing.filter(combatant => {
+      if (isPhaseClockMarker(combatant)) return false;
+      const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+      return uuid && !wanted.has(uuid);
+    });
+    if (stale.length) {
+      await combat.deleteEmbeddedDocuments("Combatant", stale.map(combatant => combatant.id));
+    }
+
+    const create = [];
+    const update = [];
+    for (const { uuid, data } of participantData) {
+      const current = byUuid.get(uuid);
+      if (!current) {
+        create.push(data);
+        continue;
       }
 
-      const previousRound = Math.max(1, Number(combat.round) || 1);
-      const previousTurnUuid = combat.combatant?.getFlag?.(MODULE_ID, "participantUuid") ?? null;
-      const nextTurnUuid = currentSceneTurnParticipantUuid(scene, participants, orderedParticipantUuids);
-      const roundChanged = lifecycleStarted && previousRound !== round;
-      const turnChanged = lifecycleStarted && (roundChanged || previousTurnUuid !== nextTurnUuid);
-
-      // Fire Turn End while the old Combatant is still the current one. The
-      // mirror's documents are updated below; Start events run afterward.
-      if (turnChanged && previousTurnUuid) {
-        await refreshMirrorActiveEffects(combat, "turnEnd");
+      // Build a sparse update only for fields that actually changed.
+      const changes = { _id: current.id };
+      const compare = (field, value) => {
+        if (current[field] !== value) changes[field] = value;
+      };
+      compare("name", data.name);
+      compare("img", data.img);
+      compare("initiative", data.initiative);
+      compare("hidden", data.hidden);
+      compare("defeated", data.defeated);
+      compare("type", "base");
+      compare("actorId", data.actorId ?? null);
+      compare("tokenId", data.tokenId ?? null);
+      compare("sceneId", data.sceneId ?? null);
+      if (current.texture?.src !== data.texture?.src && data.texture?.src) {
+        changes["texture.src"] = data.texture.src;
       }
+      if (Object.keys(changes).length > 1) update.push(changes);
+    }
 
-      // Older releases linked mirrors automatically to the canvas Scene.
-      // Migrate those legacy links once; after this marker is set, the native
-      // Link/Unlink Viewed Scene menu is fully user-controlled.
-      if (!combat.getFlag(MODULE_ID, "sceneLinkChoiceMade") && combat.scene) {
-        await combat.update({ scene: null });
-        await combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true);
-      }
+    if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
+    if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
 
-      const existing = [...combat.combatants];
-      const legacyPhaseMarkers = existing.filter(isPhaseClockMarker);
-      if (legacyPhaseMarkers.length) {
-        await combat.deleteEmbeddedDocuments(
-          "Combatant",
-          legacyPhaseMarkers.map(marker => marker.id)
-        );
-      }
+    const turn = currentSceneTurnIndex(scene, combat, participants, orderedParticipantUuids);
+    const combatUpdate = {};
+    // OP2 remains the authoritative round source. The selected native turn is
+    // always a real participant; empty phases have no turn.
+    if (combat.round !== round) combatUpdate.round = round;
+    if (combat.turn !== turn) combatUpdate.turn = turn;
+    if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
 
-      const byUuid = new Map();
-      for (const combatant of existing) {
-        if (isPhaseClockMarker(combatant)) continue;
-        const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-        if (uuid) byUuid.set(uuid, combatant);
-      }
-
-      const wanted = new Set(participantUuids);
-      const stale = existing.filter(combatant => {
-        if (isPhaseClockMarker(combatant)) return false;
-        const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-        return uuid && !wanted.has(uuid);
-      });
-      if (stale.length) {
-        await combat.deleteEmbeddedDocuments("Combatant", stale.map(combatant => combatant.id));
-      }
-
-      const create = [];
-      const update = [];
-      for (const { uuid, data } of participantData) {
-        const current = byUuid.get(uuid);
-        if (!current) {
-          create.push(data);
-          continue;
+    if (!combat.active) {
+      if (!lifecycleStarted) {
+        await refreshMirrorActiveEffects(combat, "combatStart");
+        if (lifecycle.rounds) await refreshMirrorActiveEffects(combat, "roundStart");
+        if (lifecycle.turns && nextTurnUuid) {
+          await refreshMirrorActiveEffects(combat, "turnStart");
         }
-
-        // Build a sparse update only for fields that actually changed.
-        const changes = { _id: current.id };
-        const compare = (field, value) => {
-          if (current[field] !== value) changes[field] = value;
-        };
-        compare("name", data.name);
-        compare("img", data.img);
-        compare("initiative", data.initiative);
-        compare("hidden", data.hidden);
-        compare("defeated", data.defeated);
-        compare("type", "base");
-        compare("actorId", data.actorId ?? null);
-        compare("tokenId", data.tokenId ?? null);
-        compare("sceneId", data.sceneId ?? null);
-        if (current.texture?.src !== data.texture?.src && data.texture?.src) {
-          changes["texture.src"] = data.texture.src;
+      } else {
+        if (roundChanged && lifecycle.rounds) {
+          await refreshMirrorActiveEffects(combat, "roundStart");
         }
-        if (Object.keys(changes).length > 1) update.push(changes);
+        if (turnChanged && nextTurnUuid) {
+          await refreshMirrorActiveEffects(combat, "turnStart");
+        }
       }
-
-      if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
-      if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
-
-      const turn = currentSceneTurnIndex(scene, combat, participants, orderedParticipantUuids);
-      const combatUpdate = {};
-      // OP2 remains the authoritative round source, as in the original main
-      // implementation. The selected native turn is always a real participant.
-      if (combat.round !== round) combatUpdate.round = round;
-      if (combat.turn !== turn) combatUpdate.turn = turn;
-      if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
-
-      // Direct Combat.update calls do not run Combat.nextTurn/nextRound's
-      // ActiveEffect lifecycle. Reproduce the same expiry boundaries for this
-      // mirrored encounter, regardless of which tracker presentation is open.
-      if (roundChanged) {
-        await refreshMirrorActiveEffects(combat, "roundEnd");
-        await refreshMirrorActiveEffects(combat, "roundStart");
-      }
-      if (turnChanged && nextTurnUuid) {
-        await refreshMirrorActiveEffects(combat, "turnStart");
-      }
+    }
+    if (!lifecycleStarted) {
+      await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", true);
     }
 
     // Keep background synchronization passive. The explicit native-mode
