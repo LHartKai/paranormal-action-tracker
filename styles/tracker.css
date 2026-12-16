@@ -1891,3 +1891,46 @@
   outline: 1px solid var(--color-text-light-2, #ddd);
   outline-offset: -1px;
 }
+
+
+/* Waiting conditions: one discreet horizontal strip beside the portrait. */
+.pat-stealth-waiting-item {
+  flex-wrap: nowrap;
+}
+.pat-stealth-waiting-status {
+  align-self: center;
+  height: 0.62rem;
+  min-height: 0;
+  max-width: calc(100% - 1.95rem);
+  flex: 0 1 auto;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+.pat-stealth-waiting-status-icons {
+  display: inline-flex;
+  max-width: 5.4rem;
+  height: 0.52rem;
+  flex-flow: row nowrap;
+  align-items: center;
+  gap: 0.065rem;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pat-stealth-waiting-status-icons img,
+.pat-stealth-waiting-status-icons i {
+  width: 0.5rem;
+  height: 0.5rem;
+  min-width: 0.5rem;
+  min-height: 0.5rem;
+  flex: 0 0 0.5rem;
+  font-size: 0.46rem;
+  line-height: 0.5rem;
+}
+.pat-stealth-waiting-status:hover,
+.pat-stealth-waiting-status:focus,
+.pat-stealth-waiting-status:focus-within {
+  border-color: transparent;
+  background: transparent;
+}
