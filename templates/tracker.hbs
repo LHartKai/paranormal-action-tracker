@@ -13,14 +13,32 @@
             data-combatant-id="{{participant.combatantId}}"
             {{#if participant.canDrag}}draggable="true" title="Arraste para uma fase"{{/if}}>
             <img src="{{participant.img}}" alt="" draggable="false">
-            <span class="pat-stealth-waiting-conditions">
-              {{#each participant.conditions as |condition|}}
-                <span class="pat-stealth-waiting-condition">{{condition}}</span>
-              {{/each}}
-              {{#each participant.visibleEffects as |effect|}}
-                <img src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
-              {{/each}}
-            </span>
+            {{#if participant.waitingStatusItems.length}}
+              <span class="pat-stealth-waiting-status" tabindex="0" role="group" aria-label="Ver condições e efeitos">
+                <span class="pat-stealth-waiting-status-icons" aria-hidden="true">
+                  {{#each participant.waitingStatusItems as |item|}}
+                    {{#if item.img}}
+                      <img src="{{item.img}}" alt="" loading="lazy">
+                    {{else}}
+                      <i class="{{item.iconClass}}"></i>
+                    {{/if}}
+                  {{/each}}
+                </span>
+                <span class="pat-stealth-waiting-status-popover" role="tooltip">
+                  <span class="pat-stealth-waiting-status-title">Condições e efeitos</span>
+                  {{#each participant.waitingStatusItems as |item|}}
+                    <span class="pat-stealth-waiting-status-entry">
+                      {{#if item.img}}
+                        <img src="{{item.img}}" alt="" loading="lazy">
+                      {{else}}
+                        <i class="{{item.iconClass}}" aria-hidden="true"></i>
+                      {{/if}}
+                      <span>{{item.name}}</span>
+                    </span>
+                  {{/each}}
+                </span>
+              </span>
+            {{/if}}
           </div>
         {{/each}}
       </section>
