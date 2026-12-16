@@ -1395,20 +1395,37 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
   badge.position.set(index * (size + 3), 0);
   badge.hitArea = new PIXI.Rectangle(0, 0, size, size);
 
-  const shape = new PIXI.Graphics();
+  // Foundry v14 replaces PIXI.Graphics with SmoothGraphics and exposes the
+  // original Pixi Graphics implementation as PIXI.LegacyGraphics. The token
+  // overlay deliberately uses the legacy drawing API to remain compatible with
+  // Foundry's canvas extensions as well as Pixi's v7/v8 compatibility methods.
+  const GraphicsClass = PIXI.LegacyGraphics ?? PIXI.Graphics;
+  const shape = new GraphicsClass();
+  const fillColor = typeof color === "number"
+    ? color
+    : Number.parseInt(String(color).replace(/^#/, ""), 16);
+  const safeFillColor = Number.isFinite(fillColor) ? fillColor : 0x9b3d48;
+
   if (alert) {
-    shape.circle(size / 2, size / 2, size * 0.46).fill({ color: 0x4a3511, alpha: 0.96 });
-    shape.circle(size / 2, size / 2, size * 0.46).stroke({ color: 0xf0c75e, width: 1.5 });
+    shape.lineStyle(1.5, 0xf0c75e, 1);
+    shape.beginFill(0x4a3511, 0.96);
+    shape.drawCircle(size / 2, size / 2, size * 0.46);
+    shape.endFill();
   } else if (die === "d20") {
-    shape.circle(size / 2, size / 2, size * 0.46).fill(color);
-    shape.circle(size / 2, size / 2, size * 0.46).stroke({ color: 0xffffff, alpha: 0.8, width: 1 });
+    shape.lineStyle(1, 0xffffff, 0.8);
+    shape.beginFill(safeFillColor, 1);
+    shape.drawCircle(size / 2, size / 2, size * 0.46);
+    shape.endFill();
   } else {
     const polygon = stealthDiePolygon(die, size);
+    shape.lineStyle(1, 0xffffff, 0.8);
+    shape.beginFill(safeFillColor, 1);
     if (die === "d6") {
-      shape.rect(1, 1, size - 2, size - 2).fill(color).stroke({ color: 0xffffff, alpha: 0.8, width: 1 });
+      shape.drawRect(1, 1, size - 2, size - 2);
     } else {
-      shape.poly(polygon ?? stealthDiePolygon("d4", size)).fill(color).stroke({ color: 0xffffff, alpha: 0.8, width: 1 });
+      shape.drawPolygon(polygon ?? stealthDiePolygon("d4", size));
     }
+    shape.endFill();
   }
   badge.addChild(shape);
 
