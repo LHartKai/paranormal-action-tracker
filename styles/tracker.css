@@ -1910,16 +1910,19 @@
 }
 .pat-stealth-waiting-status-icons {
   display: inline-flex;
-  max-width: 5.4rem;
-  height: 0.52rem;
-  flex-flow: row nowrap;
+  width: 0.52rem;
+  max-width: 0.52rem;
+  max-height: 1.65rem;
+  flex: 0 0 0.52rem;
+  flex-flow: column nowrap;
   align-items: center;
+  justify-content: center;
   gap: 0.065rem;
   overflow: hidden;
-  white-space: nowrap;
 }
 .pat-stealth-waiting-status-icons img,
 .pat-stealth-waiting-status-icons i {
+  display: block;
   width: 0.5rem;
   height: 0.5rem;
   min-width: 0.5rem;
