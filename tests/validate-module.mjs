@@ -287,6 +287,16 @@ const checks = [
   [!mirror.includes('Hooks.on("preCreateActiveEffect", prepareActionSceneActiveEffect)') && tracker.includes("effect.duration?.expired"), "expired effects are filtered without overriding Foundry's duration start context"],
   [!tracker.includes("phaseClockValues(") && tracker.includes("function nativeCombatPhase(combat)") && tracker.includes('getFlag?.(MODULE_ID, "improvisedPhaseRound")') && !tracker.includes("const current = Number.isInteger(turn) ? turns[turn] : null") && !tracker.includes("Combat.turn points to a real participant"), "native phase navigation tracks phases independently from Foundry's current turn"],
   [!tracker.includes("logicalNativeCombatRound") && tracker.includes('getFlag?.(MODULE_ID, "improvisedPhaseRound")') && tracker.includes("round: layout.round") && tracker.includes("isFirstRound: layout.round <= 1"), "improvised OP2 Combats use native Combat.round with a separate OP2 phase marker"],
+
+  [!template.includes('{{#if participant.isHidden}} · Oculto para jogadores{{/if}}') && !template.includes(' · Oculto para jogadores{{/if}}'), "hidden combatants no longer show the written status suffix in custom trackers"],
+  [template.includes("pat-stealth-acted-alert") && !template.includes("pat-stealth-empty-alert") && template.includes("@root.isStealthStarted"), "Stealth uses one warning above the acted marker and hides warning/progress rows before start"],
+  [tracker.includes("function stealthActorIsDefeated(actor)") && tracker.includes("candidate.started") && tracker.includes("stealthActorIsDefeated(actor) ||"), "defeated state is checked across Action Scene and native Combat, disabling hideout rolls while retaining stored dice"],
+  [tracker.includes('target?.closest(".pat-stealth-advances-bar")') && tracker.includes("event.stopImmediatePropagation?.();"), "right-click on any part of Advances is intercepted before the native Combat context menu"],
+  [css.includes(".pat-phase--aliados") && css.includes("--pat-phase-accent: #78b5e8") && css.includes(".pat-phase--inimigos") && css.includes("--pat-phase-accent: #e27b73"), "Stealth Allies use a blue phase border and Enemies retain red"],
+  [css.includes("width: 1.82rem") && css.includes("height: 1.82rem") && css.includes("opacity: 0.74") && css.includes("font-size: 0.72rem"), "Waiting portraits are larger, plus controls are softly opaque, and warning keeps its original size"],
+  [css.includes("width: 0.5rem") && css.includes("height: 0.5rem") && css.includes("padding-left: 3.23rem"), "Hideout dice and Advances use the compact sizing and alignment of the reference"],
+  [css.includes(".pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even)") && css.includes("background: rgba(144, 107, 30, 0.2)"), "yellow no-hideout highlighting overrides alternating card backgrounds"]
+
   [manifest.id === "paranormal-action-tracker", "manifest module ID is correct"],
   [/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version), "manifest version is valid semantic version"],
   [manifest.esmodules?.includes("scripts/main.mjs") && manifest.styles?.includes("styles/tracker.css"), "manifest references existing entry points"],
