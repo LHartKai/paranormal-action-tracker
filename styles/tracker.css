@@ -1939,113 +1939,6 @@
 }
 
 
-/* Compact stealth cards: retain all controls while removing unused vertical space. */
-.pat-phase--aliados .pat-phase-list,
-.pat-phase--inimigos .pat-phase-list {
-  gap: 0.16rem;
-  padding: 0.22rem 0.42rem 0.28rem;
-}
-.pat-phase--aliados .pat-combatant,
-.pat-phase--inimigos .pat-combatant {
-  min-height: 0;
-  padding: 0.18rem 0.3rem;
-}
-.pat-combatant.is-stealth {
-  min-height: 0;
-  grid-template-rows: auto auto;
-  row-gap: 0.04rem;
-}
-.pat-combatant.is-stealth .pat-combatant-main {
-  grid-template-columns: 2.45rem minmax(0, 1fr);
-  grid-template-rows: minmax(2.3rem, auto) auto;
-  column-gap: 0.32rem;
-  row-gap: 0;
-}
-.pat-combatant.is-stealth .pat-combatant-image {
-  width: 2.3rem;
-  height: 2.3rem;
-}
-.pat-combatant.is-stealth .pat-combatant-info {
-  gap: 0;
-}
-.pat-combatant.is-stealth .pat-combatant-name {
-  line-height: 1.1;
-}
-.pat-combatant.is-stealth .pat-combatant-controls {
-  gap: 0.04rem;
-}
-.pat-combatant.is-stealth .pat-combatant-control {
-  width: 1.18rem;
-  height: 1.08rem;
-  font-size: 0.68rem;
-}
-.pat-combatant.is-stealth .pat-combatant-effects-area {
-  gap: 0.1rem;
-}
-.pat-combatant.is-stealth .pat-effect-icon-wrap,
-.pat-combatant.is-stealth .pat-effect-icon {
-  width: 0.76rem;
-  height: 0.76rem;
-  flex-basis: 0.76rem;
-}
-.pat-combatant.is-stealth .pat-combatant-acted-area {
-  min-width: 1.55rem;
-}
-.pat-combatant.is-stealth .pat-stealth-bars {
-  padding-left: 2.55rem;
-  gap: 0.02rem;
-}
-.pat-combatant.is-stealth .pat-stealth-bar {
-  min-height: 1.05rem;
-  gap: 0.08rem;
-  flex-wrap: nowrap;
-}
-.pat-combatant.is-stealth .pat-stealth-hideout-bar {
-  min-height: 1.2rem;
-}
-.pat-combatant.is-stealth .pat-stealth-die {
-  width: 1.22rem;
-  height: 1.22rem;
-  flex-basis: 1.22rem;
-}
-.pat-combatant.is-stealth .pat-stealth-die .op2-dado {
-  width: 1.16rem;
-  height: 1.16rem;
-}
-.pat-combatant.is-stealth .pat-stealth-die .op2-dado--d4 {
-  font-size: 0.66rem;
-}
-.pat-combatant.is-stealth .pat-stealth-advances-bar {
-  min-height: 1rem;
-  gap: 0.04rem;
-}
-.pat-combatant.is-stealth .pat-stealth-add {
-  width: 0.92rem;
-  height: 0.92rem;
-  flex-basis: 0.92rem;
-  font-size: 1.2rem;
-}
-.pat-combatant.is-stealth .pat-stealth-acted-alert {
-  width: 0.82rem;
-  height: 0.82rem;
-  flex-basis: 0.82rem;
-}
-.pat-stealth-waiting {
-  min-height: 1.55rem;
-  gap: 0.1rem;
-  padding: 0.08rem 0.16rem;
-}
-.pat-stealth-waiting-item {
-  min-height: 1.35rem;
-  gap: 0.08rem;
-  padding: 0.02rem 0.06rem;
-}
-.pat-stealth-waiting-item img:first-child {
-  width: 1.3rem;
-  height: 1.3rem;
-  flex-basis: 1.3rem;
-}
-
 /* The bar stays a 0.52rem square; only its transparent button hit box grows. */
 .pat-stealth-advances-bar {
   min-height: 1.3rem;
@@ -2088,33 +1981,190 @@
   outline-offset: -1px;
 }
 
-
-/* Finish compacting the stealth card's top grid: the avatar spans both rows. */
-.pat-combatant.is-stealth .pat-combatant-main {
-  grid-template-rows: minmax(1.05rem, auto) auto;
+/* Restore stealth phase/card dimensions to the shared combat tracker scale. */
+.pat-phase--aliados .pat-phase-list,
+.pat-phase--inimigos .pat-phase-list {
+  gap: 0.28rem;
+  padding: 0.35rem 0.65rem 0.45rem;
 }
-.pat-combatant.is-stealth .pat-combatant-controls {
-  min-height: 0.78rem;
-  height: 0.78rem;
-  align-self: start;
+.pat-phase--aliados .pat-combatant,
+.pat-phase--inimigos .pat-combatant {
+  min-height: 4.15rem;
+  padding: 0.34rem 0.42rem;
+}
+.pat-combatant.is-stealth {
+  min-height: 5.35rem;
+  grid-template-rows: auto auto;
+  row-gap: 0.02rem;
+}
+.pat-combatant.is-stealth .pat-combatant-main {
+  grid-column: 1;
+  grid-row: 1;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  grid-template-rows: minmax(2.75rem, auto) auto;
+  column-gap: 0.48rem;
+  row-gap: 0.02rem;
+}
+.pat-combatant.is-stealth .pat-combatant-image {
+  position: absolute;
+  left: 0.42rem;
+  top: 50%;
+  width: 2.75rem;
+  height: 2.75rem;
+  transform: translateY(-50%);
 }
 .pat-combatant.is-stealth .pat-combatant-info {
   align-self: end;
+  gap: 0.08rem;
 }
-.pat-phase--aliados .pat-phase-heading,
-.pat-phase--inimigos .pat-phase-heading {
-  min-height: 1.82rem;
-  gap: 0.3rem;
-  padding: 0.22rem 0.42rem;
+.pat-combatant.is-stealth .pat-combatant-controls {
+  align-self: start;
+  gap: 0.12rem;
 }
-.pat-phase--aliados .pat-phase-title,
-.pat-phase--inimigos .pat-phase-title {
-  font-size: 0.78rem;
+.pat-combatant.is-stealth .pat-combatant-control {
+  width: 1.42rem;
+  height: 1.38rem;
+  font-size: 0.77rem;
 }
-.pat-phase--aliados + .pat-phase--inimigos {
-  margin-top: 0.22rem;
+.pat-combatant.is-stealth .pat-combatant-effects-area {
+  gap: 0.18rem;
 }
-.pat-phase--aliados .pat-phase-empty,
-.pat-phase--inimigos .pat-phase-empty {
-  padding: 0.35rem 0.3rem;
+.pat-combatant.is-stealth .pat-effect-icon-wrap,
+.pat-combatant.is-stealth .pat-effect-icon {
+  width: 0.88rem;
+  height: 0.88rem;
+  flex-basis: 0.88rem;
+}
+
+/* The right action column spans the complete card; the check stays centered.
+   The warning shares that column but is aligned with the actor-name row. */
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  position: relative;
+  display: block;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 2rem;
+  padding: 0;
+}
+.pat-combatant.is-stealth .pat-combatant-acted-control,
+.pat-combatant.is-stealth .pat-readonly-acted {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.pat-combatant.is-stealth .pat-stealth-acted-alert {
+  position: absolute;
+  top: 1.7rem;
+  left: 50%;
+  width: 1rem;
+  height: 1rem;
+  transform: translateX(-50%);
+  z-index: 2;
+}
+
+/* Keep combat-sized hide/ping/defeat/effect controls; the avatar is reserved
+   at the left and both stealth data rows begin after it. */
+.pat-combatant.is-stealth .pat-stealth-bars {
+  display: flex;
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  padding-left: 3.23rem;
+  box-sizing: border-box;
+}
+.pat-combatant.is-stealth .pat-stealth-hideout-bar {
+  min-height: 1.5rem;
+  gap: 0.12rem;
+}
+.pat-combatant.is-stealth .pat-stealth-die {
+  width: 1.52rem;
+  height: 1.52rem;
+  flex-basis: 1.52rem;
+}
+.pat-combatant.is-stealth .pat-stealth-die .op2-dado {
+  width: 1.48rem;
+  height: 1.48rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advances-bar {
+  min-height: 1.3rem;
+  height: 1.3rem;
+  margin-top: -0.1rem;
+  gap: 0;
+  align-items: center;
+}
+
+/* Narrow segment gaps while preserving the small square itself. The button
+   hit target is wider/taller than its visible 0.52rem marker. */
+.pat-combatant.is-stealth .pat-stealth-advance-segment {
+  width: 0.68rem;
+  min-width: 0.68rem;
+  height: 1.3rem;
+  min-height: 1.3rem;
+  flex: 0 0 0.68rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advance-segment::before {
+  width: 0.52rem;
+  height: 0.52rem;
+  flex: 0 0 0.52rem;
+}
+
+/* The plus controls use the same resting grey as hide/defeat controls. */
+.pat-combatant.is-stealth .pat-stealth-add {
+  color: var(--color-text-light-5, #888);
+  opacity: 1;
+}
+.pat-combatant.is-stealth .pat-stealth-add:hover,
+.pat-combatant.is-stealth .pat-stealth-add:focus-visible {
+  color: var(--color-text-light-1, #eee);
+  opacity: 1;
+}
+
+/* Render the configured native initiative icon inside the pre-start button. */
+.pat-stealth-prep-die {
+  display: inline-grid;
+  width: 1.72rem;
+  height: 1.72rem;
+  flex: 0 0 1.72rem;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.pat-stealth-prep-die .pat-stealth-prep-die-icon {
+  display: block;
+  width: 1.42rem;
+  height: 1.42rem;
+  object-fit: contain;
+}
+.pat-stealth-prep-die .pat-stealth-prep-die-icon--hover {
+  display: none;
+}
+.pat-stealth-prep-die:hover .pat-stealth-prep-die-icon:not(.pat-stealth-prep-die-icon--hover) {
+  display: none;
+}
+.pat-stealth-prep-die:hover .pat-stealth-prep-die-icon--hover {
+  display: block;
+}
+
+/* Restore the larger waiting strip and participant portraits. */
+.pat-stealth-waiting {
+  min-height: 1.95rem;
+  margin-bottom: 0.22rem;
+  padding: 0.16rem 0.22rem;
+}
+.pat-stealth-waiting-item {
+  min-height: 1.9rem;
+  gap: 0.12rem;
+  padding: 0.08rem 0.12rem;
+}
+.pat-stealth-waiting-item img:first-child {
+  width: 1.82rem;
+  height: 1.82rem;
+  flex-basis: 1.82rem;
 }
