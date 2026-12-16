@@ -959,6 +959,7 @@ async function advanceActionScenePhaseIfComplete(scene) {
 }
 
 async function toggleActed(scene, uuid) {
+  if (scene?.system?.tipo === "furtividade") return toggleStealthSceneActed(scene, uuid);
   if (!game.user?.isGM || !(scene.system.participantes ?? []).includes(uuid)) return;
   const current = scene.system.agiram ?? [];
   const hasActed = current.some(entry => entry.ator === uuid);
@@ -1877,6 +1878,9 @@ async function openActionSceneForCombat(combat = null) {
 }
 
 async function saveNativeCombatMove(combat, combatantId, targetPhase, targetIndex) {
+  if (trackerPresentationForCombat(combat) === "stealth") {
+    return saveStealthNativeMove(combat, combatantId, targetPhase, targetIndex);
+  }
   if (!game.user?.isGM || !combat || !combatantId || !PHASE_LABELS[targetPhase]) return;
   const layout = nativeCombatPhaseLayout(combat);
   if (!layout.combatants.some(combatant => combatant.id === combatantId)) return;
@@ -1932,6 +1936,9 @@ async function advanceNativeCombatPhaseIfComplete(combat) {
 }
 
 async function toggleNativeCombatActed(combat, combatantId) {
+  if (trackerPresentationForCombat(combat) === "stealth") {
+    return toggleNativeStealthActed(combat, combatantId);
+  }
   if (!game.user?.isGM || !combat || !combatantId) return;
   const round = Math.max(0, Number(combat?.round) || 0);
   const stored = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
@@ -1965,11 +1972,17 @@ async function startNativeCombat(combat) {
   await ensurePhaseClockCombatants(combat);
   await combat.startCombat();
   const round = Math.max(1, Number(combat.round) || 1);
-  await writeNativePhaseClock(combat, "geral");
-  await combat.setFlag(MODULE_ID, "improvisedActed", {
-    round,
-    ids: []
-  });
+  if (trackerPresentationForCombat(combat) === "stealth") {
+    await combat.setFlag(MODULE_ID, "stealthCurrentPhase", "aliados");
+    await combat.setFlag(MODULE_ID, "stealthPhaseRound", round);
+    await combat.setFlag(MODULE_ID, "stealthActed", { round, ids: [] });
+  } else {
+    await writeNativePhaseClock(combat, "geral");
+    await combat.setFlag(MODULE_ID, "improvisedActed", {
+      round,
+      ids: []
+    });
+  }
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
@@ -1984,6 +1997,17 @@ function nativeCombatPhase(combat) {
 
 async function previousNativeCombatPhase(combat) {
   if (!game.user?.isGM || !combat?.started) return;
+  if (trackerPresentationForCombat(combat) === "stealth") {
+    const phase = stealthNativePhase(combat);
+    if (phase === "inimigos") {
+      await combat.setFlag(MODULE_ID, "stealthCurrentPhase", "aliados");
+      refreshActivePhaseTurnMarkers(combat);
+      scheduleTrackerRender(0);
+    } else {
+      await setNativeCombatRound(combat, -1);
+    }
+    return;
+  }
   const current = nativeCombatPhase(combat);
   const index = PHASES.findIndex(phase => phase.key === current);
 
@@ -2003,6 +2027,17 @@ async function previousNativeCombatPhase(combat) {
 
 async function advanceNativeCombatPhase(combat) {
   if (!game.user?.isGM || !combat?.started) return;
+  if (trackerPresentationForCombat(combat) === "stealth") {
+    const phase = stealthNativePhase(combat);
+    if (phase === "aliados") {
+      await combat.setFlag(MODULE_ID, "stealthCurrentPhase", "inimigos");
+      refreshActivePhaseTurnMarkers(combat);
+      scheduleTrackerRender(0);
+    } else {
+      await setNativeCombatRound(combat, 1);
+    }
+    return;
+  }
   const current = nativeCombatPhase(combat);
   const index = PHASES.findIndex(phase => phase.key === current);
   const next = PHASES[index + 1];
@@ -2029,12 +2064,18 @@ async function setNativeCombatRound(combat, direction) {
   else await combat.nextRound();
 
   const round = Math.max(0, Number(combat.round) || 0);
-  const phase = direction < 0 && round > 0
-    ? PHASES[PHASES.length - 1].key
-    : PHASES[0].key;
-  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
-  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
-  await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
+  if (trackerPresentationForCombat(combat) === "stealth") {
+    await combat.setFlag(MODULE_ID, "stealthCurrentPhase", direction < 0 && round > 0 ? "inimigos" : "aliados");
+    await combat.setFlag(MODULE_ID, "stealthPhaseRound", round);
+    await combat.setFlag(MODULE_ID, "stealthActed", { round, ids: [] });
+  } else {
+    const phase = direction < 0 && round > 0
+      ? PHASES[PHASES.length - 1].key
+      : PHASES[0].key;
+    await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
+    await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
+    await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
+  }
 
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
@@ -2042,6 +2083,34 @@ async function setNativeCombatRound(combat, direction) {
 
 async function previousActionScenePhase(scene) {
   if (!game.user?.isGM || !scene?.system?.ativa) return;
+  if (scene.system.tipo === "furtividade") {
+    if (scene.system.fase === "criaturas") {
+      await scene.update({ "system.fase": "personagens" });
+    } else {
+      const round = Math.max(1, Number(scene.system.rodada) || 1);
+      if (round <= 1) {
+        await scene.setFlag(MODULE_ID, "preparedForRestart", true);
+        await scene.update({
+          "system.ativa": false,
+          "system.rodada": 0,
+          "system.fase": "",
+          "system.agiram": []
+        });
+      } else {
+        await scene.update({
+          "system.rodada": round - 1,
+          "system.fase": "criaturas",
+          "system.agiram": []
+        });
+      }
+    }
+    const mirror = [...(game.combats ?? [])].find(entry =>
+      isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+    );
+    refreshActivePhaseTurnMarkers(mirror);
+    scheduleTrackerRender(0);
+    return;
+  }
   const index = PHASES.findIndex(phase => phase.key === scene.system.fase);
 
   if (index > 0) {
@@ -2287,6 +2356,34 @@ async function persistActionSceneStateFromCombatant(combatant, key, value) {
 
 function activePhaseCombatantIds(combat) {
   if (!combat) return new Set();
+
+  if (trackerPresentationForCombat(combat) === "stealth") {
+    if (isMirrorCombat(combat)) {
+      const scene = actionSceneForCombat(combat);
+      if (!scene) return new Set();
+      const layout = stealthSceneLayout(scene);
+      const phaseKey = scene.system.fase === "criaturas" ? "inimigos" : "aliados";
+      const participantUuids = new Set(layout.phases[phaseKey] ?? []);
+      const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
+      return new Set(
+        [...(combat.combatants ?? [])]
+          .filter(combatant => {
+            const uuid = combatant.getFlag?.(MODULE_ID, "participantUuid");
+            return participantUuids.has(uuid) && !acted.has(uuid);
+          })
+          .map(combatant => combatant.id)
+      );
+    }
+
+    const layout = stealthNativeLayout(combat);
+    const phaseKey = stealthNativePhase(combat);
+    const round = Math.max(0, Number(combat.round) || 0);
+    const record = combat.getFlag?.(MODULE_ID, "stealthActed") ?? {};
+    const acted = new Set(
+      record.round === round && Array.isArray(record.ids) ? record.ids : []
+    );
+    return new Set((layout.phases[phaseKey] ?? []).filter(id => !acted.has(id)));
+  }
 
   if (isMirrorCombat(combat)) {
     const scene = actionSceneForCombat(combat);
@@ -2743,6 +2840,9 @@ function prepareContext(scene, combat) {
 
 
 async function saveMove(scene, payload, targetPhase, targetIndex) {
+  if (scene?.system?.tipo === "furtividade") {
+    return saveStealthSceneMove(scene, payload.uuid, targetPhase, targetIndex);
+  }
   if (!game.user.isGM || !PHASE_LABELS[payload.sourcePhase] || !PHASE_LABELS[targetPhase]) return;
   if (!(scene.system.participantes ?? []).includes(payload.uuid)) return;
 
