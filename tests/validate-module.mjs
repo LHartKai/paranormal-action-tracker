@@ -290,12 +290,15 @@ const checks = [
 
   [!template.includes('{{#if participant.isHidden}} · Oculto para jogadores{{/if}}') && !template.includes(' · Oculto para jogadores{{/if}}'), "hidden combatants no longer show the written status suffix in custom trackers"],
   [template.includes("pat-stealth-acted-alert") && !template.includes("pat-stealth-empty-alert") && template.includes("@root.isStealthStarted"), "Stealth uses one warning above the acted marker and hides warning/progress rows before start"],
-  [tracker.includes("function stealthActorIsDefeated(actor)") && tracker.includes("candidate.started") && tracker.includes("stealthActorIsDefeated(actor) ||"), "defeated state is checked across Action Scene and native Combat, disabling hideout rolls while retaining stored dice"],
+  [tracker.includes("function stealthActorIsDefeated(actor)") && tracker.includes("if (!combat?.started) return false;") && tracker.includes("stealthActorIsDefeated(actor) ||"), "defeated state is checked across Action Scene and native Combat, disabling hideout rolls while retaining stored dice"],
   [tracker.includes('target?.closest(".pat-stealth-advances-bar")') && tracker.includes("event.stopImmediatePropagation?.();"), "right-click on any part of Advances is intercepted before the native Combat context menu"],
   [css.includes(".pat-phase--aliados") && css.includes("--pat-phase-accent: #78b5e8") && css.includes(".pat-phase--inimigos") && css.includes("--pat-phase-accent: #e27b73"), "Stealth Allies use a blue phase border and Enemies retain red"],
   [css.includes("width: 1.82rem") && css.includes("height: 1.82rem") && css.includes("opacity: 0.74") && css.includes("font-size: 0.72rem"), "Waiting portraits are larger, plus controls are softly opaque, and warning keeps its original size"],
   [css.includes("width: 0.5rem") && css.includes("height: 0.5rem") && css.includes("padding-left: 3.23rem"), "Hideout dice and Advances use the compact sizing and alignment of the reference"],
-  [css.includes(".pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even)") && css.includes("background: rgba(144, 107, 30, 0.2)"), "yellow no-hideout highlighting overrides alternating card backgrounds"]
+  [css.includes(".pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even)") && css.includes("background: rgba(144, 107, 30, 0.2)"), "yellow no-hideout highlighting overrides alternating card backgrounds"],
+
+  [tracker.includes("function startStealthActionScene(scene)") && tracker.includes("foundry.utils.deepClone(actor.system?.estado?.furtividade?.esconderijo ?? [])") && tracker.includes("await startStealthActionScene(selectedScene)"), "starting an OP2 Stealth Scene restores hideout results rolled during preparation"],
+  [tracker.includes('"system.estado.furtividade.avancos": 0') && tracker.includes('"system.estado.furtividade.esconderijo": dice'), "native stealth startup resets advances without deleting already rolled hideout dice"],
 
   [manifest.id === "paranormal-action-tracker", "manifest module ID is correct"],
   [/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version), "manifest version is valid semantic version"],
