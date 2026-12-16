@@ -2914,7 +2914,11 @@ async function saveMove(scene, payload, targetPhase, targetIndex) {
 function parsePayload(event) {
   try {
     const value = JSON.parse(event.dataTransfer?.getData("text/plain") ?? "null");
-    return value?.uuid && PHASE_LABELS[value.sourcePhase] ? value : null;
+    return value?.uuid && (
+      PHASE_LABELS[value.sourcePhase] ||
+      STEALTH_PHASE_LABELS[value.sourcePhase] ||
+      value.sourcePhase === "esperando"
+    ) ? value : null;
   } catch (_) { return null; }
 }
 
@@ -4361,6 +4365,12 @@ export function registerTracker() {
     if (
       key === `${MODULE_ID}.trackerView` ||
       key === `${MODULE_ID}.actorFolderImages` ||
+      key === `${MODULE_ID}.stealthDispositionFriendly` ||
+      key === `${MODULE_ID}.stealthDispositionNeutral` ||
+      key === `${MODULE_ID}.stealthDispositionSecret` ||
+      key === `${MODULE_ID}.stealthDispositionHostile` ||
+      key === `${MODULE_ID}.stealthSortOrder` ||
+      key === `${MODULE_ID}.stealthHideoutVisibility` ||
       key === `${ACTOR_TOKEN_PORTRAITS_ID}.useDefaultRender` ||
       key === `${ACTOR_TOKEN_PORTRAITS_ID}.wildcardTokenMode`
     ) {
