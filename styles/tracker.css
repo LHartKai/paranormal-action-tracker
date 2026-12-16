@@ -1620,3 +1620,79 @@
   background: rgba(119, 84, 44, 0.3);
   color: #ffe5a4;
 }
+
+
+/* Stealth tracker refinements from the in-client layout review. */
+.pat-stealth-waiting { margin-bottom: 0.22rem; min-height: 1.95rem; }
+.pat-stealth-waiting-item img:first-child {
+  width: 1.82rem; height: 1.82rem; flex-basis: 1.82rem;
+}
+.pat-stealth-waiting-item { min-height: 1.9rem; }
+.pat-phase--aliados {
+  --pat-phase-accent: #78b5e8;
+  --pat-phase-wash: rgba(74, 130, 173, 0.12);
+  --pat-phase-border: rgba(93, 157, 207, 0.78);
+}
+.pat-phase--inimigos {
+  --pat-phase-accent: #e27b73;
+  --pat-phase-wash: rgba(163, 74, 67, 0.12);
+  --pat-phase-border: rgba(194, 83, 75, 0.82);
+}
+.pat-phase--aliados,
+.pat-phase--inimigos {
+  border-color: var(--pat-phase-border);
+  box-shadow: inset 3px 0 var(--pat-phase-accent);
+}
+.pat-phase--aliados .pat-phase-heading,
+.pat-phase--inimigos .pat-phase-heading {
+  border-left: 2px solid var(--pat-phase-accent);
+  background: var(--pat-phase-wash);
+}
+.pat-phase--aliados.is-current,
+.pat-phase--inimigos.is-current {
+  border-color: var(--pat-phase-border);
+  box-shadow: inset 4px 0 var(--pat-phase-accent);
+}
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout,
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout:hover,
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even):not(.is-defeated):not(.is-hidden),
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even):not(.is-defeated):not(.is-hidden):hover {
+  border-color: rgba(220, 177, 72, 0.78);
+  background: rgba(144, 107, 30, 0.2);
+  opacity: 1;
+}
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout .pat-combatant-name { color: #e8c76c; }
+.pat-combatant.is-stealth .pat-stealth-bars {
+  padding-left: 3.23rem;
+  box-sizing: border-box;
+  gap: 0.1rem;
+}
+.pat-stealth-hideout-bar { min-height: 1.5rem; gap: 0.12rem; }
+.pat-stealth-die { width: 1.52rem; height: 1.52rem; flex-basis: 1.52rem; }
+.pat-stealth-die .op2-dado { width: 1.48rem; height: 1.48rem; }
+.pat-stealth-advances-bar { min-height: 1.32rem; gap: 0.14rem; }
+.pat-stealth-advance-segment {
+  width: 0.5rem; height: 0.5rem; flex-basis: 0.5rem; flex-shrink: 0; border-radius: 1px;
+}
+.pat-stealth-add {
+  width: 1.32rem; height: 1.32rem; flex-basis: 1.32rem;
+  border-color: rgba(180, 174, 170, 0.55);
+  background: rgba(0, 0, 0, 0.12);
+  color: rgba(238, 235, 232, 0.72);
+  font-size: 1.03rem; opacity: 0.74;
+}
+.pat-stealth-add:hover { opacity: 1; color: #fff; }
+.pat-stealth-name-alert { margin: 0; color: #e2b84d; font-size: 0.72rem; }
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  align-self: start; flex-direction: column; justify-content: flex-start;
+  gap: 0.08rem; min-width: 2rem; padding-top: 0.04rem;
+}
+.pat-stealth-acted-alert {
+  display: inline-grid; width: 1rem; height: 1rem; place-items: center;
+  flex: 0 0 1rem; line-height: 1;
+}
+.pat-stealth-prep-die {
+  width: 1.72rem; height: 1.72rem; font-size: 1rem; opacity: 0.88;
+}
+.pat-stealth-prep-die:hover { opacity: 1; }
+.pat-combatant.is-defeated .pat-stealth-name-alert { display: none; }
