@@ -120,9 +120,7 @@
                           {{/each}}
                         </span>
                       {{else if participant.canRollStealthHideout}}
-                        <button type="button" class="pat-stealth-prep-die" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo">
-                          <img src="icons/svg/d20-grey.svg" alt="" draggable="false">
-                        </button>
+                        <button type="button" class="combatant-control roll pat-stealth-prep-die" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo" style="--initiative-icon: url('{{@root.initiativeIcon.icon}}'); --initiative-icon-hover: url('{{@root.initiativeIcon.hover}}');"></button>
                       {{/if}}
                     {{/if}}
                   {{else}}
