@@ -1396,11 +1396,52 @@ function removeStealthTokenOverlay(token) {
 }
 
 const STEALTH_OP2_DICE_STYLE_CACHE = new Map();
+let STEALTH_OP2_DICE_BASE_SIZE_CACHE = null;
+
+function createStealthOp2DiceProbe(die = "d4") {
+  const holder = document.createElement("button");
+  holder.type = "button";
+  holder.className = "pat-stealth-die";
+  Object.assign(holder.style, {
+    position: "absolute",
+    left: "-10000px",
+    top: "-10000px",
+    visibility: "hidden",
+    pointerEvents: "none",
+    margin: "0"
+  });
+  const probe = document.createElement("span");
+  probe.className = "op2-dado op2-dado--" + String(die ?? "d4").toLowerCase();
+  holder.append(probe);
+  (document.querySelector(".op2") ?? document.body).append(holder);
+  return { holder, probe };
+}
+
+/** Exact rendered side length of the .op2-dado used inside a hideout row. */
+function stealthOp2DiceBaseSize() {
+  if (Number.isFinite(STEALTH_OP2_DICE_BASE_SIZE_CACHE)) {
+    return STEALTH_OP2_DICE_BASE_SIZE_CACHE;
+  }
+  let probeContext = null;
+  let size = 24;
+  try {
+    probeContext = createStealthOp2DiceProbe("d4");
+    const style = getComputedStyle(probeContext.probe);
+    const rect = probeContext.probe.getBoundingClientRect();
+    size = rect.width || Number.parseFloat(style.width) || 24;
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível medir o tamanho oficial do dado OP2; usando 24px.", error);
+  } finally {
+    probeContext?.holder.remove();
+  }
+  STEALTH_OP2_DICE_BASE_SIZE_CACHE = size;
+  return size;
+}
 
 /**
- * Read the actual OP2 .op2-dado CSS used by the character sheet and chat cards.
- * The game canvas is PIXI, so the span itself cannot be attached to a PIXI
- * container; its computed clip-path and typography are mirrored by PIXI.
+ * Read the actual OP2 .op2-dado CSS used by the hideout row.
+ * The probe has the same .pat-stealth-die parent as the real card, so its
+ * dimensions, clip-path and typography are identical to the interface dice.
  */
 function stealthOp2DiceStyle(die, size) {
   const key = String(die ?? "d4").toLowerCase();
@@ -1409,28 +1450,20 @@ function stealthOp2DiceStyle(die, size) {
   }
 
   let result = null;
-  let probe = null;
+  let probeContext = null;
   try {
-    const op2Root = document.querySelector(".op2") ?? document.body;
-    probe = document.createElement("span");
-    probe.className = "op2-dado op2-dado--" + key;
-    Object.assign(probe.style, {
-      position: "absolute",
-      left: "-10000px",
-      top: "-10000px",
-      visibility: "hidden",
-      pointerEvents: "none"
-    });
-    op2Root.append(probe);
+    probeContext = createStealthOp2DiceProbe(key);
+    const probe = probeContext.probe;
     const style = getComputedStyle(probe);
-    const baseWidth = Number.parseFloat(style.width) || 24;
+    const rect = probe.getBoundingClientRect();
+    const baseWidth = rect.width || Number.parseFloat(style.width) || 24;
     const scale = size / baseWidth;
     const clipPath = style.clipPath || style.webkitClipPath || "none";
-    const polygon = clipPath.match(/^polygon\((.*)\)$/i);
+    const polygon = clipPath.match(/^polygon\\((.*)\\)$/i);
     let points = null;
     if (polygon) {
       points = polygon[1].split(",").flatMap(point => {
-        const coordinates = point.trim().match(/-?\d*\.?\d+%?/g) ?? [];
+        const coordinates = point.trim().match(/-?\\d*\\.?\\d+%?/g) ?? [];
         if (coordinates.length < 2) return [];
         return coordinates.slice(0, 2).map(value => {
           const number = Number.parseFloat(value);
@@ -1448,12 +1481,13 @@ function stealthOp2DiceStyle(die, size) {
       color: style.color || "#ffffff",
       alignItems: style.alignItems || "center",
       paddingBottom: (Number.parseFloat(style.paddingBottom) || 0) * scale,
-      lineHeight: (Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) || 13.12) * scale
+      lineHeight: (Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) || 13.12) * scale,
+      boxWidth: baseWidth
     };
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível ler os estilos oficiais de dados do OP2; usando a geometria equivalente.", error);
   } finally {
-    probe?.remove();
+    probeContext?.holder.remove();
   }
 
   result ??= {
@@ -1465,7 +1499,8 @@ function stealthOp2DiceStyle(die, size) {
     color: "#ffffff",
     alignItems: key === "d4" ? "end" : "center",
     paddingBottom: key === "d4" ? size * 0.065 : 0,
-    lineHeight: size * 0.55
+    lineHeight: size * 0.55,
+    boxWidth: size
   };
   STEALTH_OP2_DICE_STYLE_CACHE.set(key, result);
   return result;
@@ -1489,11 +1524,11 @@ function stealthDiePolygon(dado, size, style = null) {
   return op2Style.points ?? stealthDiePolygonFallback(dado, size);
 }
 
-function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", index = -1, alert = false }) {
-  const size = alert ? 23 : 25;
+function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", index = -1, alert = false, size: requestedSize = null }) {
+  const size = Number(requestedSize) || (alert ? 23 : stealthOp2DiceBaseSize());
   const badge = new PIXI.Container();
   badge.eventMode = "none";
-  badge.position.set(index * (size + 3), 0);
+  badge.position.set(Math.max(0, index) * (size + 3), 0);
   badge.hitArea = new PIXI.Rectangle(0, 0, size, size);
 
   // Foundry v14 exposes the original Pixi drawing API as LegacyGraphics.
@@ -1585,21 +1620,23 @@ function renderStealthTokenOverlay(token) {
   overlay.name = "pat-stealth-hideout-overlay";
 
   if (!hideout.length) {
-    overlay.addChild(makeStealthTokenBadge(token, { text: "!", alert: true }));
+    overlay.addChild(makeStealthTokenBadge(token, { text: "!", alert: true, size: 23 }));
   } else {
+    const dieSize = stealthOp2DiceBaseSize();
     hideout.forEach((die, index) => {
       const dado = String(die.dado ?? "d4").toLowerCase();
       overlay.addChild(makeStealthTokenBadge(token, {
         text: Number(die.valor) || 0,
         die: dado,
         color: ownerColor,
-        index
+        index,
+        size: dieSize
       }));
     });
   }
 
   const count = Math.max(1, overlay.children.length);
-  const size = hideout.length ? 25 : 23;
+  const size = hideout.length ? stealthOp2DiceBaseSize() : 23;
   const totalWidth = count * size + Math.max(0, count - 1) * 3;
 
   // Handle clicks on the overlay as a whole. A Token may change how its
@@ -1667,7 +1704,7 @@ function refreshStealthTokenOverlayPosition(token) {
 
   const actor = token.actor;
   const hideout = stealthActorProgress(actor).hideout;
-  const size = hideout.length ? 25 : 23;
+  const size = hideout.length ? stealthOp2DiceBaseSize() : 23;
   const width = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
   const totalWidth = overlay.children.length * size + Math.max(0, overlay.children.length - 1) * 3;
 
