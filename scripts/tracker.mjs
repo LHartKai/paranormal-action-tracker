@@ -2396,6 +2396,33 @@ async function toggleNativeCombatActed(combat, combatantId) {
   scheduleTrackerRender(0);
 }
 
+async function startStealthActionScene(scene) {
+  if (!game.user?.isGM || scene?.type !== "cena-acao" || scene.system?.tipo !== "furtividade") {
+    return game.op2.iniciarCena(scene);
+  }
+
+  // OP2's iniciarCena initializes the entire furtividade object and clears
+  // preparation dice. Keep the pre-start test result, while allowing the system
+  // to reset advances and other encounter-scoped values as designed.
+  const preparedHideout = (scene.system.participantes ?? [])
+    .map(uuid => resolveActor(uuid, scene))
+    .filter(actor => actor?.type === "personagem")
+    .map(actor => ({
+      actor,
+      dice: foundry.utils.deepClone(actor.system?.estado?.furtividade?.esconderijo ?? []),
+      tested: Boolean(actor.system?.estado?.furtividade?.testou)
+    }));
+
+  const result = await game.op2.iniciarCena(scene);
+  await Promise.all(preparedHideout.map(({ actor, dice, tested }) =>
+    actor.update({
+      "system.estado.furtividade.esconderijo": dice,
+      "system.estado.furtividade.testou": tested
+    })
+  ));
+  return result;
+}
+
 async function startNativeCombat(combat) {
   if (!game.user?.isGM || !combat || combat.started) return;
   if (typeof combat.startCombat !== "function") {
@@ -2408,15 +2435,13 @@ async function startNativeCombat(combat) {
     const actors = [...(combat.combatants ?? [])]
       .map(combatant => combatant.actor)
       .filter(actor => actor?.type === "personagem");
+    // Preparation tests are valid for the encounter. Reset only round-scoped
+    // progress; never replace the whole state object or erase hideout dice.
     await Promise.all(actors.map(actor => actor.update({
-      "system.estado.furtividade": {
-        esconderijo: [],
-        testou: false,
-        avancos: 0,
-        usosEsconder: 0,
-        trilha: false,
-        esperando: false
-      }
+      "system.estado.furtividade.avancos": 0,
+      "system.estado.furtividade.usosEsconder": 0,
+      "system.estado.furtividade.trilha": false,
+      "system.estado.furtividade.esperando": false
     })));
     await combat.setFlag(MODULE_ID, "stealthCurrentPhase", "aliados");
     await combat.setFlag(MODULE_ID, "stealthPhaseRound", round);
@@ -4401,7 +4426,7 @@ export function registerTracker() {
                   scheduleTrackerRender(0);
                   ui.notifications.info("A Cena de Ação já está ativa.");
                 } else if (typeof game.op2?.iniciarCena === "function") {
-                  await game.op2.iniciarCena(selectedScene);
+                  await startStealthActionScene(selectedScene);
                   await selectedScene.setFlag(MODULE_ID, "preparedForRestart", false);
                   scheduleTrackerRender(0);
                 } else {
