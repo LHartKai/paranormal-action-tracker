@@ -798,7 +798,6 @@ async function pingParticipant(tracker, uuid, scene = null) {
   await canvas.ping(token.center);
 }
 
-
 async function openParticipantActorSheet(row) {
   if (!row) return;
   let document = null;
@@ -1351,7 +1350,6 @@ function nativeCombatPhaseLayout(combat) {
   return { round, phases, combatants };
 }
 
-
 function stealthDispositionPhase(combatant) {
   const dispositions = CONST.TOKEN_DISPOSITIONS ?? {};
   const token = combatant?.token;
@@ -1488,7 +1486,6 @@ function canViewStealthHideout(actor) {
   if (setting === "playerOwned") return Boolean(actor?.type === "personagem" && actor?.hasPlayerOwner);
   return true;
 }
-
 
 const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
@@ -2123,7 +2120,6 @@ function prepareNativeStealthContext(combat) {
   };
 }
 
-
 async function saveStealthSceneMove(scene, uuid, targetPhase, targetIndex = 0) {
   if (!game.user?.isGM || !scene || !(scene.system.participantes ?? []).includes(uuid)) return;
   if (!["aliados", "inimigos", "esperando"].includes(targetPhase)) return;
@@ -2661,47 +2657,6 @@ async function rollStealthHideoutForNpc(actor, { rapido = false } = {}) {
   scheduleTrackerRender(0);
   return dados;
 }
-
-function markStealthHideoutCardDiceAsAlreadyAnimated(message, data) {
-  const source = data && typeof data === "object" ? data : message?._source;
-  if (!source) return;
-
-  const flags = source.flags ?? message?.flags ?? {};
-  if (flags[SYSTEM_ID]?.tipo !== "vigilia") return;
-
-  const rolls = Array.isArray(source.rolls)
-    ? source.rolls
-    : Array.isArray(message?.rolls)
-      ? message.rolls
-      : [];
-  if (!rolls.length) return;
-
-  const title = game.i18n.localize("OP2.Furtividade.Teste");
-  const hideoutRoll = rolls.some(roll => {
-    const options = roll?.options ?? roll?._source?.options ?? {};
-    return options.rotulo === title;
-  });
-  const content = String(source.content ?? message?.content ?? "");
-  const legacyCardMatch = content.includes("op2-card") && content.includes(title);
-  if (!hideoutRoll && !legacyCardMatch) return;
-
-  // rolarTeste(..., { semCard: true }) already calls dice3d.showForRoll().
-  // The follow-up cardVigilia includes that same Roll, so DSN must not replay it.
-  // In Foundry v14, preCreate hooks must modify the pending Document with
-  // updateSource(); mutating only the raw data argument does not reliably persist.
-  const diceSoNiceFlags = {
-    ...(flags["dice-so-nice"] ?? {}),
-    skip: true
-  };
-  if (typeof message?.updateSource === "function") {
-    message.updateSource({ "flags.dice-so-nice": diceSoNiceFlags });
-  } else {
-    source.flags ??= {};
-    source.flags["dice-so-nice"] = diceSoNiceFlags;
-  }
-}
-
-Hooks.on("preCreateChatMessage", markStealthHideoutCardDiceAsAlreadyAnimated);
 
 async function rollStealthHideout(actor, { rapido = false } = {}) {
   if (!actor || stealthActorIsDefeated(actor) || (!game.user?.isGM && !actor.isOwner)) return;
@@ -4175,7 +4130,6 @@ function prepareContext(scene, combat) {
   };
 }
 
-
 async function saveMove(scene, payload, targetPhase, targetIndex) {
   if (scene?.system?.tipo === "furtividade") {
     return saveStealthSceneMove(scene, payload.uuid, targetPhase, targetIndex);
@@ -4296,7 +4250,6 @@ export function registerTracker() {
       }
     }
   }
-
 
   async function setCombatTrackerMode(_combat, mode, sourceTracker = null, event = null) {
     if (!game.user?.isGM || !["op2", "stealth", "native"].includes(mode)) return;
