@@ -142,47 +142,87 @@
 .pat-phase--distancia .pat-phase-heading { border-left: 2px solid var(--pat-phase-accent, #4a82ad); }
 .pat-phase--corpo .pat-phase-heading { border-left: 2px solid var(--pat-phase-accent, #a34a43); }
 
-.pat-phase-list { display: flex; flex-direction: column; gap: 4px; padding: 0 0.4rem 0.4rem; }
+.pat-phase-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding: 0.35rem 0.65rem 0.45rem;
+}
 .pat-phase + .pat-phase { margin-top: 0.4rem; }
 .pat-combatant {
-  min-height: 3.15rem;
-  gap: 0.4rem;
-  padding: 0.3rem 0.42rem;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  align-items: stretch;
+  column-gap: 0.42rem;
+  min-height: 4.15rem;
+  padding: 0.34rem 0.42rem;
   border: 1px solid transparent;
   border-radius: 2px;
   background: rgba(255, 255, 255, 0.035);
 }
+.pat-combatant[draggable="true"] { cursor: grab; }
+.pat-combatant[draggable="true"]:active { cursor: grabbing; }
+.pat-combatant-main {
+  display: grid;
+  min-width: 0;
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  grid-template-rows: minmax(2.75rem, auto) auto;
+  align-items: center;
+  column-gap: 0.48rem;
+  row-gap: 0.08rem;
+}
 .pat-phase-list > .pat-combatant:nth-of-type(even) {
   background: rgba(255, 255, 255, 0.055);
 }
-.pat-combatant-drag-region {
-  display: flex;
-  min-width: 0;
-  min-height: 100%;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 0.48rem;
-  align-self: stretch;
-}
-.pat-combatant-drag-region[draggable="true"] { cursor: grab; }
-.pat-combatant-drag-region[draggable="true"]:active { cursor: grabbing; }
-.pat-combatant-drag-region[draggable="true"] .pat-drag-handle { cursor: inherit; }
 .pat-combatant:hover { border-color: var(--color-border-light-2, #65585a); background: rgba(255, 255, 255, 0.07); }
 .pat-combatant.is-dragging { opacity: 0.38; }
 .pat-drag-handle { width: 0.65rem; color: var(--color-text-light-5, #888); font-size: 0.78rem; text-align: center; }
 .pat-drag-spacer { width: 0.55rem; }
 .pat-combatant-image {
+  display: block;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  width: 2.75rem;
+  height: 2.75rem;
   flex: 0 0 auto;
-  width: 2.5rem;
-  height: 2.5rem;
-  border: 1px solid var(--color-border-light-2, #65585a);
-  border-radius: 2px;
-  object-fit: cover;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  object-fit: contain;
+  cursor: pointer;
 }
-.pat-combatant-info { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 0.08rem; }
-.pat-combatant-name { overflow: hidden; color: var(--color-text-light-1, #eee); font-size: 0.92rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.pat-combatant-status { overflow: hidden; color: var(--color-text-light-5, #aaa); font-size: 0.76rem; text-overflow: ellipsis; white-space: nowrap; }
-.pat-combatant-status.has-detail { color: #c5a6a4; }
+.pat-combatant-info {
+  display: flex;
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  flex-direction: column;
+  gap: 0.08rem;
+}
+.pat-combatant-controls {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  justify-self: start;
+  margin-left: 0;
+}
+.pat-combatant-name {
+  overflow: visible;
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .pat-phase-empty { padding: 0.62rem 0.4rem; color: var(--color-text-light-5, #999); font-size: 0.72rem; font-style: italic; text-align: center; }
 .pat-drop-hint { display: none; min-height: 1.85rem; align-items: center; justify-content: center; gap: 0.35rem; margin-top: 0.12rem; border: 1px dashed transparent; border-radius: 2px; color: var(--color-text-light-5, #999); font-size: 0.68rem; }
 .pat-phase.is-drop-target {
@@ -275,8 +315,8 @@
 
 /* Compact action, visibility and defeated controls inspired by the native tracker. */
 .pat-combatant {
-  gap: 0.48rem;
-  min-height: 3.9rem;
+  gap: 0.08rem 0.42rem;
+  min-height: 4.15rem;
 }
 .pat-combatant.is-defeated {
   border-color: rgba(190, 72, 78, 0.62);
@@ -307,19 +347,28 @@
   background: rgba(115, 91, 54, 0.19);
 }
 .pat-combatant-info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
   gap: 0.08rem;
 }
 .pat-combatant-controls {
-  display: inline-flex;
-  flex: 0 0 auto;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  justify-self: stretch;
   align-items: center;
-  gap: 0.14rem;
-  margin-left: auto;
+  gap: 0.12rem;
+  flex-wrap: nowrap;
 }
 .pat-combatant-control {
   display: inline-grid;
-  width: 1.55rem;
-  height: 1.8rem;
+  width: 1.42rem;
+  height: 1.38rem;
   flex: 0 0 auto;
   place-items: center;
   padding: 0;
@@ -327,7 +376,7 @@
   border-radius: 2px;
   background: transparent;
   color: var(--color-text-light-5, #888);
-  font-size: 0.82rem;
+  font-size: 0.77rem;
   cursor: pointer;
 }
 .pat-combatant-control:hover {
@@ -335,34 +384,160 @@
   background: rgba(255, 255, 255, 0.08);
   color: var(--color-text-light-1, #eee);
 }
-.pat-combatant-control.is-acted { color: #76bd8d; }
 .pat-combatant-control.is-hidden { color: #d6ad72; }
 .pat-combatant-control.is-defeated { color: #dc7777; }
 .pat-combatant-controls--readonly {
-  gap: 0.3rem;
-  padding: 0 0.18rem;
+  gap: 0.22rem;
+  padding: 0;
   font-size: 0.7rem;
 }
 .pat-readonly-acted { color: #76bd8d; }
 .pat-readonly-hidden { color: #d6ad72; }
 .pat-readonly-defeated { color: #dc7777; }
+
+.pat-combatant-effects-area {
+  position: relative;
+  display: flex;
+  width: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.18rem;
+}
 .pat-combatant-effects {
   display: flex;
-  min-height: 1rem;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
   align-items: center;
+  flex-direction: row-reverse;
+  justify-content: flex-start;
   gap: 2px;
-  margin-top: 2px;
+  overflow: visible;
+}
+.pat-effect-icon[hidden] {
+  display: none !important;
+}
+.pat-effect-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 0.88rem;
+  height: 0.88rem;
+  flex: 0 0 0.88rem;
+  align-items: center;
+  justify-content: center;
 }
 .pat-effect-icon {
   display: block;
-  width: 0.9rem;
-  height: 0.9rem;
+  width: 0.88rem;
+  height: 0.88rem;
   flex: 0 0 auto;
   border: 0;
   border-radius: 1px;
   object-fit: contain;
   opacity: 0.9;
+}
+.pat-effects-overflow {
+  position: relative;
+  flex: 0 0 auto;
+}
+.pat-effects-overflow[hidden] {
+  display: none !important;
+}
+.pat-effects-overflow-trigger {
+  display: inline-grid;
+  min-width: 1.48rem;
+  height: 1.38rem;
+  place-items: center;
+  padding: 0 0.22rem;
+  border: 1px solid var(--color-border-light-2, #65585a);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  list-style: none;
+}
+.pat-effects-overflow-trigger::-webkit-details-marker { display: none; }
+.pat-effects-overflow-trigger:hover,
+.pat-effects-overflow[open] > .pat-effects-overflow-trigger {
+  border-color: #a94a50;
+  background: rgba(130, 38, 46, 0.28);
+  color: #fff;
+}
+.pat-effects-overflow-menu {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  z-index: 75;
+  display: flex;
+  width: max-content;
+  min-width: 10.5rem;
+  max-width: min(17rem, calc(100vw - 1.5rem));
+  max-height: min(15rem, calc(100vh - 2rem));
+  max-height: min(15rem, calc(100dvh - 2rem));
+  flex-direction: column;
+  gap: 0.15rem;
+  overflow: auto;
+  padding: 0.28rem;
+  border: 1px solid var(--color-border-light-2, #65585a);
+  border-radius: 4px;
+  background: var(--color-cool-5, #19171d);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+.pat-effects-overflow-item {
+  display: flex;
+  min-height: 1.7rem;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.2rem 0.35rem;
+  border-radius: 2px;
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.72rem;
+  line-height: 1.25;
+}
+.pat-effects-overflow-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.pat-effects-overflow-item .pat-effect-icon-wrap {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 1rem;
+}
+.pat-effects-overflow-item .pat-effect-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.pat-combatant-acted-area {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  align-items: center;
+  justify-content: center;
+}
+.pat-combatant-acted-control {
+  display: inline-grid;
+  width: 2rem;
+  height: 2.3rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--color-text-light-5, #888);
+  font-size: 1.28rem;
+  cursor: pointer;
+}
+.pat-combatant-acted-control:hover {
+  border-color: var(--color-border-light-2, #65585a);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--color-text-light-1, #eee);
+}
+.pat-combatant-acted-control.is-acted {
+  color: #76bd8d;
 }
 .pat-combatant-status.has-detail { color: #c5a6a4; }
 /* The CombatTracker uses three ApplicationV2 PARTS.
@@ -586,10 +761,10 @@
   }
 }
 
-/* Foundry's fixed context menus are clamped to the actual viewport in JS.
-   These CSS limits are the fallback for first paint and narrow sidebars. */
+/* Foundry owns menu positioning; these CSS limits keep the first layout within the viewport. */
 .pat-combat-header-menu,
-.pat-combatant-context-menu {
+.pat-combatant-context-menu,
+.pat-tracker-mode-menu {
   box-sizing: border-box;
   width: max-content;
   max-width: min(18rem, calc(100vw - 1rem));
@@ -745,13 +920,6 @@
   min-width: 0;
   box-sizing: border-box;
   flex: 0 0 auto;
-}
-.pat-combatant-drag-region {
-  gap: 0.42rem;
-  cursor: grab;
-}
-.pat-combatant-drag-region[draggable="true"]:active {
-  cursor: grabbing;
 }
 .pat-drag-handle,
 .pat-drag-spacer {
@@ -1127,4 +1295,1015 @@
   .pat-combat-selector-row {
     padding-right: 1.87rem;
   }
+}
+
+
+/* Shared icon-only tracker switch: OP2 header and native Foundry layout. */
+.pat-header-controls .pat-mode-button {
+  width: 1.75rem;
+  min-width: 1.75rem;
+  max-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  max-height: 1.75rem;
+  flex: 0 0 1.75rem;
+  gap: 0;
+  padding: 0;
+}
+.pat-native-mode-switch {
+  justify-content: flex-end;
+  min-height: 0;
+}
+.pat-native-mode-switch .pat-switch-button {
+  display: inline-flex;
+  width: auto;
+  min-width: max-content;
+  max-width: 100%;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.18rem 0.52rem;
+  font-size: 0.73rem;
+  white-space: nowrap;
+}
+.pat-tracker-mode-menu {
+  z-index: 100;
+}
+
+
+/* Native tracker switch stays icon-only and sits immediately beside the gear. */
+.pat-native-tracker-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-inline-end: 0.2rem;
+}
+.pat-native-tracker-switch .pat-switch-button {
+  display: inline-grid;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  place-items: center;
+  gap: 0;
+  padding: 0;
+}
+
+/* The image preference occupies the unused row above Configure Carousel. */
+.pat-actor-folder-image-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 0.12rem;
+  margin: 0.45rem 0 0.55rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-left: 2px solid #9b3940;
+  border-radius: 3px;
+  background: rgba(91, 29, 35, 0.12);
+}
+.pat-actor-folder-image-setting > label {
+  font-weight: 600;
+}
+.pat-actor-folder-image-setting .form-fields {
+  justify-content: flex-end;
+}
+.pat-actor-folder-image-setting .hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.72rem;
+}
+
+
+@media (max-width: 340px) {
+  .pat-combatant {
+    column-gap: 0.24rem;
+    padding-inline: 0.28rem;
+  }
+  .pat-combatant-main {
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+  }
+  .pat-combatant-image {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .pat-combatant-acted-control {
+    width: 1.7rem;
+  }
+}
+
+
+/* Open the overflow list upward for the last rows in a phase to keep it visible. */
+.pat-phase-list > .pat-combatant:nth-last-of-type(-n+2) .pat-effects-overflow-menu {
+  top: auto;
+  bottom: calc(100% + 0.3rem);
+}
+
+
+/* Stealth tracker: the waiting strip is independent from the two turn phases. */
+.pat-stealth-waiting {
+  display: flex;
+  min-width: 0;
+  min-height: 2rem;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.18rem;
+  padding: 0.16rem 0.22rem;
+  border: 1px dotted var(--color-border-light-2, #655456);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+}
+.pat-stealth-waiting:empty::before { display: none; }
+.pat-stealth-waiting.is-drop-target {
+  outline: 2px dashed #82b9a0;
+  outline-offset: -3px;
+  background: rgba(44, 111, 77, 0.16);
+}
+.pat-stealth-waiting-item {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 1.72rem;
+  align-items: center;
+  gap: 0.12rem;
+  padding: 0.08rem 0.12rem;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: grab;
+}
+.pat-stealth-waiting-item:hover {
+  border-color: var(--color-border-light-2, #655456);
+  background: rgba(255, 255, 255, 0.06);
+}
+.pat-stealth-waiting-item img:first-child {
+  display: block;
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: 0 0 1.55rem;
+  object-fit: contain;
+}
+/* Compact conditions/effects strip with a readable hover/focus list. */
+.pat-stealth-waiting-status {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 0.08rem 0.1rem;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  color: var(--color-text-light-2, #ddd);
+  cursor: help;
+}
+.pat-stealth-waiting-status:hover,
+.pat-stealth-waiting-status:focus,
+.pat-stealth-waiting-status:focus-within {
+  z-index: 40;
+  border-color: var(--color-border-light-2, #655456);
+  background: rgba(0, 0, 0, 0.24);
+  outline: none;
+}
+.pat-stealth-waiting-status-icons {
+  display: inline-flex;
+  max-width: 5.5rem;
+  align-items: center;
+  gap: 0.12rem;
+  overflow: hidden;
+}
+.pat-stealth-waiting-status-icons img,
+.pat-stealth-waiting-status-icons i {
+  display: inline-grid;
+  width: 0.68rem;
+  height: 0.68rem;
+  flex: 0 0 0.68rem;
+  place-items: center;
+  object-fit: contain;
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.62rem;
+  line-height: 1;
+}
+.pat-stealth-waiting-status-popover {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 0.24rem);
+  left: 0;
+  display: none;
+  min-width: 9.5rem;
+  max-width: min(15rem, calc(100vw - 1rem));
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.42rem 0.5rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 3px;
+  background: var(--color-cool-5, #17151b);
+  color: var(--color-text-light-2, #ddd);
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.55);
+  font-size: 0.66rem;
+  line-height: 1.2;
+  white-space: normal;
+  pointer-events: none;
+}
+.pat-stealth-waiting-status:hover .pat-stealth-waiting-status-popover,
+.pat-stealth-waiting-status:focus .pat-stealth-waiting-status-popover,
+.pat-stealth-waiting-status:focus-within .pat-stealth-waiting-status-popover {
+  display: flex;
+}
+.pat-stealth-waiting-status-title {
+  padding-bottom: 0.22rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--color-text-light-4, #aaa);
+  font-size: 0.55rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.pat-stealth-waiting-status-entry {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.38rem;
+}
+.pat-stealth-waiting-status-entry img,
+.pat-stealth-waiting-status-entry i {
+  display: inline-grid;
+  width: 0.82rem;
+  height: 0.82rem;
+  flex: 0 0 0.82rem;
+  place-items: center;
+  object-fit: contain;
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.72rem;
+  line-height: 1;
+}
+.pat-stealth-waiting-status-entry > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pat-combatant.is-stealth {
+  min-height: 5.35rem;
+  grid-template-rows: auto auto;
+  row-gap: 0.22rem;
+}
+.pat-combatant.is-stealth .pat-combatant-main {
+  grid-row: 1;
+}
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  grid-row: 1;
+}
+.pat-combatant.is-stealth .pat-stealth-bars {
+  display: flex;
+  min-width: 0;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.14rem;
+  padding-left: 0.02rem;
+}
+.pat-stealth-bar {
+  display: flex;
+  min-width: 0;
+  min-height: 1.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.16rem;
+}
+.pat-stealth-die {
+  display: inline-grid;
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: 0 0 1.55rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.pat-stealth-die .op2-dado {
+  width: 1.48rem;
+  height: 1.48rem;
+  font-size: 0.8rem;
+}
+.pat-stealth-die .op2-dado--d4 { font-size: 0.72rem; }
+.pat-stealth-die:hover .op2-dado {
+  filter: brightness(1.22);
+}
+.pat-stealth-add {
+  display: inline-grid;
+  width: 1.48rem;
+  height: 1.48rem;
+  flex: 0 0 1.48rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--color-text-light-2, #ddd);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.pat-stealth-add:hover {
+  border-color: var(--pat-player-color, #b1a6a2);
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+.pat-stealth-empty-alert {
+  display: inline-grid;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: 0 0 1.35rem;
+  place-items: center;
+  color: #e2b84d;
+  font-size: 0.9rem;
+}
+.pat-stealth-advance-segment {
+  display: inline-block;
+  width: 0.72rem;
+  height: 1.22rem;
+  flex: 0 0 0.72rem;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--pat-player-color, #9b3d48) 75%, white 25%);
+  border-radius: 1px;
+  background: var(--pat-player-color, #9b3d48);
+  cursor: pointer;
+}
+.pat-stealth-advance-segment:hover {
+  filter: brightness(1.25);
+}
+.pat-stealth-name-alert {
+  margin-left: 0.16rem;
+  color: #e2b84d;
+  font-size: 0.72rem;
+}
+.pat-combatant.is-stealth-no-hideout {
+  border-color: rgba(220, 177, 72, 0.78);
+  background: rgba(144, 107, 30, 0.2);
+  opacity: 1;
+}
+.pat-combatant.is-stealth-no-hideout .pat-combatant-name {
+  color: #e8c76c;
+}
+.pat-combatant.is-stealth-ready {
+  border-color: rgba(101, 184, 133, 0.8);
+  background: rgba(43, 116, 74, 0.2);
+  opacity: 1;
+}
+.pat-combatant.is-stealth-ready .pat-combatant-name {
+  color: #91d5a8;
+}
+.pat-combatant.is-stealth-no-hideout.is-stealth-ready {
+  border-color: rgba(220, 177, 72, 0.78);
+  background: rgba(144, 107, 30, 0.2);
+}
+
+
+.pat-stealth-prep-die {
+  display: inline-grid;
+  width: 2rem;
+  height: 2.3rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(194, 160, 112, 0.48);
+  border-radius: 3px;
+  background: rgba(119, 84, 44, 0.17);
+  color: #e7c778;
+  font-size: 1.14rem;
+  cursor: pointer;
+}
+.pat-stealth-prep-die:hover {
+  border-color: #e7c778;
+  background: rgba(119, 84, 44, 0.3);
+  color: #ffe5a4;
+}
+
+
+/* Stealth tracker refinements from the in-client layout review. */
+.pat-stealth-waiting { margin-bottom: 0.22rem; min-height: 1.95rem; }
+.pat-stealth-waiting-item img:first-child {
+  width: 1.82rem; height: 1.82rem; flex-basis: 1.82rem;
+}
+.pat-stealth-waiting-item { min-height: 1.9rem; }
+.pat-phase--aliados {
+  --pat-phase-accent: #78b5e8;
+  --pat-phase-wash: rgba(74, 130, 173, 0.12);
+  --pat-phase-border: rgba(93, 157, 207, 0.78);
+}
+.pat-phase--inimigos {
+  --pat-phase-accent: #e27b73;
+  --pat-phase-wash: rgba(163, 74, 67, 0.12);
+  --pat-phase-border: rgba(194, 83, 75, 0.82);
+}
+.pat-phase--aliados,
+.pat-phase--inimigos {
+  border-color: var(--pat-phase-border);
+  box-shadow: inset 3px 0 var(--pat-phase-accent);
+}
+.pat-phase--aliados .pat-phase-heading,
+.pat-phase--inimigos .pat-phase-heading {
+  border-left: 2px solid var(--pat-phase-accent);
+  background: var(--pat-phase-wash);
+}
+.pat-phase--aliados.is-current,
+.pat-phase--inimigos.is-current {
+  border-color: var(--pat-phase-border);
+  box-shadow: inset 4px 0 var(--pat-phase-accent);
+}
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout,
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout:hover,
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even):not(.is-defeated):not(.is-hidden),
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even):not(.is-defeated):not(.is-hidden):hover {
+  border-color: rgba(220, 177, 72, 0.78);
+  background: rgba(144, 107, 30, 0.2);
+  opacity: 1;
+}
+.pat-phase-list > .pat-combatant.is-stealth-no-hideout .pat-combatant-name { color: #e8c76c; }
+.pat-combatant.is-stealth .pat-stealth-bars {
+  padding-left: 3.23rem;
+  box-sizing: border-box;
+  gap: 0.1rem;
+}
+.pat-stealth-hideout-bar { min-height: 1.5rem; gap: 0.12rem; }
+.pat-stealth-die { width: 1.52rem; height: 1.52rem; flex-basis: 1.52rem; }
+.pat-stealth-die .op2-dado { width: 1.48rem; height: 1.48rem; }
+.pat-stealth-advances-bar { min-height: 1.32rem; gap: 0.14rem; }
+.pat-stealth-advance-segment {
+  width: 0.5rem; height: 0.5rem; flex-basis: 0.5rem; flex-shrink: 0; border-radius: 1px;
+}
+.pat-stealth-add {
+  width: 1.32rem; height: 1.32rem; flex-basis: 1.32rem;
+  border-color: rgba(180, 174, 170, 0.55);
+  background: rgba(0, 0, 0, 0.12);
+  color: rgba(238, 235, 232, 0.72);
+  font-size: 1.03rem; opacity: 0.74;
+}
+.pat-stealth-add:hover { opacity: 1; color: #fff; }
+.pat-stealth-name-alert { margin: 0; color: #e2b84d; font-size: 0.72rem; }
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  align-self: center;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.08rem;
+  min-width: 2rem;
+  padding-top: 0;
+}
+.pat-stealth-acted-alert {
+  display: inline-grid; width: 1rem; height: 1rem; place-items: center;
+  flex: 0 0 1rem; line-height: 1;
+}
+.pat-stealth-prep-die {
+  display: inline-grid;
+  width: 1.72rem;
+  height: 1.72rem;
+  flex: 0 0 1.72rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-image: var(--initiative-icon, url("icons/svg/d20-grey.svg"));
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 1.42rem 1.42rem;
+  opacity: 0.9;
+  cursor: pointer;
+}
+.pat-stealth-prep-die:hover {
+  background-image: var(--initiative-icon-hover, var(--initiative-icon, url("icons/svg/d20-grey.svg")));
+  opacity: 1;
+  filter: brightness(1.25);
+}
+.pat-stealth-prep-results {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 1.72rem;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  gap: 0.12rem;
+}
+.pat-stealth-prep-result {
+  display: inline-grid;
+  width: 1.48rem;
+  height: 1.48rem;
+  flex: 0 0 1.48rem;
+  place-items: center;
+  align-items: center;
+  padding: 0;
+  font-size: 0.78rem;
+  line-height: 1;
+  text-align: center;
+}
+.pat-stealth-prep-result .op2-dado__texto {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: 1;
+  text-align: center;
+}
+.pat-stealth-prep-result.op2-dado--d4 {
+  align-items: center;
+  padding-bottom: 0;
+}
+.pat-stealth-advance-segment {
+  width: 0.52rem;
+  height: 0.52rem;
+  flex: 0 0 0.52rem;
+  min-width: 0.52rem;
+  min-height: 0.52rem;
+  border-radius: 1px;
+}
+.pat-stealth-add {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: 0 0 1.05rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(245, 243, 240, 0.9);
+  font-size: 1.45rem;
+  font-weight: 400;
+  line-height: 0.8;
+  opacity: 1;
+}
+.pat-stealth-add:hover {
+  border: 0;
+  background: transparent;
+  color: #fff;
+  transform: scale(1.08);
+}
+.pat-combatant.is-defeated .pat-stealth-name-alert { display: none; }
+
+
+/* Stealth advances: broad vertical hit targets, with a clear bar as the visual segment. */
+.pat-stealth-advances-bar {
+  min-height: 1.45rem;
+  align-items: center;
+  gap: 0.08rem;
+}
+.pat-stealth-advance-segment {
+  position: relative;
+  display: inline-flex;
+  width: 1.05rem;
+  min-width: 1.05rem;
+  height: 1.4rem;
+  min-height: 1.4rem;
+  flex: 0 0 1.05rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.pat-stealth-advance-segment::before {
+  display: block;
+  width: 0.54rem;
+  height: 0.88rem;
+  border: 1px solid color-mix(in srgb, var(--pat-player-color, #9b3d48) 75%, white 25%);
+  border-radius: 1px;
+  background: var(--pat-player-color, #9b3d48);
+  content: "";
+  transition: filter 100ms ease, transform 100ms ease;
+}
+.pat-stealth-advance-segment:hover::before,
+.pat-stealth-advance-segment:focus-visible::before {
+  filter: brightness(1.28);
+  transform: scaleX(1.08);
+}
+.pat-stealth-advance-segment:focus-visible {
+  outline: 1px solid var(--color-text-light-2, #ddd);
+  outline-offset: -1px;
+}
+
+
+/* Waiting conditions: one discreet horizontal strip beside the portrait. */
+.pat-stealth-waiting-item {
+  flex-wrap: nowrap;
+}
+.pat-stealth-waiting-status {
+  align-self: center;
+  height: 0.62rem;
+  min-height: 0;
+  max-width: calc(100% - 1.95rem);
+  flex: 0 1 auto;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  white-space: nowrap;
+}
+.pat-stealth-waiting-status-icons {
+  display: inline-flex;
+  width: 0.52rem;
+  max-width: 0.52rem;
+  max-height: 1.65rem;
+  flex: 0 0 0.52rem;
+  flex-flow: column nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.065rem;
+  overflow: hidden;
+}
+.pat-stealth-waiting-status-icons img,
+.pat-stealth-waiting-status-icons i {
+  display: block;
+  width: 0.5rem;
+  height: 0.5rem;
+  min-width: 0.5rem;
+  min-height: 0.5rem;
+  flex: 0 0 0.5rem;
+  font-size: 0.46rem;
+  line-height: 0.5rem;
+}
+.pat-stealth-waiting-status:hover,
+.pat-stealth-waiting-status:focus,
+.pat-stealth-waiting-status:focus-within {
+  border-color: transparent;
+  background: transparent;
+}
+
+
+/* The bar stays a 0.52rem square; only its transparent button hit box grows. */
+.pat-stealth-advances-bar {
+  min-height: 1.3rem;
+  align-items: center;
+  gap: 0.04rem;
+}
+.pat-stealth-advance-segment {
+  position: relative;
+  display: inline-flex;
+  width: 1.05rem;
+  min-width: 1.05rem;
+  height: 1.3rem;
+  min-height: 1.3rem;
+  flex: 0 0 1.05rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.pat-stealth-advance-segment::before {
+  display: block;
+  width: 0.52rem;
+  height: 0.52rem;
+  flex: 0 0 0.52rem;
+  border: 1px solid color-mix(in srgb, var(--pat-player-color, #9b3d48) 75%, white 25%);
+  border-radius: 1px;
+  background: var(--pat-player-color, #9b3d48);
+  content: "";
+  transition: filter 100ms ease;
+}
+.pat-stealth-advance-segment:hover::before,
+.pat-stealth-advance-segment:focus-visible::before {
+  filter: brightness(1.25);
+}
+.pat-stealth-advance-segment:focus-visible {
+  outline: 1px solid var(--color-text-light-2, #ddd);
+  outline-offset: -1px;
+}
+
+/* Restore stealth phase/card dimensions to the shared combat tracker scale. */
+.pat-phase--aliados .pat-phase-list,
+.pat-phase--inimigos .pat-phase-list {
+  gap: 0.28rem;
+  padding: 0.35rem 0.65rem 0.45rem;
+}
+.pat-phase--aliados .pat-combatant,
+.pat-phase--inimigos .pat-combatant {
+  min-height: 4.15rem;
+  padding: 0.34rem 0.42rem;
+}
+.pat-combatant.is-stealth {
+  min-height: 5.35rem;
+  grid-template-rows: auto auto;
+  row-gap: 0.02rem;
+}
+.pat-combatant.is-stealth .pat-combatant-main {
+  grid-column: 1;
+  grid-row: 1;
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  grid-template-rows: minmax(2.75rem, auto) auto;
+  column-gap: 0.48rem;
+  row-gap: 0.02rem;
+}
+.pat-combatant.is-stealth .pat-combatant-image {
+  position: absolute;
+  left: 0.42rem;
+  top: 50%;
+  width: 2.75rem;
+  height: 2.75rem;
+  transform: translateY(-50%);
+}
+.pat-combatant.is-stealth .pat-combatant-info {
+  align-self: end;
+  gap: 0.08rem;
+}
+.pat-combatant.is-stealth .pat-combatant-controls {
+  align-self: start;
+  gap: 0.12rem;
+}
+.pat-combatant.is-stealth .pat-combatant-control {
+  width: 1.42rem;
+  height: 1.38rem;
+  font-size: 0.77rem;
+}
+.pat-combatant.is-stealth .pat-combatant-effects-area {
+  gap: 0.18rem;
+}
+.pat-combatant.is-stealth .pat-effect-icon-wrap,
+.pat-combatant.is-stealth .pat-effect-icon {
+  width: 0.88rem;
+  height: 0.88rem;
+  flex-basis: 0.88rem;
+}
+
+/* The right action column spans the complete card; the check stays centered.
+   The warning shares that column but is aligned with the actor-name row. */
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  position: relative;
+  display: block;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 2rem;
+  padding: 0;
+}
+.pat-combatant.is-stealth .pat-combatant-acted-control,
+.pat-combatant.is-stealth .pat-readonly-acted {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.pat-combatant.is-stealth .pat-stealth-acted-alert {
+  position: absolute;
+  top: 1.7rem;
+  left: 50%;
+  width: 1rem;
+  height: 1rem;
+  transform: translateX(-50%);
+  z-index: 2;
+}
+
+/* Keep combat-sized hide/ping/defeat/effect controls; the avatar is reserved
+   at the left and both stealth data rows begin after it. */
+.pat-combatant.is-stealth .pat-stealth-bars {
+  display: flex;
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  padding-left: 3.23rem;
+  box-sizing: border-box;
+}
+.pat-combatant.is-stealth .pat-stealth-hideout-bar {
+  min-height: 1.5rem;
+  gap: 0.12rem;
+}
+.pat-combatant.is-stealth .pat-stealth-die {
+  width: 1.52rem;
+  height: 1.52rem;
+  flex-basis: 1.52rem;
+}
+.pat-combatant.is-stealth .pat-stealth-die .op2-dado {
+  width: 1.48rem;
+  height: 1.48rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advances-bar {
+  min-height: 1.3rem;
+  height: 1.3rem;
+  margin-top: -0.1rem;
+  gap: 0;
+  align-items: center;
+}
+
+/* Narrow segment gaps while preserving the small square itself. The button
+   hit target is wider/taller than its visible 0.52rem marker. */
+.pat-combatant.is-stealth .pat-stealth-advance-segment {
+  width: 0.68rem;
+  min-width: 0.68rem;
+  height: 1.3rem;
+  min-height: 1.3rem;
+  flex: 0 0 0.68rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advance-segment::before {
+  width: 0.52rem;
+  height: 0.52rem;
+  flex: 0 0 0.52rem;
+}
+
+/* The plus controls use the same resting grey as hide/defeat controls. */
+.pat-combatant.is-stealth .pat-stealth-add {
+  color: var(--color-text-light-5, #888);
+  opacity: 1;
+}
+.pat-combatant.is-stealth .pat-stealth-add:hover,
+.pat-combatant.is-stealth .pat-stealth-add:focus-visible {
+  color: var(--color-text-light-1, #eee);
+  opacity: 1;
+}
+
+/* Render the configured native initiative icon inside the pre-start button. */
+.pat-stealth-prep-die {
+  display: inline-grid;
+  width: 1.72rem;
+  height: 1.72rem;
+  flex: 0 0 1.72rem;
+  place-items: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.pat-stealth-prep-die .pat-stealth-prep-die-icon {
+  display: block;
+  width: 1.42rem;
+  height: 1.42rem;
+  object-fit: contain;
+}
+.pat-stealth-prep-die .pat-stealth-prep-die-icon--hover {
+  display: none;
+}
+.pat-stealth-prep-die:hover .pat-stealth-prep-die-icon:not(.pat-stealth-prep-die-icon--hover) {
+  display: none;
+}
+.pat-stealth-prep-die:hover .pat-stealth-prep-die-icon--hover {
+  display: block;
+}
+
+/* Restore the larger waiting strip and participant portraits. */
+.pat-stealth-waiting {
+  min-height: 1.95rem;
+  margin-bottom: 0.22rem;
+  padding: 0.16rem 0.22rem;
+}
+.pat-stealth-waiting-item {
+  min-height: 1.9rem;
+  gap: 0.12rem;
+  padding: 0.08rem 0.12rem;
+}
+.pat-stealth-waiting-item img:first-child {
+  width: 1.82rem;
+  height: 1.82rem;
+  flex-basis: 1.82rem;
+}
+
+
+/* Fine vertical rhythm requested after restoring combat-tracker dimensions. */
+.pat-combatant.is-stealth .pat-combatant-main {
+  grid-template-rows: minmax(1.375rem, auto) auto;
+}
+.pat-combatant.is-stealth .pat-stealth-bars {
+  margin-top: -0.25rem;
+  padding-bottom: 0.15rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advances-bar {
+  margin-top: -0.35rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advance-segment {
+  width: 0.62rem;
+  min-width: 0.62rem;
+  flex-basis: 0.62rem;
+}
+.pat-stealth-waiting {
+  margin-bottom: calc(0.22rem + 3px);
+}
+
+/* Center both the pre-start native initiative icon and rolled results in the
+   same action column as the portrait/check; only the pre-start icon grows. */
+.pat-combatant.is-stealth .pat-stealth-prep-die,
+.pat-combatant.is-stealth .pat-stealth-prep-results {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.pat-combatant.is-stealth .pat-stealth-prep-die {
+  width: 1.92rem;
+  height: 1.92rem;
+  flex: 0 0 1.92rem;
+}
+.pat-combatant.is-stealth .pat-stealth-prep-die .pat-stealth-prep-die-icon {
+  width: 1.72rem;
+  height: 1.72rem;
+}
+
+
+/* Keep the combat tracker portrait's exact horizontal anchor, but center it
+   vertically against the full stealth card (including the lower data bars). */
+.pat-combatant.is-stealth .pat-combatant-image {
+  position: absolute;
+  left: 0.42rem;
+  top: 50%;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: start;
+  transform: translateY(-50%);
+}
+
+/* Keep the warning in the acted column (same x-axis as the check), but align
+   it to the actor-name row using the same first-row grid sizing as combat. */
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  position: relative;
+  display: block;
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 2rem;
+  padding: 0;
+}
+/* The alert is centered in the first grid row (the actor-name row), while the
+   check is centered against the full card. These are separate absolute anchors
+   inside the same right-hand action column, so they cannot overlap. */
+.pat-combatant.is-stealth .pat-stealth-acted-alert {
+  position: absolute;
+  top: 1.375rem;
+  left: 50%;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+.pat-combatant.is-stealth .pat-combatant-acted-control,
+.pat-combatant.is-stealth .pat-readonly-acted {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  transform: translate(-50%, -50%);
+}
+
+/* Foundry's global button focus styles were drawing a large frame around +.
+   Keep the normal hit area, remove the outer focus/active box and use a small
+   inset indicator only for keyboard navigation. */
+.pat-combatant.is-stealth .pat-stealth-add,
+.pat-combatant.is-stealth .pat-stealth-add:hover,
+.pat-combatant.is-stealth .pat-stealth-add:active,
+.pat-combatant.is-stealth .pat-stealth-add:focus {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent;
+  transform: none;
+}
+.pat-combatant.is-stealth .pat-stealth-add:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.pat-combatant.is-stealth .pat-stealth-add:focus-visible {
+  outline: 1px solid rgba(220, 213, 203, 0.72) !important;
+  outline-offset: -4px;
+  box-shadow: none !important;
+  border-radius: 2px;
+}
+
+
+/* Before stealth starts, stack the rolled hideout dice vertically in the
+   action column instead of laying them out side by side. */
+.pat-combatant.is-stealth .pat-stealth-prep-results {
+  display: flex;
+  width: 1.72rem;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+}
+.pat-combatant.is-stealth .pat-stealth-prep-result {
+  flex: 0 0 1.48rem;
+  align-self: center;
+}
+
+/* Slightly enlarge the pre-stealth hideout-roll initiative icon. */
+.pat-combatant.is-stealth .pat-stealth-prep-die {
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: 0 0 2.1rem;
+}
+.pat-combatant.is-stealth .pat-stealth-prep-die .pat-stealth-prep-die-icon {
+  width: 1.9rem;
+  height: 1.9rem;
 }

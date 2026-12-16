@@ -1,14 +1,14 @@
 <footer class="pat-footer">
   {{#if hasScene}}
     {{#if isCombatStarted}}
-      <div class="pat-round-controls" role="group" aria-label="Controles do combate">
+      <div class="pat-round-controls" role="group" aria-label="{{#if isStealth}}Controles da Furtividade{{else}}Controles do combate{{/if}}">
         <button type="button" class="pat-round-control" data-pat-action="previous-round" title="Rodada anterior" aria-label="Rodada anterior" {{#unless canControl}}disabled{{/unless}}>
           <i class="fa-solid fa-backward-step"></i>
         </button>
         <button type="button" class="pat-round-control" data-pat-action="previous-phase" title="Fase anterior" aria-label="Fase anterior" {{#unless canControl}}disabled{{/unless}}>
           <i class="fa-solid fa-backward"></i>
         </button>
-        <button type="button" class="pat-round-control pat-round-control--end" data-pat-action="end-combat" title="Encerrar combate" aria-label="Encerrar combate" {{#unless canControl}}disabled{{/unless}}>
+        <button type="button" class="pat-round-control pat-round-control--end" data-pat-action="end-combat" title="{{#if isStealth}}Encerrar Furtividade{{else}}Encerrar combate{{/if}}" aria-label="{{#if isStealth}}Encerrar Furtividade{{else}}Encerrar combate{{/if}}" {{#unless canControl}}disabled{{/unless}}>
           <i class="fa-solid fa-stop"></i>
         </button>
         <button type="button" class="pat-round-control" data-pat-action="next-phase" title="Próxima fase" aria-label="Próxima fase" {{#unless canControl}}disabled{{/unless}}>
@@ -21,7 +21,7 @@
     {{else}}
       <button type="button" class="pat-advance-button" data-pat-action="start-combat" {{#unless canControl}}disabled{{/unless}}>
         <i class="fa-solid fa-swords"></i>
-        Iniciar combate
+        {{#if isStealth}}Iniciar Furtividade{{else}}Iniciar combate{{/if}}
       </button>
     {{/if}}
     {{#unless canControl}}

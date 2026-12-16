@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+      - new-trackers
+      - nao-aguento-mais
+      - furtividade-tracker
+      - "fix-*"
   pull_request:
     branches:
       - main

@@ -3,10 +3,31 @@ import {
 } from "./participant-states.mjs";
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
-let syncing = false;
+const ACTIVE_SCENE_TYPES = new Set();
+
+export function registerActionSceneLifecycle(type, adapter = {}) {
+  if (typeof type !== "string" || !type.trim()) {
+    throw new TypeError("O tipo da Cena de Ação precisa ser uma string não vazia.");
+  }
+  ACTIVE_SCENE_TYPES.add(type);
+}
+
+for (const type of ["combate", "perseguicao", "furtividade"]) {
+  registerActionSceneLifecycle(type);
+}
+
+export function hasActionSceneLifecycle(type) {
+  return ACTIVE_SCENE_TYPES.has(type);
+}
+
+function isPhaseClockMarker(combatant) {
+  return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
+    || combatant?.flags?.[MODULE_ID]?.phaseClockMarker === true;
+}
+
+let syncPromise = null;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
-const endingActionScenes = new WeakMap();
 
 const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
 
@@ -18,7 +39,6 @@ function installMirrorTurnEventGuard() {
     return false;
   }
   if (original[MIRROR_TURN_EVENT_GUARD]) return true;
-
   const guarded = function (...args) {
     const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
     // OP2 resolves actions simultaneously by phase, not by native Combat turns.
@@ -33,10 +53,13 @@ function installMirrorTurnEventGuard() {
   return true;
 }
 
+
+const endingActionScenes = new WeakMap();
+
 function activeActionScene() {
   return game.actors?.find(actor =>
     actor.type === "cena-acao" &&
-    actor.system?.tipo === "combate" &&
+    ACTIVE_SCENE_TYPES.has(actor.system?.tipo) &&
     actor.system?.ativa
   ) ?? null;
 }
@@ -134,10 +157,6 @@ async function deactivateMirrors(preserveScene = null) {
       continue;
     }
 
-    // system.op2.encerrarCenaAcao() only sets system.ativa=false; it does not
-    // call Combat.endCombat(). Delete the compatibility mirror entirely so
-    // the ended encounter disappears from both OP2 and the native tracker.
-    // A deliberate round-one rewind is preserved above by preparedForRestart.
     await deleteMirrorWithoutEndingScene(combat);
   }
 }
@@ -197,6 +216,7 @@ function installMirrorEndCombatSceneSync() {
     const sceneUuid = source === "action-scene-mirror"
       ? this.getFlag?.(MODULE_ID, "sourceSceneUuid") ?? this.flags?.[MODULE_ID]?.sourceSceneUuid
       : null;
+    const wasActive = Boolean(this.active);
     const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
     const result = await original.apply(this, args);
 
@@ -252,12 +272,8 @@ async function endActionSceneForDeletedMirror(combat) {
 }
 
 async function createMirror(scene, participantData) {
-  // Mirrors are unlinked by default, just like newly-created native Combats.
-  // Native CombatTracker can therefore list them from any viewed Scene. Token
-  // Combatants still retain their own Scene/Token references where available.
-  // The Combat document lifecycle runs before child Combatants can be relied on
-  // during _onCreate. Create the parent first (with turn events disabled only
-  // for this OP2 mirror), then explicitly create its embedded Combatants.
+  // The native Combat contains only real Action Scene participants. Each
+  // participant is an individual turn; phase names are never Combatants.
   const combat = await Combat.create({
     name: scene.name + " — OP2",
     type: "base",
@@ -326,14 +342,8 @@ export async function endActionSceneCombat(scene) {
  * The Action Scene remains authoritative; this is a compatibility mirror only.
  * Only the GM writes world-level Combat documents.
  */
-export async function syncCombatMirror() {
+async function syncCombatMirrorPass() {
   if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return null;
-  if (syncing) {
-    pending = true;
-    return;
-  }
-
-  syncing = true;
   try {
     const scene = activeActionScene();
     await deactivateMirrors(scene);
@@ -356,6 +366,9 @@ export async function syncCombatMirror() {
       data: combatantDataFor(scene, uuid, actor, round)
     }));
 
+    // Every participant is a real native Combatant and receives an individual
+    // turn in a Chase, regardless of Actor type or downed state.
+
     // Do not create an empty Combat. Empty encounters are not meaningful to
     // OP2 and can trigger Foundry's turn lifecycle with no current Combatant.
     if (!participantData.length) {
@@ -367,71 +380,78 @@ export async function syncCombatMirror() {
     if (!combat) {
       combat = await createMirror(scene, participantData);
       if (!combat) return;
-    } else {
-      // Older releases linked mirrors automatically to the canvas Scene.
-      // Migrate those legacy links once; after this marker is set, the native
-      // Link/Unlink Viewed Scene menu is fully user-controlled.
-      if (!combat.getFlag(MODULE_ID, "sceneLinkChoiceMade") && combat.scene) {
-        await combat.update({ scene: null });
-        await combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true);
-      }
-
-      const existing = [...combat.combatants];
-      const byUuid = new Map();
-      for (const combatant of existing) {
-        const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-        if (uuid) byUuid.set(uuid, combatant);
-      }
-
-      const wanted = new Set(participantUuids);
-      const stale = existing.filter(combatant => {
-        const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-        return uuid && !wanted.has(uuid);
-      });
-      if (stale.length) {
-        await combat.deleteEmbeddedDocuments("Combatant", stale.map(combatant => combatant.id));
-      }
-
-      const create = [];
-      const update = [];
-      for (const { uuid, data } of participantData) {
-        const current = byUuid.get(uuid);
-        if (!current) {
-          create.push(data);
-          continue;
-        }
-
-        // Build a sparse update only for fields that actually changed. Rewriting
-        // every Combatant on each Scene update causes unnecessary database work,
-        // hook cascades, and tracker refreshes.
-        const changes = { _id: current.id };
-        const compare = (field, value) => {
-          if (current[field] !== value) changes[field] = value;
-        };
-        compare("name", data.name);
-        compare("img", data.img);
-        compare("hidden", data.hidden);
-        compare("defeated", data.defeated);
-        compare("type", "base");
-        compare("actorId", data.actorId ?? null);
-        compare("tokenId", data.tokenId ?? null);
-        compare("sceneId", data.sceneId ?? null);
-        if (current.texture?.src !== data.texture?.src && data.texture?.src) {
-          changes["texture.src"] = data.texture.src;
-        }
-        if (Object.keys(changes).length > 1) update.push(changes);
-      }
-
-      if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
-      if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
-
-      const combatUpdate = {};
-      // Keep the native Edit Name action persistent: the name is presentation
-      // metadata owned by Combat after mirror creation, not a source field.
-      if (combat.round !== round) combatUpdate.round = round;
-      if (combat.turn !== 0) combatUpdate.turn = 0;
-      if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
     }
+
+    // Older releases linked mirrors automatically to the canvas Scene.
+    // Migrate those legacy links once; after this marker is set, the native
+    // Link/Unlink Viewed Scene menu is fully user-controlled.
+    if (!combat.getFlag(MODULE_ID, "sceneLinkChoiceMade") && combat.scene) {
+      await combat.update({ scene: null });
+      await combat.setFlag(MODULE_ID, "sceneLinkChoiceMade", true);
+    }
+
+    const existing = [...combat.combatants];
+    const legacyPhaseMarkers = existing.filter(isPhaseClockMarker);
+    if (legacyPhaseMarkers.length) {
+      await combat.deleteEmbeddedDocuments(
+        "Combatant",
+        legacyPhaseMarkers.map(marker => marker.id)
+      );
+    }
+
+    const byUuid = new Map();
+    for (const combatant of existing) {
+      if (isPhaseClockMarker(combatant)) continue;
+      const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+      if (uuid) byUuid.set(uuid, combatant);
+    }
+
+    const wanted = new Set(participantUuids);
+    const stale = existing.filter(combatant => {
+      if (isPhaseClockMarker(combatant)) return false;
+      const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
+      return uuid && !wanted.has(uuid);
+    });
+    if (stale.length) {
+      await combat.deleteEmbeddedDocuments("Combatant", stale.map(combatant => combatant.id));
+    }
+
+    const create = [];
+    const update = [];
+    for (const { uuid, data } of participantData) {
+      const current = byUuid.get(uuid);
+      if (!current) {
+        create.push(data);
+        continue;
+      }
+
+      // Build a sparse update only for fields that actually changed.
+      const changes = { _id: current.id };
+      const compare = (field, value) => {
+        if (current[field] !== value) changes[field] = value;
+      };
+      compare("name", data.name);
+      compare("img", data.img);
+      compare("hidden", data.hidden);
+      compare("defeated", data.defeated);
+      compare("type", "base");
+      compare("actorId", data.actorId ?? null);
+      compare("tokenId", data.tokenId ?? null);
+      compare("sceneId", data.sceneId ?? null);
+      if (current.texture?.src !== data.texture?.src && data.texture?.src) {
+        changes["texture.src"] = data.texture.src;
+      }
+      if (Object.keys(changes).length > 1) update.push(changes);
+    }
+
+    if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
+    if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
+
+    const combatUpdate = {};
+    // OP2 owns the phase; the mirror does not select a native Combat turn.
+    if (combat.round !== round) combatUpdate.round = round;
+    if (combat.turn !== 0) combatUpdate.turn = 0;
+    if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
 
     // Keep background synchronization passive. The explicit native-mode
     // switch activates this returned Combat after selecting native mode.
@@ -440,12 +460,32 @@ export async function syncCombatMirror() {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
     ui.notifications?.error("Paranormal Action Tracker: não foi possível atualizar o espelho do combate nativo. Consulte o console.");
     return null;
-  } finally {
-    syncing = false;
-    if (pending) {
+  }
+}
+
+export async function syncCombatMirror() {
+  if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return null;
+  if (syncPromise) {
+    pending = true;
+    return syncPromise;
+  }
+
+  // Coalesce concurrent Actor, Canvas and tracker updates, but make every
+  // caller await the final pass instead of returning while a mirror is stale.
+  const currentSync = (async () => {
+    let result = null;
+    do {
       pending = false;
-      void syncCombatMirror();
-    }
+      result = await syncCombatMirrorPass();
+    } while (pending);
+    return result;
+  })();
+  syncPromise = currentSync;
+
+  try {
+    return await currentSync;
+  } finally {
+    if (syncPromise === currentSync) syncPromise = null;
   }
 }
 
@@ -457,7 +497,8 @@ function hasRelevantCombatSceneChange(changes) {
 
 function hasRelevantSceneChange(changes) {
   const paths = [
-    "name", "system.ativa", "system.tipo", "system.rodada", "system.participantes"
+    "name", "system.ativa", "system.tipo", "system.rodada", "system.fase",
+    "system.participantes", "system.agiram"
   ];
   return paths.some(path => {
     if (!changes || typeof changes !== "object") return false;
@@ -486,7 +527,28 @@ export function registerCombatMirror() {
     if (activeActionScene()) void syncCombatMirror();
   });
   Hooks.on("updateActor", (actor, changes) => {
-    if (actor?.type === "cena-acao" && hasRelevantSceneChange(changes)) void syncCombatMirror();
+    if (actor?.type === "cena-acao") {
+      if (!hasRelevantSceneChange(changes)) return;
+      void syncCombatMirror();
+      return;
+    }
+
+    // A downed-state change affects available actions, not turn membership.
+    // Keep the mirrored Combatant synchronized without removing its turn or
+    // completing the round on the character's behalf.
+    if (actor?.type !== "personagem") return;
+    const downedChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.estado.perseguicao.derrubado")
+      || Object.prototype.hasOwnProperty.call(changes?.system?.estado?.perseguicao ?? {}, "derrubado");
+    if (!downedChanged) return;
+
+    const scene = activeActionScene();
+    if (scene?.system?.tipo !== "perseguicao") return;
+    const isParticipant = (scene.system.participantes ?? []).some(uuid =>
+      resolveParticipant(uuid)?.uuid === actor.uuid
+    );
+    if (!isParticipant) return;
+
+    void syncCombatMirror();
   });
   Hooks.on("createActor", actor => {
     if (actor?.type === "cena-acao") void syncCombatMirror();
