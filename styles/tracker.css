@@ -1692,7 +1692,66 @@
   flex: 0 0 1rem; line-height: 1;
 }
 .pat-stealth-prep-die {
-  width: 1.72rem; height: 1.72rem; font-size: 1rem; opacity: 0.88;
+  display: inline-grid;
+  width: 1.72rem;
+  height: 1.72rem;
+  flex: 0 0 1.72rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  opacity: 0.9;
+  cursor: pointer;
 }
-.pat-stealth-prep-die:hover { opacity: 1; }
+.pat-stealth-prep-die img {
+  display: block;
+  width: 1.42rem;
+  height: 1.42rem;
+  object-fit: contain;
+}
+.pat-stealth-prep-die:hover { opacity: 1; filter: brightness(1.25); }
+.pat-stealth-prep-results {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.12rem;
+  min-height: 1.72rem;
+}
+.pat-stealth-prep-result {
+  display: inline-grid;
+  width: 1.48rem;
+  height: 1.48rem;
+  flex: 0 0 1.48rem;
+  place-items: center;
+  font-size: 0.78rem;
+}
+.pat-stealth-prep-result .op2-dado__texto { font-size: inherit; }
+.pat-stealth-advance-segment {
+  width: 0.52rem;
+  height: 0.52rem;
+  flex: 0 0 0.52rem;
+  min-width: 0.52rem;
+  min-height: 0.52rem;
+  border-radius: 1px;
+}
+.pat-stealth-add {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: 0 0 1.05rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(245, 243, 240, 0.9);
+  font-size: 1.45rem;
+  font-weight: 400;
+  line-height: 0.8;
+  opacity: 1;
+}
+.pat-stealth-add:hover {
+  border: 0;
+  background: transparent;
+  color: #fff;
+  transform: scale(1.08);
+}
 .pat-combatant.is-defeated .pat-stealth-name-alert { display: none; }
