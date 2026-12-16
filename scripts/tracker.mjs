@@ -1338,20 +1338,22 @@ function tokenBelongsToStealthEncounter(token) {
   if (scene && (scene.system.participantes ?? []).some(uuid =>
     resolveActor(uuid, scene)?.uuid === actor.uuid
   )) return true;
+
+  // Include unstarted standalone Stealth Combats: preparation dice and the
+  // empty-hideout marker must already be visible on the canvas.
   const candidates = [
     ui?.combat?._patDisplayedCombat,
+    ui?.combat?._patCombatForPartsRender,
     ui?.combat?.viewed,
     game?.combats?.viewed,
     game?.combat,
-    ui?.combat?._patCombatForPartsRender
-  ];
-  const combat = candidates.find(candidate =>
-    isSelectableTrackerCombat(candidate) &&
-    trackerPresentationForCombat(candidate) === "stealth"
-  ) ?? null;
-  if (!combat?.started) return false;
-  return nativeCombatantOrder(combat).some(combatant =>
-    actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+    ...[...(game?.combats ?? [])]
+  ].filter(Boolean);
+  return candidates.some(combat =>
+    trackerPresentationForCombat(combat) === "stealth" &&
+    nativeCombatantOrder(combat).some(combatant =>
+      actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+    )
   );
 }
 
@@ -1479,6 +1481,7 @@ function renderStealthTokenOverlay(token) {
   overlay.zIndex = 1000;
   token.addChild(overlay);
   token[STEALTH_TOKEN_OVERLAY_KEY] = overlay;
+  refreshStealthTokenOverlayPosition(token);
 }
 
 function refreshStealthTokenOverlays(actor = null) {
@@ -1497,6 +1500,13 @@ function refreshStealthTokenOverlayPosition(token) {
   const width = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
   const totalWidth = overlay.children.length * size + Math.max(0, overlay.children.length - 1) * 3;
   overlay.position.set((width - totalWidth) / 2, -size - 5);
+
+  // Token.draw may append its mesh, border and effects after drawToken hooks.
+  // Re-assert the overlay's topmost child position on every refresh so the
+  // badge is rendered above the portrait rather than hidden behind its mesh.
+  if (overlay.parent === token && token.children?.length) {
+    token.setChildIndex(overlay, token.children.length - 1);
+  }
 }
 
 function stealthActorProgress(actor) {
@@ -2396,7 +2406,7 @@ async function toggleNativeCombatActed(combat, combatantId) {
   scheduleTrackerRender(0);
 }
 
-async function startStealthActionScene(scene) {
+async async function startStealthActionScene(scene) {
   if (!game.user?.isGM || scene?.type !== "cena-acao" || scene.system?.tipo !== "furtividade") {
     return game.op2.iniciarCena(scene);
   }
