@@ -1541,6 +1541,10 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
     align: "center"
   };
   const label = new PIXI.Text(String(text), labelStyle);
+  const rendererResolution = Number(canvas?.app?.renderer?.resolution) || 1;
+  label.resolution = Math.max(3, Math.ceil(rendererResolution * 2));
+  label.roundPixels = false;
+  label.updateText?.();
   label.anchor.set(0.5);
   const labelY = !alert && die === "d4" && op2Style?.alignItems === "end"
     ? size - (op2Style.paddingBottom ?? 0) - (op2Style.lineHeight ?? labelStyle.fontSize) / 2
@@ -1697,8 +1701,6 @@ function stealthParticipantRow({
     combatantId,
     name: actor.name ?? "Participante",
     img: img || actor.prototypeToken?.texture?.src || actor.img || "icons/svg/mystery-man.svg",
-    status: !started ? "" : isDefeated ? "Derrotado" : isActed ? "Já agiu" : "Aguardando",
-    statusDetail: "",
     isActed,
     isHidden,
     isDefeated,
@@ -2086,10 +2088,13 @@ async function addStealthAdvance(actor) {
   await moveStealthActorToWaiting(actor);
 }
 
-async function removeStealthAdvance(actor) {
+async function removeStealthAdvancesFrom(actor, index) {
   if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
   const current = stealthActorProgress(actor).advances;
-  await updateStealthActor(actor, { "system.estado.furtividade.avancos": Math.max(0, current - 1) });
+  if (!Number.isInteger(index) || index < 0 || index >= current) return;
+  // The clicked segment is zero-based: clicking segment 2 keeps only the two
+  // advances before it and discards this one plus every later advance.
+  await updateStealthActor(actor, { "system.estado.furtividade.avancos": index });
 }
 
 async function removeStealthHideoutDie(actor, index) {
@@ -4612,7 +4617,8 @@ export function registerTracker() {
         if ([
           "roll-stealth-hideout",
           "remove-stealth-die",
-          "add-stealth-advance"
+          "add-stealth-advance",
+          "remove-stealth-advance"
         ].includes(action)) {
           const actorUuid = button.dataset.stealthActorUuid;
           const actor = actorUuid ? resolveActor(actorUuid, scene ?? activeStealthScene()) : null;
@@ -4621,6 +4627,8 @@ export function registerTracker() {
             await rollStealthHideout(actor);
           } else if (action === "remove-stealth-die") {
             await removeStealthHideoutDie(actor, Number(button.dataset.stealthIndex));
+          } else if (action === "remove-stealth-advance") {
+            await removeStealthAdvancesFrom(actor, Number(button.dataset.stealthIndex));
           } else {
             await addStealthAdvance(actor);
           }
@@ -4916,7 +4924,13 @@ export function registerTracker() {
             ?? advancesBar.closest(".pat-stealth-bars")?.dataset.stealthActorUuid;
           const actorDocument = actorUuid ? fromUuidSync(actorUuid) : null;
           const actor = actorDocument?.actor ?? actorDocument ?? null;
-          if (actor) await removeStealthAdvance(actor);
+          if (actor) {
+            const segment = target?.closest(".pat-stealth-advance-segment");
+            const index = segment
+              ? Number(segment.dataset.stealthIndex)
+              : stealthActorProgress(actor).advances - 1;
+            await removeStealthAdvancesFrom(actor, index);
+          }
         }
       }, true);
 
