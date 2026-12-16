@@ -4570,7 +4570,7 @@ export function registerTracker() {
     if (!relevantParticipantActorUpdate(changes)) return;
     refreshStealthTokenOverlays(actor);
     scheduleTrackerRender();
-    if (hasAnyChange(changes, ["system.estado.furtividade.avancos"]))
+    if (hasAnyChange(changes, ["system.estado.furtividade.avancos"])) {
       void moveStealthActorToWaiting(actor);
     }
     if (hasAnyChange(changes, ["system.estado.furtividade.esperando"])) {
