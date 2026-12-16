@@ -1429,16 +1429,17 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
   }
   badge.addChild(shape);
 
-  const label = new PIXI.Text({
-    text: String(text),
-    style: {
-      fontFamily: "Arial, sans-serif",
-      fontSize: alert ? 17 : 11,
-      fontWeight: "bold",
-      fill: alert ? "#ffe7a1" : "#ffffff",
-      stroke: { color: "#171419", width: 3 },
-      align: "center"
-    }
+  // Foundry exposes PIXI.Text with the positional text/style constructor.
+  // Pass a string as the first argument; an options object here is rendered as
+  // the literal "[object Object]" by the Text implementation used in Foundry.
+  const label = new PIXI.Text(String(text), {
+    fontFamily: "Arial, sans-serif",
+    fontSize: alert ? 17 : 11,
+    fontWeight: "bold",
+    fill: alert ? "#ffe7a1" : "#ffffff",
+    stroke: "#171419",
+    strokeThickness: 3,
+    align: "center"
   });
   label.anchor.set(0.5);
   label.position.set(size / 2, size / 2 + (die === "d4" ? 1 : 0));
