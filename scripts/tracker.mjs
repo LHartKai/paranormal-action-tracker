@@ -5007,10 +5007,10 @@ export function registerTracker() {
         .trim()
         .toLocaleLowerCase()
         .normalize("NFD")
-        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[\u0300-\u036f]/g, "")
         .replace(/[^a-z0-9]/g, "");
       const isNativeInitiativeAction = entry => {
-        if (entry?.group === "paranormal-action-tracker") return false;
+        if (["pat-context-action-clear", "pat-context-action-reroll"].includes(entry?.classes)) return false;
         const labels = [entry?.label, entry?.name, entry?.id, entry?.action, entry?.key];
         return labels.some(value => {
           const label = normalize(value);
