@@ -8,6 +8,7 @@ on:
       - nao-aguento-mais
       - furtividade-tracker
       - furtividade-tracker-copy
+      - performance-optimizations
       - "fix-*"
   pull_request:
     branches:
