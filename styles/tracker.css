@@ -1709,15 +1709,7 @@
 .pat-phase--inimigos .pat-phase-heading {
   border-left: 2px solid var(--pat-phase-accent);
 }
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout,
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout:hover,
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even):not(.is-defeated):not(.is-hidden),
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even):not(.is-defeated):not(.is-hidden):hover {
-  border-color: rgba(220, 177, 72, 0.78);
-  background: rgba(144, 107, 30, 0.2);
-  opacity: 1;
-}
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout .pat-combatant-name { color: #e8c76c; }
+
 .pat-combatant.is-stealth .pat-stealth-bars {
   padding-left: 3.23rem;
   box-sizing: border-box;
