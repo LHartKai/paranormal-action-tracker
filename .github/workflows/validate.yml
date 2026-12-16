@@ -7,6 +7,7 @@ on:
       - new-trackers
       - nao-aguento-mais
       - furtividade-tracker
+      - furtividade-tracker-copy
       - "fix-*"
   pull_request:
     branches:
