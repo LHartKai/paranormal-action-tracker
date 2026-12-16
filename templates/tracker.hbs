@@ -119,15 +119,13 @@
                   {{#if participant.isActed}}<i class="fa-solid fa-check pat-readonly-acted" title="Já agiu"></i>{{/if}}
                 {{/if}}
               </span>
-            </div>
-
               {{#if @root.isStealth}}
                 {{#if participant.isStealthAlly}}
-                  <div class="pat-stealth-bars" data-stealth-actor-uuid="{{participant.actorUuid}}">
+                  <div class="pat-stealth-bars" data-stealth-actor-uuid="{{participant.actorUuid}}" style="--pat-player-color: {{participant.playerColor}}">
                     <div class="pat-stealth-bar pat-stealth-hideout-bar" aria-label="Dados de esconderijo">
                       {{#if participant.stealthDataVisible}}
                         {{#each participant.hideoutDice as |die|}}
-                          <button type="button" class="pat-stealth-die" data-pat-action="remove-stealth-die" data-stealth-actor-uuid="{{../../actorUuid}}" data-stealth-index="{{die.index}}" title="{{die.dado}}: {{die.valor}} — clique para remover">
+                          <button type="button" class="pat-stealth-die" data-pat-action="remove-stealth-die" data-stealth-actor-uuid="{{../actorUuid}}" data-stealth-index="{{die.index}}" title="{{die.dado}}: {{die.valor}} — clique para remover">
                             <span class="op2-dado op2-dado--{{die.dado}}" style="--op2-vermelho: {{die.playerColor}}"><span class="op2-dado__texto">{{die.valor}}</span></span>
                           </button>
                         {{/each}}
@@ -150,6 +148,7 @@
                   </div>
                 {{/if}}
               {{/if}}
+            </div>
           {{else}}
             <div class="pat-phase-empty">{{#if @root.isNativeCombat}}Nenhum combatente neste combate{{else}}Nenhum participante nesta fase{{/if}}</div>
           {{/each}}
