@@ -4527,7 +4527,7 @@ export function registerTracker() {
           ...entry,
           visible: target => {
             const actor = nativeStealthActorForRow(target);
-            if (actor?.type === "personagem") return Boolean(isGM() || actor.isOwner);
+            if (["personagem", "npc"].includes(actor?.type)) return Boolean(isGM() || actor.isOwner);
             const originalVisible = entry.visible;
             return typeof originalVisible === "function"
               ? Boolean(originalVisible.call(tracker, target))
@@ -4535,7 +4535,7 @@ export function registerTracker() {
           },
           onClick: async (event, target) => {
             const actor = nativeStealthActorForRow(target);
-            if (actor?.type !== "personagem") return entry.onClick?.(event, target);
+            if (!["personagem", "npc"].includes(actor?.type)) return entry.onClick?.(event, target);
             if (!isGM() && !actor.isOwner) return;
 
             if (action === "clear-hideout") {
