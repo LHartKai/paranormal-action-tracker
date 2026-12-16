@@ -1302,6 +1302,168 @@ function canViewStealthHideout(actor) {
   return true;
 }
 
+
+const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
+
+function tokenBelongsToStealthEncounter(token) {
+  const actor = token?.actor ?? null;
+  if (actor?.type !== "personagem") return false;
+  const scene = activeStealthScene();
+  if (scene && (scene.system.participantes ?? []).some(uuid =>
+    resolveActor(uuid, scene)?.uuid === actor.uuid
+  )) return true;
+  const combat = viewedCombatForTrackerFallback()
+    ?? ui?.combat?._patDisplayedCombat
+    ?? null;
+  if (!combat || trackerPresentationForCombat(combat) !== "stealth") return false;
+  return nativeCombatantOrder(combat).some(combatant =>
+    actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+  );
+}
+
+function removeStealthTokenOverlay(token) {
+  const overlay = token?.[STEALTH_TOKEN_OVERLAY_KEY];
+  if (!overlay) return;
+  try {
+    overlay.parent?.removeChild(overlay);
+    overlay.destroy({ children: true });
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível remover o overlay de Furtividade do Token.", error);
+  }
+  delete token[STEALTH_TOKEN_OVERLAY_KEY];
+}
+
+function stealthDiePolygon(dado, size) {
+  const c = size / 2;
+  const r = size * 0.46;
+  switch (dado) {
+    case "d4":
+      return [c, 1, size - 1, size - 1, 1, size - 1];
+    case "d6":
+      return [1, 1, size - 1, 1, size - 1, size - 1, 1, size - 1];
+    case "d8":
+      return [c, 1, size - 1, c, c, size - 1, 1, c];
+    case "d10":
+      return [c, 1, size - 1, size * 0.36, size * 0.8, size - 1, size * 0.2, size - 1, 1, size * 0.36];
+    case "d12":
+      return [c - r * 0.5, 1, c + r * 0.5, 1, size - 1, c - r * 0.5, size - 1, c + r * 0.5, c + r * 0.5, size - 1, c - r * 0.5, size - 1, 1, c + r * 0.5, 1, c - r * 0.5];
+    default:
+      return null;
+  }
+}
+
+function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", index = -1, alert = false }) {
+  const size = alert ? 23 : 25;
+  const badge = new PIXI.Container();
+  badge.eventMode = "none";
+  badge.position.set(index * (size + 3), 0);
+  badge.hitArea = new PIXI.Rectangle(0, 0, size, size);
+
+  const shape = new PIXI.Graphics();
+  if (alert) {
+    shape.circle(size / 2, size / 2, size * 0.46).fill({ color: 0x4a3511, alpha: 0.96 });
+    shape.circle(size / 2, size / 2, size * 0.46).stroke({ color: 0xf0c75e, width: 1.5 });
+  } else if (die === "d20") {
+    shape.circle(size / 2, size / 2, size * 0.46).fill(color);
+    shape.circle(size / 2, size / 2, size * 0.46).stroke({ color: 0xffffff, alpha: 0.8, width: 1 });
+  } else {
+    const polygon = stealthDiePolygon(die, size);
+    if (die === "d6") {
+      shape.rect(1, 1, size - 2, size - 2).fill(color).stroke({ color: 0xffffff, alpha: 0.8, width: 1 });
+    } else {
+      shape.poly(polygon ?? stealthDiePolygon("d4", size)).fill(color).stroke({ color: 0xffffff, alpha: 0.8, width: 1 });
+    }
+  }
+  badge.addChild(shape);
+
+  const label = new PIXI.Text({
+    text: String(text),
+    style: {
+      fontFamily: "Arial, sans-serif",
+      fontSize: alert ? 17 : 11,
+      fontWeight: "bold",
+      fill: alert ? "#ffe7a1" : "#ffffff",
+      stroke: { color: "#171419", width: 3 },
+      align: "center"
+    }
+  });
+  label.anchor.set(0.5);
+  label.position.set(size / 2, size / 2 + (die === "d4" ? 1 : 0));
+  badge.addChild(label);
+  return badge;
+}
+
+function renderStealthTokenOverlay(token) {
+  removeStealthTokenOverlay(token);
+  const actor = token?.actor ?? null;
+  if (!actor || !tokenBelongsToStealthEncounter(token) || !canViewStealthHideout(actor)) return;
+  const { hideout } = stealthActorProgress(actor);
+  const canEdit = Boolean(game.user?.isGM || actor.isOwner);
+  const ownerColor = stealthPlayerColor(actor);
+  const overlay = new PIXI.Container();
+  overlay.name = "pat-stealth-hideout-overlay";
+  overlay.eventMode = "passive";
+
+  if (!hideout.length) {
+    const badge = makeStealthTokenBadge(token, { text: "!", alert: true });
+    if (canEdit) {
+      badge.eventMode = "static";
+      badge.cursor = "pointer";
+      badge.on("pointertap", event => {
+        event.stopPropagation();
+        void rollStealthHideout(actor);
+      });
+    }
+    overlay.addChild(badge);
+  } else {
+    hideout.forEach((die, index) => {
+      const dado = String(die.dado ?? "d4").toLowerCase();
+      const badge = makeStealthTokenBadge(token, {
+        text: Number(die.valor) || 0,
+        die: dado,
+        color: ownerColor,
+        index
+      });
+      if (canEdit) {
+        badge.eventMode = "static";
+        badge.cursor = "pointer";
+        badge.on("pointertap", event => {
+          event.stopPropagation();
+          void removeStealthHideoutDie(actor, index);
+        });
+      }
+      overlay.addChild(badge);
+    });
+  }
+
+  const count = Math.max(1, overlay.children.length);
+  const size = hideout.length ? 25 : 23;
+  const totalWidth = count * size + Math.max(0, count - 1) * 3;
+  const tokenWidth = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
+  overlay.position.set((tokenWidth - totalWidth) / 2, -size - 5);
+  overlay.zIndex = 1000;
+  token.addChild(overlay);
+  token[STEALTH_TOKEN_OVERLAY_KEY] = overlay;
+}
+
+function refreshStealthTokenOverlays(actor = null) {
+  for (const token of canvas?.tokens?.placeables ?? []) {
+    if (actor && token.actor?.uuid !== actor.uuid) continue;
+    renderStealthTokenOverlay(token);
+  }
+}
+
+function refreshStealthTokenOverlayPosition(token) {
+  const overlay = token?.[STEALTH_TOKEN_OVERLAY_KEY];
+  if (!overlay) return;
+  const actor = token.actor;
+  const hideout = stealthActorProgress(actor).hideout;
+  const size = hideout.length ? 25 : 23;
+  const width = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
+  const totalWidth = overlay.children.length * size + Math.max(0, overlay.children.length - 1) * 3;
+  overlay.position.set((width - totalWidth) / 2, -size - 5);
+}
+
 function stealthActorProgress(actor) {
   const state = actor?.system?.estado?.furtividade ?? {};
   const hideout = Array.isArray(state.esconderijo) ? state.esconderijo : [];
