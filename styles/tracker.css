@@ -1937,3 +1937,153 @@
   border-color: transparent;
   background: transparent;
 }
+
+
+/* Compact stealth cards: retain all controls while removing unused vertical space. */
+.pat-phase--aliados .pat-phase-list,
+.pat-phase--inimigos .pat-phase-list {
+  gap: 0.16rem;
+  padding: 0.22rem 0.42rem 0.28rem;
+}
+.pat-phase--aliados .pat-combatant,
+.pat-phase--inimigos .pat-combatant {
+  min-height: 0;
+  padding: 0.18rem 0.3rem;
+}
+.pat-combatant.is-stealth {
+  min-height: 0;
+  grid-template-rows: auto auto;
+  row-gap: 0.04rem;
+}
+.pat-combatant.is-stealth .pat-combatant-main {
+  grid-template-columns: 2.45rem minmax(0, 1fr);
+  grid-template-rows: minmax(2.3rem, auto) auto;
+  column-gap: 0.32rem;
+  row-gap: 0;
+}
+.pat-combatant.is-stealth .pat-combatant-image {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+.pat-combatant.is-stealth .pat-combatant-info {
+  gap: 0;
+}
+.pat-combatant.is-stealth .pat-combatant-name {
+  line-height: 1.1;
+}
+.pat-combatant.is-stealth .pat-combatant-controls {
+  gap: 0.04rem;
+}
+.pat-combatant.is-stealth .pat-combatant-control {
+  width: 1.18rem;
+  height: 1.08rem;
+  font-size: 0.68rem;
+}
+.pat-combatant.is-stealth .pat-combatant-effects-area {
+  gap: 0.1rem;
+}
+.pat-combatant.is-stealth .pat-effect-icon-wrap,
+.pat-combatant.is-stealth .pat-effect-icon {
+  width: 0.76rem;
+  height: 0.76rem;
+  flex-basis: 0.76rem;
+}
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  min-width: 1.55rem;
+}
+.pat-combatant.is-stealth .pat-stealth-bars {
+  padding-left: 2.55rem;
+  gap: 0.02rem;
+}
+.pat-combatant.is-stealth .pat-stealth-bar {
+  min-height: 1.05rem;
+  gap: 0.08rem;
+  flex-wrap: nowrap;
+}
+.pat-combatant.is-stealth .pat-stealth-hideout-bar {
+  min-height: 1.2rem;
+}
+.pat-combatant.is-stealth .pat-stealth-die {
+  width: 1.22rem;
+  height: 1.22rem;
+  flex-basis: 1.22rem;
+}
+.pat-combatant.is-stealth .pat-stealth-die .op2-dado {
+  width: 1.16rem;
+  height: 1.16rem;
+}
+.pat-combatant.is-stealth .pat-stealth-die .op2-dado--d4 {
+  font-size: 0.66rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advances-bar {
+  min-height: 1rem;
+  gap: 0.04rem;
+}
+.pat-combatant.is-stealth .pat-stealth-add {
+  width: 0.92rem;
+  height: 0.92rem;
+  flex-basis: 0.92rem;
+  font-size: 1.2rem;
+}
+.pat-combatant.is-stealth .pat-stealth-acted-alert {
+  width: 0.82rem;
+  height: 0.82rem;
+  flex-basis: 0.82rem;
+}
+.pat-stealth-waiting {
+  min-height: 1.55rem;
+  gap: 0.1rem;
+  padding: 0.08rem 0.16rem;
+}
+.pat-stealth-waiting-item {
+  min-height: 1.35rem;
+  gap: 0.08rem;
+  padding: 0.02rem 0.06rem;
+}
+.pat-stealth-waiting-item img:first-child {
+  width: 1.3rem;
+  height: 1.3rem;
+  flex-basis: 1.3rem;
+}
+
+/* The bar stays a 0.52rem square; only its transparent button hit box grows. */
+.pat-stealth-advances-bar {
+  min-height: 1.3rem;
+  align-items: center;
+  gap: 0.04rem;
+}
+.pat-stealth-advance-segment {
+  position: relative;
+  display: inline-flex;
+  width: 1.05rem;
+  min-width: 1.05rem;
+  height: 1.3rem;
+  min-height: 1.3rem;
+  flex: 0 0 1.05rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.pat-stealth-advance-segment::before {
+  display: block;
+  width: 0.52rem;
+  height: 0.52rem;
+  flex: 0 0 0.52rem;
+  border: 1px solid color-mix(in srgb, var(--pat-player-color, #9b3d48) 75%, white 25%);
+  border-radius: 1px;
+  background: var(--pat-player-color, #9b3d48);
+  content: "";
+  transition: filter 100ms ease;
+}
+.pat-stealth-advance-segment:hover::before,
+.pat-stealth-advance-segment:focus-visible::before {
+  filter: brightness(1.25);
+}
+.pat-stealth-advance-segment:focus-visible {
+  outline: 1px solid var(--color-text-light-2, #ddd);
+  outline-offset: -1px;
+}
