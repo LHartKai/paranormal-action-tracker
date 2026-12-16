@@ -1369,23 +1369,98 @@ function removeStealthTokenOverlay(token) {
   delete token[STEALTH_TOKEN_OVERLAY_KEY];
 }
 
-function stealthDiePolygon(dado, size) {
-  const c = size / 2;
-  const r = size * 0.46;
-  switch (dado) {
-    case "d4":
-      return [c, 1, size - 1, size - 1, 1, size - 1];
-    case "d6":
-      return [1, 1, size - 1, 1, size - 1, size - 1, 1, size - 1];
-    case "d8":
-      return [c, 1, size - 1, c, c, size - 1, 1, c];
-    case "d10":
-      return [c, 1, size - 1, size * 0.36, size * 0.8, size - 1, size * 0.2, size - 1, 1, size * 0.36];
-    case "d12":
-      return [c - r * 0.5, 1, c + r * 0.5, 1, size - 1, c - r * 0.5, size - 1, c + r * 0.5, c + r * 0.5, size - 1, c - r * 0.5, size - 1, 1, c + r * 0.5, 1, c - r * 0.5];
-    default:
-      return null;
+const STEALTH_OP2_DICE_STYLE_CACHE = new Map();
+
+/**
+ * Read the actual OP2 .op2-dado CSS used by the character sheet and chat cards.
+ * The game canvas is PIXI, so the span itself cannot be attached to a PIXI
+ * container; its computed clip-path and typography are mirrored by PIXI.
+ */
+function stealthOp2DiceStyle(die, size) {
+  const key = String(die ?? "d4").toLowerCase();
+  if (STEALTH_OP2_DICE_STYLE_CACHE.has(key)) {
+    return STEALTH_OP2_DICE_STYLE_CACHE.get(key);
   }
+
+  let result = null;
+  let probe = null;
+  try {
+    const op2Root = document.querySelector(".op2") ?? document.body;
+    probe = document.createElement("span");
+    probe.className = "op2-dado op2-dado--" + key;
+    Object.assign(probe.style, {
+      position: "absolute",
+      left: "-10000px",
+      top: "-10000px",
+      visibility: "hidden",
+      pointerEvents: "none"
+    });
+    op2Root.append(probe);
+    const style = getComputedStyle(probe);
+    const baseWidth = Number.parseFloat(style.width) || 24;
+    const scale = size / baseWidth;
+    const clipPath = style.clipPath || style.webkitClipPath || "none";
+    const polygon = clipPath.match(/^polygon\\((.*)\\)$/i);
+    let points = null;
+    if (polygon) {
+      points = polygon[1].split(",").flatMap(point => {
+        const coordinates = point.trim().match(/-?\\d*\\.?\\d+%?/g) ?? [];
+        if (coordinates.length < 2) return [];
+        return coordinates.slice(0, 2).map(value => {
+          const number = Number.parseFloat(value);
+          return value.endsWith("%") ? (number / 100) * size : number * scale;
+        });
+      });
+      if (points.length < 6 || points.length % 2 !== 0) points = null;
+    }
+    result = {
+      points,
+      isCircle: key === "d20" || style.borderRadius === "50%",
+      fontFamily: style.fontFamily || "Oswald, Arial Narrow, sans-serif",
+      fontWeight: style.fontWeight || "700",
+      fontSize: (Number.parseFloat(style.fontSize) || 13.12) * scale,
+      color: style.color || "#ffffff",
+      alignItems: style.alignItems || "center",
+      paddingBottom: (Number.parseFloat(style.paddingBottom) || 0) * scale,
+      lineHeight: (Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) || 13.12) * scale
+    };
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível ler os estilos oficiais de dados do OP2; usando a geometria equivalente.", error);
+  } finally {
+    probe?.remove();
+  }
+
+  result ??= {
+    points: stealthDiePolygonFallback(key, size),
+    isCircle: key === "d20",
+    fontFamily: "Oswald, Arial Narrow, sans-serif",
+    fontWeight: "700",
+    fontSize: size * (key === "d4" ? 0.48 : key === "d6" ? 0.55 : 0.47),
+    color: "#ffffff",
+    alignItems: key === "d4" ? "end" : "center",
+    paddingBottom: key === "d4" ? size * 0.065 : 0,
+    lineHeight: size * 0.55
+  };
+  STEALTH_OP2_DICE_STYLE_CACHE.set(key, result);
+  return result;
+}
+
+/** Fallback copied from styles/parciais/_dados.scss in OP2. */
+function stealthDiePolygonFallback(dado, size) {
+  const point = (x, y) => [x * size, y * size];
+  const points = {
+    d4: [[0.5, 0.02], [0.98, 0.94], [0.02, 0.94]],
+    d6: [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]],
+    d8: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
+    d10: [[0.5, 0], [0.98, 0.36], [0.8, 0.98], [0.2, 0.98], [0.02, 0.36]],
+    d12: [[0.3, 0.02], [0.7, 0.02], [0.98, 0.3], [0.98, 0.7], [0.7, 0.98], [0.3, 0.98], [0.02, 0.7], [0.02, 0.3]]
+  };
+  return (points[dado] ?? points.d4).flatMap(([x, y]) => point(x, y));
+}
+
+function stealthDiePolygon(dado, size, style = null) {
+  const op2Style = style ?? stealthOp2DiceStyle(dado, size);
+  return op2Style.points ?? stealthDiePolygonFallback(dado, size);
 }
 
 function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", index = -1, alert = false }) {
@@ -1395,54 +1470,56 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
   badge.position.set(index * (size + 3), 0);
   badge.hitArea = new PIXI.Rectangle(0, 0, size, size);
 
-  // Foundry v14 replaces PIXI.Graphics with SmoothGraphics and exposes the
-  // original Pixi Graphics implementation as PIXI.LegacyGraphics. The token
-  // overlay deliberately uses the legacy drawing API to remain compatible with
-  // Foundry's canvas extensions as well as Pixi's v7/v8 compatibility methods.
+  // Foundry v14 exposes the original Pixi drawing API as LegacyGraphics.
   const GraphicsClass = PIXI.LegacyGraphics ?? PIXI.Graphics;
   const shape = new GraphicsClass();
   const fillColor = typeof color === "number"
     ? color
     : Number.parseInt(String(color).replace(/^#/, ""), 16);
   const safeFillColor = Number.isFinite(fillColor) ? fillColor : 0x9b3d48;
+  const op2Style = alert ? null : stealthOp2DiceStyle(die, size);
 
   if (alert) {
     shape.lineStyle(1.5, 0xf0c75e, 1);
     shape.beginFill(0x4a3511, 0.96);
     shape.drawCircle(size / 2, size / 2, size * 0.46);
     shape.endFill();
-  } else if (die === "d20") {
-    shape.lineStyle(1, 0xffffff, 0.8);
-    shape.beginFill(safeFillColor, 1);
-    shape.drawCircle(size / 2, size / 2, size * 0.46);
-    shape.endFill();
   } else {
-    const polygon = stealthDiePolygon(die, size);
-    shape.lineStyle(1, 0xffffff, 0.8);
+    // Same silhouettes as the real .op2-dado classes from _dados.scss:
+    // d4 triangle, d6 square, d8 diamond, d10 kite, d12 octagon, d20 circle.
+    // There is deliberately no white outline: the original OP2 icons are flat
+    // clip-path shapes, not bordered polygon badges.
     shape.beginFill(safeFillColor, 1);
-    if (die === "d6") {
-      shape.drawRect(1, 1, size - 2, size - 2);
+    if (op2Style?.isCircle || die === "d20") {
+      shape.drawCircle(size / 2, size / 2, size / 2);
     } else {
-      shape.drawPolygon(polygon ?? stealthDiePolygon("d4", size));
+      shape.drawPolygon(stealthDiePolygon(die, size, op2Style));
     }
     shape.endFill();
   }
   badge.addChild(shape);
 
-  // Foundry exposes PIXI.Text with the positional text/style constructor.
-  // Pass a string as the first argument; an options object here is rendered as
-  // the literal "[object Object]" by the Text implementation used in Foundry.
-  const label = new PIXI.Text(String(text), {
+  const labelStyle = alert ? {
     fontFamily: "Arial, sans-serif",
-    fontSize: alert ? 17 : 11,
+    fontSize: 17,
     fontWeight: "bold",
-    fill: alert ? "#ffe7a1" : "#ffffff",
+    fill: "#ffe7a1",
     stroke: "#171419",
     strokeThickness: 3,
     align: "center"
-  });
+  } : {
+    fontFamily: op2Style?.fontFamily ?? "Oswald, Arial Narrow, sans-serif",
+    fontSize: op2Style?.fontSize ?? size * 0.52,
+    fontWeight: op2Style?.fontWeight ?? "700",
+    fill: op2Style?.color ?? "#ffffff",
+    align: "center"
+  };
+  const label = new PIXI.Text(String(text), labelStyle);
   label.anchor.set(0.5);
-  label.position.set(size / 2, size / 2 + (die === "d4" ? 1 : 0));
+  const labelY = !alert && die === "d4" && op2Style?.alignItems === "end"
+    ? size - (op2Style.paddingBottom ?? 0) - (op2Style.lineHeight ?? labelStyle.fontSize) / 2
+    : size / 2;
+  label.position.set(size / 2, labelY);
   badge.addChild(label);
   return badge;
 }
