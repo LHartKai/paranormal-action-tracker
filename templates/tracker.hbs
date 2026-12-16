@@ -108,6 +108,17 @@
               </div>
 
               <span class="pat-combatant-acted-area">
+                {{#if @root.isStealth}}
+                  {{#if @root.isNativeCombat}}
+                    {{#unless @root.isNativeStarted}}
+                      {{#if participant.canRollStealthHideout}}
+                        <button type="button" class="pat-stealth-prep-die" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo">
+                          <i class="fa-solid fa-dice-d20"></i>
+                        </button>
+                      {{/if}}
+                    {{/unless}}
+                  {{/if}}
+                {{/if}}
                 {{#if participant.canControl}}
                   {{#if @root.isNativeCombat}}
                     <button type="button" class="pat-combatant-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-acted" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
