@@ -1400,11 +1400,11 @@ function stealthOp2DiceStyle(die, size) {
     const baseWidth = Number.parseFloat(style.width) || 24;
     const scale = size / baseWidth;
     const clipPath = style.clipPath || style.webkitClipPath || "none";
-    const polygon = clipPath.match(/^polygon\\((.*)\\)$/i);
+    const polygon = clipPath.match(/^polygon\((.*)\)$/i);
     let points = null;
     if (polygon) {
       points = polygon[1].split(",").flatMap(point => {
-        const coordinates = point.trim().match(/-?\\d*\\.?\\d+%?/g) ?? [];
+        const coordinates = point.trim().match(/-?\d*\.?\d+%?/g) ?? [];
         if (coordinates.length < 2) return [];
         return coordinates.slice(0, 2).map(value => {
           const number = Number.parseFloat(value);
