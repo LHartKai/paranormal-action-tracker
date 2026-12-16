@@ -1926,15 +1926,87 @@ async function addManualStealthHideoutDie(actor) {
   await updateStealthActor(actor, { "system.estado.furtividade.esconderijo": hideout });
 }
 
+function activeStealthHideoutTestDialog() {
+  const windows = Object.values(ui?.windows ?? {});
+  return windows.find(application =>
+    application?.options?.id === "op2-teste-dialog" ||
+    application?.id === "op2-teste-dialog" ||
+    application?.element?.classList?.contains("op2-teste-dialog")
+  ) ?? document.querySelector("#op2-teste-dialog, .op2-teste-dialog") ?? null;
+}
+
+function op2RollForActorInChatMessage(message, actor) {
+  const rolls = Array.isArray(message?.rolls) ? message.rolls : [];
+  return rolls.find(roll =>
+    roll?.options?.atorId === actor?.id &&
+    Array.isArray(roll?.options?.componentes) &&
+    Array.isArray(roll?.dados) &&
+    roll.dados.length > 0 &&
+    roll._evaluated !== false
+  ) ?? null;
+}
+
+async function applyChatHideoutRoll(actor, roll) {
+  const dados = (roll?.dados ?? [])
+    .filter(die => die.contado && !die.pavor && !die.anulado)
+    .map(die => ({ dado: String(die.dado).toLowerCase(), valor: Number(die.resultado) }));
+  if (roll?.resultado?.critico && dados.length) {
+    const extra = await new Roll("1" + dados[0].dado).evaluate();
+    dados.push({ dado: dados[0].dado, valor: extra.total });
+  }
+  await ensureStealthActorState(actor);
+  await actor.update({
+    "system.estado.furtividade.esconderijo": dados,
+    "system.estado.furtividade.testou": true
+  });
+  ui.notifications.info("Resultado do chat usado como dado(s) de esconderijo de " + actor.name + ".");
+  return dados;
+}
+
 async function rollStealthHideout(actor) {
   if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
   await ensureStealthActorState(actor);
-  const roll = game.op2?.vigilia?.testeDeEsconderijo;
-  if (typeof roll !== "function") {
+  const systemRoll = game.op2?.vigilia?.testeDeEsconderijo;
+  if (typeof systemRoll !== "function") {
     ui.notifications.warn("O teste de esconderijo do sistema Ordem Paranormal 2 não está disponível.");
     return;
   }
-  await roll(actor);
+
+  let selectedChatRoll = null;
+  const chatRoot = document.getElementById("chat-log");
+  const captureChatRoll = event => {
+    const target = event.target instanceof Element ? event.target : null;
+    const messageElement = target?.closest(".message[data-message-id], [data-message-id].message");
+    const messageId = messageElement?.dataset.messageId;
+    if (!messageId) return;
+    const message = game.messages?.get(messageId);
+    if (!message) return;
+    const speakerActorId = message.speaker?.actor;
+    if (speakerActorId && speakerActorId !== actor.id) return;
+    const candidate = op2RollForActorInChatMessage(message, actor);
+    if (!candidate) return;
+
+    selectedChatRoll = candidate;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation?.();
+    const dialog = activeStealthHideoutTestDialog();
+    if (dialog?.close) {
+      void dialog.close({ animate: false });
+    } else {
+      document.querySelector("#op2-teste-dialog .window-header button.close, .op2-teste-dialog .window-header button.close")
+        ?.click();
+    }
+  };
+
+  chatRoot?.addEventListener("click", captureChatRoll, true);
+  try {
+    const result = await systemRoll(actor);
+    if (selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
+    return result;
+  } finally {
+    chatRoot?.removeEventListener("click", captureChatRoll, true);
+  }
 }
 
 async function moveStealthActorToWaiting(actor) {
