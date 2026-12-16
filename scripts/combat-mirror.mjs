@@ -4,7 +4,6 @@ import {
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 const ACTIVE_SCENE_TYPES = new Set();
-const MIRROR_ROUND_LIFECYCLE_AUTHORIZED = new WeakSet();
 const MIRROR_ROUND_BRIDGE_BYPASS = new WeakSet();
 const OP2_ADVANCE_BRIDGE = Symbol.for("paranormal-action-tracker.op2-advance-bridge");
 const OP2_START_BRIDGE = Symbol.for("paranormal-action-tracker.op2-start-bridge");
@@ -53,10 +52,14 @@ function installMirrorTurnEventGuard() {
   const guarded = function (...args) {
     const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
     // OP2 resolves actions simultaneously by phase, not by native Combat turns.
-    // Skip lifecycle events only for the compatibility mirror, never for real combats.
-    if (source === "action-scene-mirror" && !MIRROR_ROUND_LIFECYCLE_AUTHORIZED.has(this)) {
-      return Promise.resolve();
-    }
+    // Let Foundry process lifecycle events only when the mirror's actual round
+    // changed; changes to its placeholder turn must remain lifecycle-silent.
+    const previousRound = Number(this.previous?.round);
+    const currentRound = Number(this.round);
+    const roundChanged = Number.isFinite(previousRound)
+      && Number.isFinite(currentRound)
+      && previousRound !== currentRound;
+    if (source === "action-scene-mirror" && !roundChanged) return Promise.resolve();
     return original.apply(this, args);
   };
   Object.defineProperty(guarded, MIRROR_TURN_EVENT_GUARD, { value: true });
@@ -344,13 +347,11 @@ async function runNativeMirrorRound(combat, method, args = []) {
   if (!combat || typeof method !== "function") {
     throw new Error("A API nativa de rodada do Foundry não está disponível.");
   }
-  MIRROR_ROUND_LIFECYCLE_AUTHORIZED.add(combat);
   MIRROR_ROUND_BRIDGE_BYPASS.add(combat);
   try {
     return await method.apply(combat, args);
   } finally {
     MIRROR_ROUND_BRIDGE_BYPASS.delete(combat);
-    MIRROR_ROUND_LIFECYCLE_AUTHORIZED.delete(combat);
   }
 }
 
