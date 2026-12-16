@@ -4650,8 +4650,7 @@ export function registerTracker() {
         if ([
           "roll-stealth-hideout",
           "remove-stealth-die",
-          "add-stealth-advance",
-          "remove-stealth-advance"
+          "add-stealth-advance"
         ].includes(action)) {
           const actorUuid = button.dataset.stealthActorUuid;
           const actor = actorUuid ? resolveActor(actorUuid, scene ?? activeStealthScene()) : null;
@@ -4660,8 +4659,6 @@ export function registerTracker() {
             await rollStealthHideout(actor);
           } else if (action === "remove-stealth-die") {
             await removeStealthHideoutDie(actor, Number(button.dataset.stealthIndex));
-          } else if (action === "remove-stealth-advance") {
-            await removeStealthAdvancesFrom(actor, Number(button.dataset.stealthIndex));
           } else {
             await addStealthAdvance(actor);
           }
