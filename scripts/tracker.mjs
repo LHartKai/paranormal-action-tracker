@@ -100,38 +100,6 @@ let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
 let participantReferenceCache = null;
 let trackerRenderTimer = null;
-const ACTION_SCENE_ROUND_STATES = new WeakMap();
-
-function updateActionSceneRoundSnapshot(scene) {
-  if (scene?.type !== "cena-acao") return null;
-  const previous = ACTION_SCENE_ROUND_STATES.get(scene);
-  const current = {
-    active: Boolean(scene.system?.ativa),
-    type: scene.system?.tipo ?? "",
-    round: Math.max(0, Number(scene.system?.rodada) || 0)
-  };
-  ACTION_SCENE_ROUND_STATES.set(scene, current);
-
-  if (!previous) return null;
-
-  const combatStarted = current.active &&
-    current.type === "combate" &&
-    (!previous.active || previous.type !== "combate");
-  const roundChanged = previous.active &&
-    current.active &&
-    previous.type === "combate" &&
-    current.type === "combate" &&
-    current.round !== previous.round;
-  if (!combatStarted && !roundChanged) return null;
-
-  return {
-    combatStarted,
-    roundChanged,
-    previousRound: previous.round,
-    currentRound: current.round
-  };
-}
-
 function hasChangePath(changes, path) {
   if (!changes || typeof changes !== "object") return false;
   if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
@@ -3432,107 +3400,6 @@ export function registerTracker() {
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
 
-  function actionSceneMirrorFor(scene) {
-    if (!scene?.uuid) return null;
-    return [...(game.combats ?? [])].find(candidate =>
-      isMirrorCombat(candidate) &&
-      candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
-    ) ?? null;
-  }
-
-  async function refreshActionSceneActiveEffects(scene, lifecycle) {
-    if (!game.user?.isGM || !lifecycle?.combatStarted || scene?.system?.tipo !== "combate" || !scene.system?.ativa) return;
-
-    const activeGM = game.users?.activeGM
-      ?? [...(game.users ?? [])].find(user => user.isGM && user.active)
-      ?? null;
-    if (activeGM && activeGM.id !== game.user.id) return;
-
-    const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
-    const registry = ActiveEffectClass?.registry;
-    if (typeof registry?.refresh !== "function") return;
-
-    // The mirror-sync hook is registered separately and may still be finishing
-    // its Combat/Combatant writes when this Actor update hook runs.
-    await new Promise(resolve => setTimeout(resolve, 0));
-    if (!scene.system?.ativa || scene.system?.tipo !== "combate") return;
-
-    let combat = actionSceneMirrorFor(scene);
-    if (!combat) {
-      const synchronized = await syncCombatMirror();
-      combat = isMirrorCombat(synchronized) &&
-        synchronized.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
-        ? synchronized
-        : actionSceneMirrorFor(scene);
-    }
-    if (!combat) {
-      console.warn(MODULE_ID + " | não foi possível localizar o Combat espelhado para iniciar o ciclo dos Active Effects.", {
-        sceneUuid: scene.uuid,
-        round: lifecycle.currentRound
-      });
-      return;
-    }
-
-    const round = Math.max(1, Number(scene.system.rodada) || Number(lifecycle.currentRound) || 1);
-    if (Number(combat.round) !== round) await combat.update({ round });
-
-    // Action Scenes start outside Combat.startCombat(). Reproduce the same
-    // public ActiveEffect lifecycle boundaries on the mirrored encounter.
-    const context = { combat };
-    await registry.refresh("combatStart", context);
-    await registry.refresh("roundStart", context);
-    if (combat.combatant) await registry.refresh("turnStart", context);
-    await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", true);
-  }
-
-  function prepareActionSceneActiveEffect(effect) {
-    const duration = effect?.duration ?? effect?._source?.duration;
-    const units = duration?.units;
-    const value = duration?.value;
-    if (
-      !["rounds", "turns"].includes(units) ||
-      value === null ||
-      value === undefined ||
-      !Number.isFinite(Number(value))
-    ) return;
-
-    const tracker = ui?.combat;
-    const selected = tracker?._patDisplayedCombat ?? tracker?._patCombatForPartsRender ?? null;
-    let combat = isMirrorCombat(selected) ? selected : null;
-    let scene = combat ? actionSceneForCombat(combat) : null;
-
-    // Do not replace the timing context of an explicitly selected native Combat.
-    if (!combat && selected && isSelectableTrackerCombat(selected)) return;
-    if (!combat) {
-      scene = game.actors?.find(actor =>
-        actor.type === "cena-acao" &&
-        actor.system?.tipo === "combate" &&
-        actor.system?.ativa
-      ) ?? null;
-      combat = actionSceneMirrorFor(scene);
-    }
-
-    if (
-      !scene ||
-      !combat ||
-      !scene.system?.ativa ||
-      scene.system?.tipo !== "combate" ||
-      !isParticipantDocument(effect, scene)
-    ) return;
-
-    const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
-    const start = ActiveEffectClass?.getEffectStart?.(combat);
-    if (start) effect.updateSource({ start });
-  }
-
-  Hooks.on("preCreateActiveEffect", prepareActionSceneActiveEffect);
-
-  Hooks.once("ready", () => {
-    for (const actor of game.actors ?? []) {
-      if (actor.type === "cena-acao") updateActionSceneRoundSnapshot(actor);
-    }
-  });
-
   const sceneRenderFields = [
     "name", "system.ativa", "system.tipo", "system.rodada", "system.fase",
     "system.participantes", "system.agiram",
@@ -3540,18 +3407,6 @@ export function registerTracker() {
   ];
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
-      if (hasAnyChange(changes, ["system.ativa", "system.tipo", "system.rodada"])) {
-        const lifecycle = updateActionSceneRoundSnapshot(actor);
-        if (lifecycle?.combatStarted) {
-          void refreshActionSceneActiveEffects(actor, lifecycle).catch(error => {
-            console.error(MODULE_ID + " | falha ao iniciar o ciclo dos Active Effects na Cena de Ação.", {
-              sceneUuid: actor.uuid,
-              ...lifecycle,
-              error
-            });
-          });
-        }
-      }
       const encounterStateChanged = hasAnyChange(changes, ["system.ativa", "system.tipo"]);
       if (encounterStateChanged) {
         invalidateActiveSceneCache();
@@ -3623,13 +3478,11 @@ export function registerTracker() {
 
   Hooks.on("createActor", actor => {
     if (actor?.type !== "cena-acao") return;
-    updateActionSceneRoundSnapshot(actor);
     invalidateActiveSceneCache();
     scheduleTrackerRender();
   });
   Hooks.on("deleteActor", actor => {
     if (actor?.type !== "cena-acao") return;
-    ACTION_SCENE_ROUND_STATES.delete(actor);
     invalidateActiveSceneCache();
     scheduleTrackerRender();
   });
