@@ -10,6 +10,11 @@ const SCENE_CLOCK_STEPS = Object.freeze({
 const ACTION_SCENE_LIFECYCLES = new Map();
 const ACTIVE_SCENE_TYPES = new Set();
 
+/**
+ * Register the Active Effect clock for an Action Scene type.
+ * rounds/turns opt out of the corresponding expiry events, while
+ * getTurnParticipantUuid resolves the real Combatant whose turn is active.
+ */
 export function registerActionSceneLifecycle(type, adapter = {}) {
   if (typeof type !== "string" || !type.trim()) {
     throw new TypeError("O tipo da Cena de Ação precisa ser uma string não vazia.");
@@ -147,6 +152,33 @@ async function refreshMirrorActiveEffects(combat, event) {
       error
     });
   }
+}
+
+async function anchorUnboundSceneEffects(scene, combat) {
+  const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
+  const registry = ActiveEffectClass?.registry;
+  if (!scene || !combat || !registry || typeof ActiveEffectClass?.getEffectStart !== "function") return;
+
+  const participantActorUuids = new Set(
+    (scene.system?.participantes ?? [])
+      .map(resolveParticipant)
+      .map(actor => actor?.uuid)
+      .filter(Boolean)
+  );
+  if (!participantActorUuids.size) return;
+
+  const start = ActiveEffectClass.getEffectStart(combat);
+  const updates = [];
+  for (const effect of registry) {
+    if (
+      !participantActorUuids.has(effect.actor?.uuid) ||
+      !["rounds", "turns"].includes(effect.duration?.units) ||
+      effect.duration?.expired ||
+      effect.start?.combat
+    ) continue;
+    updates.push(effect.update({ start }));
+  }
+  if (updates.length) await Promise.all(updates);
 }
 const endingActionScenes = new WeakMap();
 
@@ -716,6 +748,7 @@ async function syncCombatMirrorPass() {
 
     if (!combat.active) {
       if (!lifecycleStarted) {
+        await anchorUnboundSceneEffects(scene, combat);
         await refreshMirrorActiveEffects(combat, "combatStart");
         if (lifecycle.rounds) await refreshMirrorActiveEffects(combat, "roundStart");
         if (lifecycle.turns && nextTurnUuid) {
