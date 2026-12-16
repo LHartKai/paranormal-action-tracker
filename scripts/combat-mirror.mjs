@@ -3,41 +3,21 @@ import {
 } from "./participant-states.mjs";
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
-const SCENE_CLOCK_STEPS = Object.freeze({
-  combate: ["geral", "distancia", "corpo"],
-  furtividade: ["personagens", "criaturas"]
-});
-const ACTION_SCENE_LIFECYCLES = new Map();
 const ACTIVE_SCENE_TYPES = new Set();
 
-/**
- * Register the Active Effect clock for an Action Scene type.
- * rounds/turns opt out of the corresponding expiry events, while
- * getTurnParticipantUuid resolves the real Combatant whose turn is active.
- */
 export function registerActionSceneLifecycle(type, adapter = {}) {
   if (typeof type !== "string" || !type.trim()) {
     throw new TypeError("O tipo da Cena de Ação precisa ser uma string não vazia.");
   }
-  if (typeof adapter.getTurnParticipantUuid !== "undefined" && typeof adapter.getTurnParticipantUuid !== "function") {
-    throw new TypeError("getTurnParticipantUuid precisa ser uma função.");
-  }
-  ACTION_SCENE_LIFECYCLES.set(type, {
-    rounds: adapter.rounds !== false,
-    turns: adapter.turns !== false,
-    getTurnParticipantUuid: adapter.getTurnParticipantUuid ?? currentSceneTurnParticipantUuid
-  });
   ACTIVE_SCENE_TYPES.add(type);
 }
 
-// Existing Vigilância scenes use the same core Active Effect clock.
-// Future Action Scene types can register a custom turn resolver here.
 for (const type of ["combate", "perseguicao", "furtividade"]) {
   registerActionSceneLifecycle(type);
 }
 
 export function hasActionSceneLifecycle(type) {
-  return ACTION_SCENE_LIFECYCLES.has(type);
+  return ACTIVE_SCENE_TYPES.has(type);
 }
 
 function isPhaseClockMarker(combatant) {
@@ -45,144 +25,36 @@ function isPhaseClockMarker(combatant) {
     || combatant?.flags?.[MODULE_ID]?.phaseClockMarker === true;
 }
 
-function scenePhaseGroups(scene, participants) {
-  const uuids = participants.map(({ uuid }) => uuid);
-  const participantSet = new Set(uuids);
-  const type = scene?.system?.tipo;
-  const keys = SCENE_CLOCK_STEPS[type] ?? [];
-  const groups = Object.fromEntries(keys.map(key => [key, []]));
-
-  if (type === "combate") {
-    const saved = scene.getFlag?.(MODULE_ID, "phaseLayout");
-    if (saved?.phases && Number(saved.round) === (Number(scene.system?.rodada) || 0)) {
-      for (const key of keys) {
-        groups[key] = (Array.isArray(saved.phases[key]) ? saved.phases[key] : [])
-          .filter(uuid => participantSet.has(uuid));
-      }
-    } else {
-      for (const action of scene.system?.agiram ?? []) {
-        if (groups[action?.fase] && participantSet.has(action.ator) && !groups[action.fase].includes(action.ator)) {
-          groups[action.fase].push(action.ator);
-        }
-      }
-    }
-    const placed = new Set(keys.flatMap(key => groups[key]));
-    for (const uuid of uuids) if (!placed.has(uuid)) groups.geral.push(uuid);
-    return groups;
-  }
-
-  if (type === "furtividade") {
-    groups.personagens = participants
-      .filter(({ actor }) => actor?.type === "personagem")
-      .map(({ uuid }) => uuid);
-    groups.criaturas = participants
-      .filter(({ actor }) => actor?.type === "npc")
-      .map(({ uuid }) => uuid);
-    const placed = new Set([...groups.personagens, ...groups.criaturas]);
-    const fallback = groups[scene.system?.fase] ? scene.system.fase : "personagens";
-    for (const uuid of uuids) if (!placed.has(uuid)) groups[fallback].push(uuid);
-    return groups;
-  }
-
-  return groups;
-}
-
-function orderedSceneParticipantUuids(scene, participants) {
-  const uuids = participants.map(({ uuid }) => uuid);
-  if (scene?.system?.tipo === "perseguicao") return uuids;
-  const groups = scenePhaseGroups(scene, participants);
-  const ordered = (SCENE_CLOCK_STEPS[scene?.system?.tipo] ?? [])
-    .flatMap(key => groups[key] ?? []);
-  const seen = new Set(ordered);
-  for (const uuid of uuids) if (!seen.has(uuid)) ordered.push(uuid);
-  return ordered;
-}
-
-function activeScenePhaseParticipantUuids(scene, participants, orderedUuids) {
-  if (scene?.system?.tipo === "perseguicao") return orderedUuids;
-  const groups = scenePhaseGroups(scene, participants);
-  const phase = String(scene?.system?.fase ?? "");
-  return groups[phase] ?? orderedUuids;
-}
-
-function currentSceneTurnParticipantUuid(scene, participants, orderedUuids) {
-  const activeUuids = new Set(activeScenePhaseParticipantUuids(scene, participants, orderedUuids));
-  const acted = new Set((scene.system?.agiram ?? [])
-    .filter(entry => scene.system?.tipo !== "perseguicao" || !entry?.fase)
-    .map(entry => entry.ator));
-  const next = orderedUuids.find(uuid => activeUuids.has(uuid) && !acted.has(uuid));
-  if (next) return next;
-
-  // Chase keeps a final participant selected when the whole round has acted.
-  if (scene.system?.tipo === "perseguicao") return orderedUuids.at(-1) ?? null;
-  // Empty phases and phases whose participants already acted have no active
-  // Combatant. Never borrow a turn from a different phase as a placeholder.
-  return null;
-}
-
-function currentSceneTurnIndex(scene, combat, participants, orderedUuids) {
-  const turns = Array.isArray(combat?.turns) ? combat.turns : [];
-  if (!turns.length) return null;
-  const lifecycle = ACTION_SCENE_LIFECYCLES.get(scene?.system?.tipo);
-  const currentUuid = lifecycle?.getTurnParticipantUuid
-    ? lifecycle.getTurnParticipantUuid(scene, participants, orderedUuids)
-    : currentSceneTurnParticipantUuid(scene, participants, orderedUuids);
-  if (!currentUuid) return null;
-  const index = turns.findIndex(combatant =>
-    combatant.getFlag?.(MODULE_ID, "participantUuid") === currentUuid
-  );
-  return index >= 0 ? index : null;
-}
-
 let syncPromise = null;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
 
-async function refreshMirrorActiveEffects(combat, event) {
-  if (!combat || !event) return;
-  const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
-  const registry = ActiveEffectClass?.registry;
-  if (typeof registry?.refresh !== "function") return;
-  try {
-    await registry.refresh(event, { combat });
-  } catch (error) {
-    console.warn(MODULE_ID + " | falha ao processar o ciclo de Active Effects do Combat espelhado.", {
-      combatId: combat.id,
-      event,
-      error
-    });
+const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
+
+function installMirrorTurnEventGuard() {
+  const prototype = globalThis.Combat?.prototype;
+  const original = prototype?._manageTurnEvents;
+  if (typeof original !== "function") {
+    console.warn(MODULE_ID + " | Combat._manageTurnEvents indisponível; não foi possível isolar o ciclo de eventos do espelho OP2.");
+    return false;
   }
+  if (original[MIRROR_TURN_EVENT_GUARD]) return true;
+  const guarded = function (...args) {
+    const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
+    // OP2 resolves actions simultaneously by phase, not by native Combat turns.
+    // Skip lifecycle events only for the compatibility mirror, never for real combats.
+    if (source === "action-scene-mirror") return Promise.resolve();
+    return original.apply(this, args);
+  };
+  Object.defineProperty(guarded, MIRROR_TURN_EVENT_GUARD, { value: true });
+  Object.defineProperty(guarded, "original", { value: original });
+  prototype._manageTurnEvents = guarded;
+  console.info(MODULE_ID + " | eventos de turno nativos isolados para o Combat espelhado OP2.");
+  return true;
 }
 
-async function anchorUnboundSceneEffects(scene, combat) {
-  const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
-  const registry = ActiveEffectClass?.registry;
-  if (!scene || !combat || !registry || typeof ActiveEffectClass?.getEffectStart !== "function") return;
 
-  const participantActorUuids = new Set(
-    (scene.system?.participantes ?? [])
-      .map(resolveParticipant)
-      .map(actor => actor?.uuid)
-      .filter(Boolean)
-  );
-  if (!participantActorUuids.size) return;
-
-  const start = ActiveEffectClass.getEffectStart(combat);
-  const updates = [];
-  for (const effect of registry) {
-    if (
-      !participantActorUuids.has(effect.actor?.uuid) ||
-      !["rounds", "turns"].includes(effect.duration?.units) ||
-      effect.duration?.expired ||
-      effect.start?.combat
-    ) continue;
-    updates.push(effect.update({ start }));
-  }
-  if (updates.length) await Promise.all(updates);
-}
 const endingActionScenes = new WeakMap();
-
-const AUTO_ADVANCING_PURSUIT_SCENES = new WeakSet();
 
 function activeActionScene() {
   return game.actors?.find(actor =>
@@ -190,101 +62,6 @@ function activeActionScene() {
     ACTIVE_SCENE_TYPES.has(actor.system?.tipo) &&
     actor.system?.ativa
   ) ?? null;
-}
-
-function isActionSceneParticipantEffect(effect, scene) {
-  if (!effect || !scene) return false;
-  const parent = effect.parent;
-  const targetActor = effect.actor
-    ?? parent?.actor
-    ?? (parent?.documentName === "Actor" ? parent : null);
-  const parentUuid = parent?.uuid;
-  if (!parentUuid && !targetActor?.uuid) return false;
-
-  return (scene.system?.participantes ?? []).some(uuid => {
-    try {
-      const document = fromUuidSync(uuid);
-      const actor = document?.actor ?? document;
-      return document?.uuid === parentUuid
-        || actor?.uuid === targetActor?.uuid
-        || document?.uuid === targetActor?.uuid;
-    } catch (_) {
-      return false;
-    }
-  });
-}
-
-function prepareActionSceneActiveEffect(effect) {
-  const duration = effect?.duration ?? effect?._source?.duration;
-  if (
-    !["rounds", "turns"].includes(duration?.units) ||
-    duration?.value === null ||
-    duration?.value === undefined ||
-    !Number.isFinite(Number(duration.value))
-  ) return;
-
-  const scene = activeActionScene();
-  if (!scene || !isActionSceneParticipantEffect(effect, scene)) return;
-
-  const combat = game.combats?.find(candidate =>
-    candidate.getFlag?.(MODULE_ID, "source") === "action-scene-mirror" &&
-    candidate.getFlag?.(MODULE_ID, "sourceSceneUuid") === scene.uuid
-  );
-  if (!combat) return;
-
-  // When a different native Combat is explicitly selected, preserve its
-  // normal Foundry duration context. The mirror is used only for its own scene.
-  const selected = ui?.combat?._patDisplayedCombat
-    ?? ui?.combat?.viewed
-    ?? game?.combat
-    ?? null;
-  if (selected?.id && selected.id !== combat.id && selected.getFlag?.(MODULE_ID, "source") !== "action-scene-mirror") {
-    return;
-  }
-
-  const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
-  const start = ActiveEffectClass?.getEffectStart?.(combat);
-  if (start) effect.updateSource({ start });
-}
-
-async function advanceCompletedPursuitRound(scene) {
-  if (
-    !game.user?.isGM ||
-    scene?.system?.tipo !== "perseguicao" ||
-    !scene.system.ativa ||
-    AUTO_ADVANCING_PURSUIT_SCENES.has(scene)
-  ) return false;
-
-  // Every actor in the Action Scene has an individual Chase turn, including
-  // NPCs and downed characters. Being unable to use a particular action does
-  // not remove that actor from the Combat turn order.
-  const participants = [...new Set(scene.system.participantes ?? [])]
-    .filter(uuid => Boolean(resolveParticipant(uuid)));
-  if (!participants.length) return false;
-
-  const acted = new Set((scene.system.agiram ?? [])
-    .filter(entry => !entry?.fase)
-    .map(entry => entry.ator));
-  if (!participants.every(uuid => acted.has(uuid))) return false;
-
-  const advanceScene = game.op2?.avancarCena;
-  if (typeof advanceScene !== "function") {
-    console.warn(MODULE_ID + " | não foi possível encerrar automaticamente a rodada da Perseguição: avancarCena indisponível.");
-    return false;
-  }
-
-  AUTO_ADVANCING_PURSUIT_SCENES.add(scene);
-  try {
-    // Let OP2 execute its own end-of-round consequences, cards, cuts and
-    // participant resets. The mirror then publishes the new native round.
-    await advanceScene(scene);
-    return true;
-  } catch (error) {
-    console.error(MODULE_ID + " | falha ao encerrar a rodada da Perseguição após a última ação.", error);
-    return false;
-  } finally {
-    AUTO_ADVANCING_PURSUIT_SCENES.delete(scene);
-  }
 }
 
 function resolveParticipant(uuid) {
@@ -297,7 +74,7 @@ function resolveParticipant(uuid) {
   }
 }
 
-function combatantDataFor(scene, uuid, actor, round, initiative = 0) {
+function combatantDataFor(scene, uuid, actor, round) {
   let participantDocument = null;
   try {
     participantDocument = fromUuidSync(uuid);
@@ -330,9 +107,7 @@ function combatantDataFor(scene, uuid, actor, round, initiative = 0) {
     name: actor?.name ?? "Participante",
     img: tokenTexture,
     texture: { src: tokenTexture },
-    // Every participant is a real Combatant. Combat and Stealth select
-    // turns from the active phase; Chase selects from the complete roster.
-    initiative,
+    initiative: 0,
     hidden: participantState.hidden ?? Boolean(token?.hidden),
     defeated: participantState.defeated ?? Boolean(
       actor?.statuses?.has?.(CONFIG.specialStatusEffects?.DEFEATED ?? "dead")
@@ -379,17 +154,9 @@ async function deactivateMirrors(preserveScene = null) {
     const preparedForRestart = scene?.getFlag?.(MODULE_ID, "preparedForRestart") === true;
     if (preparedForRestart && hasCombatants) {
       if (combat.active) await combat.update({ active: false });
-      await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", false);
       continue;
     }
 
-    // system.op2.encerrarCenaAcao() only sets system.ativa=false; it does not
-    // call Combat.endCombat(). Complete the native ActiveEffect lifecycle
-    // before deleting the compatibility mirror.
-    if (hasCombatants && combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted") !== false) {
-      await refreshMirrorActiveEffects(combat, "combatEnd");
-      await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", false);
-    }
     await deleteMirrorWithoutEndingScene(combat);
   }
 }
@@ -467,13 +234,6 @@ function installMirrorEndCombatSceneSync() {
       await this.setFlag(MODULE_ID, "ended", true);
     }
 
-    // An inactive OP2 mirror does not enter Foundry's own end-combat lifecycle.
-    // Active native encounters already receive this event from Foundry.
-    if (sceneUuid && hadCombatants && isEmpty && game.user?.isGM) {
-      if (!wasActive) await refreshMirrorActiveEffects(this, "combatEnd");
-      await this.setFlag(MODULE_ID, "activeEffectLifecycleStarted", false);
-    }
-
     // Close only the Action Scene linked to this mirror, never other Combats.
     if (sceneUuid && hadCombatants && isEmpty) {
       let scene = null;
@@ -502,9 +262,6 @@ async function endActionSceneForDeletedMirror(combat) {
 
   const sceneUuid = combat.getFlag(MODULE_ID, "sourceSceneUuid");
   if (!sceneUuid) return;
-  if (combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted") !== false) {
-    await refreshMirrorActiveEffects(combat, "combatEnd");
-  }
   let scene;
   try { scene = fromUuidSync(sceneUuid); }
   catch (error) {
@@ -527,8 +284,7 @@ async function createMirror(scene, participantData) {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
         source: "action-scene-mirror",
-        sceneLinkChoiceMade: false,
-        activeEffectLifecycleStarted: false
+        sceneLinkChoiceMade: false
       }
     }
   });
@@ -539,10 +295,6 @@ async function createMirror(scene, participantData) {
       "Combatant",
       participantData.map(({ data }) => data)
     );
-    const participants = participantData.map(({ uuid, actor }) => ({ uuid, actor }));
-    const orderedUuids = orderedSceneParticipantUuids(scene, participants);
-    const turn = currentSceneTurnIndex(scene, combat, participants, orderedUuids);
-    if (turn !== null && combat.turn !== turn) await combat.update({ turn });
   } catch (error) {
     try {
       await deleteMirrorWithoutEndingScene(combat);
@@ -608,14 +360,10 @@ async function syncCombatMirrorPass() {
     const participants = participantUuids
       .map(uuid => ({ uuid, actor: resolveParticipant(uuid) }))
       .filter(entry => entry.actor);
-    const orderedParticipantUuids = orderedSceneParticipantUuids(scene, participants);
-    const initiativeByUuid = new Map(
-      orderedParticipantUuids.map((uuid, index) => [uuid, orderedParticipantUuids.length - index])
-    );
     const participantData = participants.map(({ uuid, actor }) => ({
       uuid,
       actor,
-      data: combatantDataFor(scene, uuid, actor, round, initiativeByUuid.get(uuid) ?? 0)
+      data: combatantDataFor(scene, uuid, actor, round)
     }));
 
     // Every participant is a real native Combatant and receives an individual
@@ -629,47 +377,9 @@ async function syncCombatMirrorPass() {
     }
 
     let combat = await findMirror(scene);
-    const created = !combat;
     if (!combat) {
       combat = await createMirror(scene, participantData);
       if (!combat) return;
-    }
-
-    const lifecycle = ACTION_SCENE_LIFECYCLES.get(scene.system?.tipo) ?? {
-      rounds: true,
-      turns: true,
-      getTurnParticipantUuid: currentSceneTurnParticipantUuid
-    };
-    // An unmarked legacy mirror is assumed to be in progress after reload.
-    // New mirrors and deliberate restarts, however, must receive combatStart.
-    const lifecycleFlag = combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted");
-    const preparedForRestart = scene.getFlag?.(MODULE_ID, "preparedForRestart") === true;
-    const lifecycleStarted = lifecycleFlag === true || (
-      lifecycleFlag === undefined && !created && !preparedForRestart
-    );
-    if (lifecycleFlag === undefined && lifecycleStarted) {
-      await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", true);
-    }
-
-    const previousRound = Math.max(1, Number(combat.round) || 1);
-    const previousTurnUuid = combat.combatant?.getFlag?.(MODULE_ID, "participantUuid") ?? null;
-    const nextTurnUuid = lifecycle.getTurnParticipantUuid(
-      scene,
-      participants,
-      orderedParticipantUuids
-    );
-    const roundChanged = lifecycleStarted && lifecycle.rounds && previousRound !== round;
-    const turnChanged = lifecycleStarted && lifecycle.turns && (
-      roundChanged || previousTurnUuid !== nextTurnUuid
-    );
-
-    // The native Foundry lifecycle handles active Combats. Inactive mirrors
-    // need the same events dispatched explicitly before changing their clock.
-    if (!combat.active && turnChanged && previousTurnUuid) {
-      await refreshMirrorActiveEffects(combat, "turnEnd");
-    }
-    if (!combat.active && roundChanged) {
-      await refreshMirrorActiveEffects(combat, "roundEnd");
     }
 
     // Older releases linked mirrors automatically to the canvas Scene.
@@ -722,7 +432,6 @@ async function syncCombatMirrorPass() {
       };
       compare("name", data.name);
       compare("img", data.img);
-      compare("initiative", data.initiative);
       compare("hidden", data.hidden);
       compare("defeated", data.defeated);
       compare("type", "base");
@@ -738,34 +447,11 @@ async function syncCombatMirrorPass() {
     if (create.length) await combat.createEmbeddedDocuments("Combatant", create);
     if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
 
-    const turn = currentSceneTurnIndex(scene, combat, participants, orderedParticipantUuids);
     const combatUpdate = {};
-    // OP2 remains the authoritative round source. The selected native turn is
-    // always a real participant; empty phases have no turn.
+    // OP2 owns the phase; the mirror does not select a native Combat turn.
     if (combat.round !== round) combatUpdate.round = round;
-    if (combat.turn !== turn) combatUpdate.turn = turn;
+    if (combat.turn !== 0) combatUpdate.turn = 0;
     if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
-
-    if (!combat.active) {
-      if (!lifecycleStarted) {
-        await anchorUnboundSceneEffects(scene, combat);
-        await refreshMirrorActiveEffects(combat, "combatStart");
-        if (lifecycle.rounds) await refreshMirrorActiveEffects(combat, "roundStart");
-        if (lifecycle.turns && nextTurnUuid) {
-          await refreshMirrorActiveEffects(combat, "turnStart");
-        }
-      } else {
-        if (roundChanged && lifecycle.rounds) {
-          await refreshMirrorActiveEffects(combat, "roundStart");
-        }
-        if (turnChanged && nextTurnUuid) {
-          await refreshMirrorActiveEffects(combat, "turnStart");
-        }
-      }
-    }
-    if (!lifecycleStarted) {
-      await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", true);
-    }
 
     // Keep background synchronization passive. The explicit native-mode
     // switch activates this returned Combat after selecting native mode.
@@ -827,8 +513,8 @@ function hasRelevantSceneChange(changes) {
 }
 
 export function registerCombatMirror() {
+  installMirrorTurnEventGuard();
   installMirrorEndCombatSceneSync();
-  Hooks.on("preCreateActiveEffect", prepareActionSceneActiveEffect);
   // Keep one native Combat entry for every active Action Scene, regardless of
   // which tracker view is selected for that Combat. Native CombatTracker then
   // lists OP2 mirrors beside ordinary native encounters.
@@ -843,14 +529,7 @@ export function registerCombatMirror() {
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
       if (!hasRelevantSceneChange(changes)) return;
-      void (async () => {
-        const agiramChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.agiram")
-          || Object.prototype.hasOwnProperty.call(changes?.system ?? {}, "agiram");
-        if (agiramChanged && actor.system?.tipo === "perseguicao") {
-          await advanceCompletedPursuitRound(actor);
-        }
-        await syncCombatMirror();
-      })();
+      void syncCombatMirror();
       return;
     }
 

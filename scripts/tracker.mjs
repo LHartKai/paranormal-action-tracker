@@ -66,27 +66,14 @@ async function restorePhaseClockCombatants(combat) {
   if (updates.length) await combat.updateEmbeddedDocuments("Combatant", updates);
   for (const combatant of flagsToClear) await combatant.unsetFlag(MODULE_ID, "phaseClockOriginalInitiative");
   if (markers.length) await combat.deleteEmbeddedDocuments("Combatant", markers.map(combatant => combatant.id));
-  const targetTurn = (combat.turns?.length ?? 0) > 0 ? 0 : null;
-  if (combat.turn !== targetTurn) await combat.update({ turn: targetTurn });
-}
-
-function nativePhaseTurnIndex(combat, phaseKey) {
-  const turns = Array.isArray(combat?.turns) ? combat.turns : [];
-  if (!turns.length) return null;
-  const ids = nativeCombatPhaseLayout(combat).phases[phaseKey] ?? [];
-  const index = turns.findIndex(combatant => ids.includes(combatant.id));
-  // Empty phases are metadata only; no participant means no active turn.
-  return index >= 0 ? index : null;
 }
 
 async function writeNativePhaseClock(combat, phaseKey) {
   if (!game.user?.isGM || !combat) return;
   const phase = PHASE_LABELS[phaseKey] ? phaseKey : PHASES[0].key;
-  await ensurePhaseClockCombatants(combat);
-  // Combat.turn points to a real participant. The phase is just a grouping.
-  const turn = Number(combat.round) > 0 ? nativePhaseTurnIndex(combat, phase) : null;
+  const round = Math.max(0, Number(combat.round) || 0);
   await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
-  if (combat.turn !== turn) await combat.update({ turn });
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
 }
 const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
   sensitivity: "base",
@@ -1326,12 +1313,21 @@ async function toggleNativeCombatActed(combat, combatantId) {
   const round = Math.max(0, Number(combat?.round) || 0);
   const stored = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
   const acted = new Set(stored.round === round && Array.isArray(stored.ids) ? stored.ids : []);
-  if (acted.has(combatantId)) acted.delete(combatantId);
-  else acted.add(combatantId);
+  const phases = stored.round === round && stored.phases && typeof stored.phases === "object"
+    ? { ...stored.phases }
+    : {};
+  if (acted.has(combatantId)) {
+    acted.delete(combatantId);
+    delete phases[combatantId];
+  } else {
+    acted.add(combatantId);
+    phases[combatantId] = nativeCombatPhase(combat);
+  }
 
   await combat.setFlag(MODULE_ID, "improvisedActed", {
     round,
-    ids: [...acted]
+    ids: [...acted],
+    phases
   });
   await advanceNativeCombatPhaseIfComplete(combat);
   refreshActivePhaseTurnMarkers(combat);
@@ -1356,18 +1352,11 @@ async function startNativeCombat(combat) {
 }
 
 function nativeCombatPhase(combat) {
-  const turns = Array.isArray(combat?.turns) ? combat.turns : [];
-  const turn = Number(combat?.turn);
-  const current = Number.isInteger(turn) ? turns[turn] : null;
-  const layout = nativeCombatPhaseLayout(combat);
-  const savedPhase = combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase");
-  // An empty phase still exists as navigation metadata, but it must never
-  // manufacture a Combatant or a Carousel turn.
-  if (savedPhase && !(layout.phases[savedPhase] ?? []).length) return savedPhase;
-  if (!current) return savedPhase ?? "geral";
-  return PHASES.find(phase => layout.phases[phase.key].includes(current.id))?.key
-    ?? savedPhase
-    ?? "geral";
+  const round = Number(combat?.round) || 0;
+  const phaseRound = Number(combat?.getFlag?.(MODULE_ID, "improvisedPhaseRound"));
+  return phaseRound === round
+    ? combat?.getFlag?.(MODULE_ID, "improvisedCurrentPhase") ?? "geral"
+    : "geral";
 }
 
 async function previousNativeCombatPhase(combat) {
@@ -1421,8 +1410,7 @@ async function setNativeCombatRound(combat, direction) {
     ? PHASES[PHASES.length - 1].key
     : PHASES[0].key;
   await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", phase);
-  const turn = round > 0 ? nativePhaseTurnIndex(combat, phase) : null;
-  if (combat.turn !== turn) await combat.update({ turn });
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
   await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
 
   refreshActivePhaseTurnMarkers(combat);
@@ -1572,6 +1560,10 @@ function prepareNativeCombatContext(combat) {
       ? actedRecord.ids
       : []
   );
+  const actedPhases = actedRecord.round === layout.round && actedRecord.phases
+    && typeof actedRecord.phases === "object"
+    ? actedRecord.phases
+    : {};
   const combatantsById = new Map(turns.map(combatant => [combatant.id, combatant]));
 
   const phases = PHASES.map(phase => {
@@ -1583,6 +1575,7 @@ function prepareNativeCombatContext(combat) {
       if (!game.user?.isGM && hidden) return null;
 
       const hasActed = acted.has(combatant.id);
+      const actedPhaseLabel = PHASE_LABELS[actedPhases[combatant.id]] ?? "";
 
       return {
         // For native encounters the row identity is the Combatant ID, not the
@@ -1598,7 +1591,7 @@ function prepareNativeCombatContext(combat) {
         status: combatant.defeated
           ? "Derrotado"
           : hasActed
-            ? "Já agiu"
+            ? "Já agiu" + (actedPhaseLabel ? " - " + actedPhaseLabel : "")
             : "Aguardando",
         statusDetail: "",
         isActed: hasActed,
@@ -1995,10 +1988,9 @@ async function markAsImprovisedCombat(combat) {
   if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
   await combat.setFlag(MODULE_ID, "trackerPresentation", "op2");
   const round = Math.max(0, Number(combat.round) || 0);
-  await writeNativePhaseClock(combat, "geral");
-  // Clear experimental clock flags left by earlier builds.
-  await combat.unsetFlag(MODULE_ID, "improvisedCurrentPhase");
-  await combat.unsetFlag(MODULE_ID, "improvisedPhaseRound");
+  await ensurePhaseClockCombatants(combat);
+  await combat.setFlag(MODULE_ID, "improvisedCurrentPhase", "geral");
+  await combat.setFlag(MODULE_ID, "improvisedPhaseRound", round);
   if (!combat.getFlag(MODULE_ID, "improvisedActed")) {
     await combat.setFlag(MODULE_ID, "improvisedActed", { round, ids: [] });
   }
@@ -2077,8 +2069,12 @@ function prepareContext(scene, combat) {
           ?? actor.prototypeToken?.texture?.src
           ?? actor.img
           ?? "icons/svg/mystery-man.svg",
-        status: state.defeated ? "Derrotado" : actions.length ? "Já agiu" : "Aguardando",
-        statusDetail: actionPhases.join(", "),
+        status: state.defeated
+          ? "Derrotado"
+          : actions.length
+            ? "Já agiu" + (actionPhases.length ? " - " + actionPhases.join(", ") : "")
+            : "Aguardando",
+        statusDetail: "",
         isActed: actions.length > 0,
         isHidden: state.hidden,
         isDefeated: state.defeated,
