@@ -1312,10 +1312,18 @@ function tokenBelongsToStealthEncounter(token) {
   if (scene && (scene.system.participantes ?? []).some(uuid =>
     resolveActor(uuid, scene)?.uuid === actor.uuid
   )) return true;
-  const combat = viewedCombatForTrackerFallback()
-    ?? ui?.combat?._patDisplayedCombat
-    ?? null;
-  if (!combat || trackerPresentationForCombat(combat) !== "stealth") return false;
+  const candidates = [
+    ui?.combat?._patDisplayedCombat,
+    ui?.combat?.viewed,
+    game?.combats?.viewed,
+    game?.combat,
+    ui?.combat?._patCombatForPartsRender
+  ];
+  const combat = candidates.find(candidate =>
+    isSelectableTrackerCombat(candidate) &&
+    trackerPresentationForCombat(candidate) === "stealth"
+  ) ?? null;
+  if (!combat) return false;
   return nativeCombatantOrder(combat).some(combatant =>
     actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
   );
@@ -1976,6 +1984,7 @@ async function rollStealthHideout(actor) {
   const chatRoot = document.getElementById("chat-log");
   const captureChatRoll = event => {
     const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("button, a, input, select, summary")) return;
     const messageElement = target?.closest(".message[data-message-id], [data-message-id].message");
     const messageId = messageElement?.dataset.messageId;
     if (!messageId) return;
@@ -4189,6 +4198,7 @@ export function registerTracker() {
         const uuid = button.dataset.participantUuid;
 
         if (action === "configure-waiting") {
+          if (event.target instanceof Element && event.target.closest(".pat-stealth-waiting-item")) return;
           await configureStealthWaitingThreshold(this);
           return;
         }
