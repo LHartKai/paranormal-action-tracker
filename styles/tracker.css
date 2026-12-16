@@ -2168,3 +2168,43 @@
   height: 1.82rem;
   flex-basis: 1.82rem;
 }
+
+
+/* Fine vertical rhythm requested after restoring combat-tracker dimensions. */
+.pat-combatant.is-stealth .pat-combatant-main {
+  grid-template-rows: minmax(1.375rem, auto) auto;
+}
+.pat-combatant.is-stealth .pat-stealth-bars {
+  margin-top: -0.25rem;
+  padding-bottom: 0.15rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advances-bar {
+  margin-top: -0.35rem;
+}
+.pat-combatant.is-stealth .pat-stealth-advance-segment {
+  width: 0.62rem;
+  min-width: 0.62rem;
+  flex-basis: 0.62rem;
+}
+.pat-stealth-waiting {
+  margin-bottom: calc(0.22rem + 3px);
+}
+
+/* Center both the pre-start native initiative icon and rolled results in the
+   same action column as the portrait/check; only the pre-start icon grows. */
+.pat-combatant.is-stealth .pat-stealth-prep-die,
+.pat-combatant.is-stealth .pat-stealth-prep-results {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.pat-combatant.is-stealth .pat-stealth-prep-die {
+  width: 1.92rem;
+  height: 1.92rem;
+  flex: 0 0 1.92rem;
+}
+.pat-combatant.is-stealth .pat-stealth-prep-die .pat-stealth-prep-die-icon {
+  width: 1.72rem;
+  height: 1.72rem;
+}
