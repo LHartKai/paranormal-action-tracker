@@ -20,6 +20,24 @@ const STEALTH_PHASES = [
 ];
 const STEALTH_PHASE_LABELS = Object.fromEntries(STEALTH_PHASES.map(phase => [phase.key, phase.label]));
 
+const STEALTH_CONDITION_ICONS = Object.freeze({
+  caido: "fa-solid fa-person-falling",
+  agarrado: "fa-solid fa-hand",
+  atordoado: "fa-solid fa-face-dizzy",
+  inconsciente: "fa-solid fa-bed",
+  moribundo: "fa-solid fa-heart-crack",
+  coberturaLeve: "fa-solid fa-shield-halved",
+  coberturaTotal: "fa-solid fa-shield",
+  ocultacaoLeve: "fa-solid fa-eye-slash",
+  ocultacaoTotal: "fa-solid fa-eye-slash",
+  atrapalhado: "fa-solid fa-circle-exclamation",
+  apressado: "fa-solid fa-person-running",
+  defendendo: "fa-solid fa-shield",
+  fintando: "fa-solid fa-mask",
+  mirando: "fa-solid fa-crosshairs",
+  empurrado: "fa-solid fa-arrow-up"
+});
+
 function nativeInitiativeIcon() {
   const configured = CONFIG.Combat?.initiativeIcon ?? {};
   return {
@@ -1527,6 +1545,13 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
   const labelY = !alert && die === "d4" && op2Style?.alignItems === "end"
     ? size - (op2Style.paddingBottom ?? 0) - (op2Style.lineHeight ?? labelStyle.fontSize) / 2
     : size / 2;
+  // PIXI.Text rasterizes its own texture. The canvas renderer's default
+  // resolution is too low for these small token badges, so render the glyphs
+  // at a higher backing resolution before the text texture is uploaded.
+  const rendererResolution = Number(canvas?.app?.renderer?.resolution) || 1;
+  label.resolution = Math.max(3, Math.ceil(rendererResolution * 2));
+  label.roundPixels = false;
+  label.updateText?.();
   label.position.set(size / 2, labelY);
   badge.addChild(label);
   return badge;
@@ -1647,6 +1672,23 @@ function stealthParticipantRow({
     index,
     playerColor
   })) : [];
+  const conditionKeys = [...(actor.system?.estado?.condicoes ?? [])];
+  const conditions = conditionKeys.map(condition =>
+    game.i18n.localize("OP2.Condicao." + condition)
+  );
+  const effects = effectDisplay(actor);
+  const waitingStatusItems = [
+    ...conditionKeys.map((condition, index) => ({
+      name: conditions[index],
+      iconClass: STEALTH_CONDITION_ICONS[condition] ?? STEALTH_CONDITION_ICONS[conditionKeys[index]] ?? "fa-solid fa-circle-exclamation",
+      img: ""
+    })),
+    ...effects.visibleEffects.map(effect => ({
+      name: effect.name,
+      img: effect.img,
+      iconClass: ""
+    }))
+  ];
   const isStealthAlly = actor.type === "personagem" && phaseKey === "aliados" && !waiting;
   const isReady = Boolean(started && !isDefeated && threshold && advances >= threshold && !waiting && isStealthAlly);
   return {
@@ -1660,9 +1702,9 @@ function stealthParticipantRow({
     isActed,
     isHidden,
     isDefeated,
-    conditions: [...(actor.system?.estado?.condicoes ?? [])]
-      .map(condition => game.i18n.localize("OP2.Condicao." + condition)),
-    ...effectDisplay(actor),
+    conditions,
+    ...effects,
+    waitingStatusItems,
     canDrag: Boolean(game.user?.isGM),
     canControl: Boolean(game.user?.isGM),
     canEditStealthData: Boolean(actor.type === "personagem" && (game.user?.isGM || actor.isOwner)),
