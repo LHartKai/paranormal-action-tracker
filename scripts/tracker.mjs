@@ -2570,7 +2570,7 @@ async function applyChatHideoutRoll(actor, roll) {
   return dados;
 }
 
-async function rollStealthHideoutForNpc(actor) {
+async function rollStealthHideoutForNpc(actor, { rapido = false } = {}) {
   const rollTest = game.op2?.rolarTeste;
   if (typeof rollTest !== "function" || typeof actor?.system?.resolverChave !== "function") {
     ui.notifications.warn("A rolagem de perícia do Ordem Paranormal 2 não está disponível para este NPC.");
@@ -2584,6 +2584,7 @@ async function rollStealthHideoutForNpc(actor) {
   const roll = await rollTest(actor, {
     chavePericia: "furtividade",
     semDT: true,
+    rapido,
     contexto: game.i18n.localize("OP2.Furtividade.Teste")
   });
   if (!roll) return null;
@@ -2603,9 +2604,9 @@ async function rollStealthHideoutForNpc(actor) {
   return dados;
 }
 
-async function rollStealthHideout(actor) {
+async function rollStealthHideout(actor, { rapido = false } = {}) {
   if (!actor || stealthActorIsDefeated(actor) || (!game.user?.isGM && !actor.isOwner)) return;
-  if (actor.type === "npc") return rollStealthHideoutForNpc(actor);
+  if (actor.type === "npc") return rollStealthHideoutForNpc(actor, { rapido });
   if (actor.type !== "personagem") return;
   await ensureStealthActorState(actor);
   const systemRoll = game.op2?.vigilia?.testeDeEsconderijo;
@@ -2644,7 +2645,7 @@ async function rollStealthHideout(actor) {
 
   chatRoot?.addEventListener("click", captureChatRoll, true);
   try {
-    const result = await systemRoll(actor);
+    const result = await systemRoll(actor, { rapido });
     if (selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
     return result;
   } finally {
@@ -2749,6 +2750,11 @@ function canRollStealthHideoutForActor(actor) {
   );
 }
 
+function hasRolledStealthHideout(actor) {
+  const progress = stealthActorProgress(actor);
+  return progress.hideout.length > 0 || progress.state?.testou === true;
+}
+
 async function rollMissingStealthHideout(tracker, { npcsOnly = false } = {}) {
   if (!game.user?.isGM) return;
   const candidates = stealthActorsForEncounter(tracker);
@@ -2757,7 +2763,7 @@ async function rollMissingStealthHideout(tracker, { npcsOnly = false } = {}) {
     if (!actor?.uuid || seen.has(actor.uuid)) return false;
     seen.add(actor.uuid);
     if (!canRollStealthHideoutForActor(actor)) return false;
-    if (stealthActorProgress(actor).hideout.length) return false;
+    if (hasRolledStealthHideout(actor)) return false;
     if (stealthActorIsDefeated(actor)) return false;
     if (npcsOnly && actor.hasPlayerOwner) return false;
     return true;
@@ -2765,18 +2771,26 @@ async function rollMissingStealthHideout(tracker, { npcsOnly = false } = {}) {
 
   if (!eligible.length) {
     ui.notifications.info(npcsOnly
-      ? "Não há NPCs sem dados de esconderijo para rolar."
-      : "Todos os participantes elegíveis já possuem dados de esconderijo.");
+      ? "Não há NPCs sem rolagem de esconderijo pendente."
+      : "Todos os participantes elegíveis já rolaram o esconderijo.");
     return;
   }
 
   let rolled = 0;
+  let failed = 0;
   for (const actor of eligible) {
+    // Recheck immediately before the roll: another user or a previous action may
+    // have supplied hideout dice after the initial candidate list was built.
+    if (hasRolledStealthHideout(actor)) continue;
     try {
-      const result = await rollStealthHideout(actor);
-      if (!result) break;
+      const result = await rollStealthHideout(actor, { rapido: true });
+      if (result === null || result === undefined) {
+        failed += 1;
+        continue;
+      }
       rolled += 1;
     } catch (error) {
+      failed += 1;
       console.error(MODULE_ID + " | falha ao rolar esconderijo em lote.", {
         actorUuid: actor.uuid,
         actorName: actor.name,
@@ -2789,8 +2803,11 @@ async function rollMissingStealthHideout(tracker, { npcsOnly = false } = {}) {
   if (rolled) {
     ui.notifications.info(
       "Dados de esconderijo rolados para " + rolled + " participante(s). " +
-      "Resultados existentes foram preservados."
+      "Resultados anteriores foram preservados."
     );
+  }
+  if (failed) {
+    ui.notifications.warn("Não foi possível concluir " + failed + " rolagem(ns) de esconderijo.");
   }
 }
 
