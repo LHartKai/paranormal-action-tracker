@@ -662,7 +662,7 @@ function normalizedStatusLabel(value) {
     .trim()
     .toLocaleLowerCase()
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+          .replace(/[\u0300-\u036f]/g, "")
 }
 
 function actorHasDefeatedStatus(actor) {
@@ -3488,7 +3488,7 @@ async function endSelectedEncounter(tracker, combat, scene) {
   scheduleTrackerRender(0);
 }
 
-async function clearParanormalCombat(tracker, combat) {
+async function clearParanormalCombat(combat) {
   if (!game.user?.isGM || !combat) return false;
 
   const presentation = trackerPresentationForCombat(combat);
@@ -4779,7 +4779,7 @@ export function registerTracker() {
           onClick: async () => {
             const selected = currentCombat();
             if (selected?.id !== viewed.id) return;
-            await clearParanormalCombat(this, selected);
+            await clearParanormalCombat(selected);
           }
         });
       }
