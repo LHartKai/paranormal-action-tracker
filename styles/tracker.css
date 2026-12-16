@@ -1978,7 +1978,7 @@
 }
 .pat-combatant.is-stealth .pat-combatant-image {
   position: absolute;
-  left: var(--pat-combatant-inline-padding, 0.42rem);
+  left: 0;
   top: 50%;
   width: 2.75rem;
   height: 2.75rem;
@@ -2185,7 +2185,7 @@
    vertically against the full stealth card (including the lower data bars). */
 .pat-combatant.is-stealth .pat-combatant-image {
   position: absolute;
-  left: var(--pat-combatant-inline-padding, 0.42rem);
+  left: 0;
   top: 50%;
   grid-column: 1;
   grid-row: 1 / span 2;

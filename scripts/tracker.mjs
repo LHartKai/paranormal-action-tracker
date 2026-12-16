@@ -434,6 +434,7 @@ function relevantParticipantActorUpdate(changes) {
     "name", "img", "prototypeToken.name", "prototypeToken.texture", "prototypeToken.texture.src",
     "system.estado.furtividade.esconderijo", "system.estado.furtividade.avancos",
     "system.estado.furtividade.esperando", "system.estado.furtividade.testou",
+    "system.estado.condicoes", "statuses",
     "system.estado.perseguicao.derrubado"
   ]);
 }
@@ -1724,7 +1725,7 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
       fontFamily: op2Style?.fontFamily ?? "Oswald, Arial Narrow, sans-serif",
       fontSize: op2Style?.fontSize ?? size * 0.52,
       fontWeight: op2Style?.fontWeight ?? "700",
-      fill: op2Style?.color ?? "#ffffff",
+      fill: "#ffffff",
       align: "center"
     };
   }
@@ -2668,21 +2669,36 @@ function markStealthHideoutCardDiceAsAlreadyAnimated(message, data) {
   const flags = source.flags ?? message?.flags ?? {};
   if (flags[SYSTEM_ID]?.tipo !== "vigilia") return;
 
-  const content = String(source.content ?? message?.content ?? "");
+  const rolls = Array.isArray(source.rolls)
+    ? source.rolls
+    : Array.isArray(message?.rolls)
+      ? message.rolls
+      : [];
+  if (!rolls.length) return;
+
   const title = game.i18n.localize("OP2.Furtividade.Teste");
-  if (!content.includes("op2-card") || !content.includes(title)) return;
+  const hideoutRoll = rolls.some(roll => {
+    const options = roll?.options ?? roll?._source?.options ?? {};
+    return options.rotulo === title;
+  });
+  const content = String(source.content ?? message?.content ?? "");
+  const legacyCardMatch = content.includes("op2-card") && content.includes(title);
+  if (!hideoutRoll && !legacyCardMatch) return;
 
-  // The system animates every hideout test through dice3d.showForRoll() before
-  // publishing its Vigília card. This global pre-create hook also covers tests
-  // initiated from the Actor sheet or other system actions, not just this tracker.
-  // The card contains the same Roll, so Dice So Nice must not replay it.
-  if (!Array.isArray(source.rolls) || !source.rolls.length) return;
-
-  source.flags ??= {};
-  source.flags["dice-so-nice"] = {
-    ...(source.flags["dice-so-nice"] ?? flags["dice-so-nice"] ?? {}),
+  // rolarTeste(..., { semCard: true }) already calls dice3d.showForRoll().
+  // The follow-up cardVigilia includes that same Roll, so DSN must not replay it.
+  // In Foundry v14, preCreate hooks must modify the pending Document with
+  // updateSource(); mutating only the raw data argument does not reliably persist.
+  const diceSoNiceFlags = {
+    ...(flags["dice-so-nice"] ?? {}),
     skip: true
   };
+  if (typeof message?.updateSource === "function") {
+    message.updateSource({ "flags.dice-so-nice": diceSoNiceFlags });
+  } else {
+    source.flags ??= {};
+    source.flags["dice-so-nice"] = diceSoNiceFlags;
+  }
 }
 
 Hooks.on("preCreateChatMessage", markStealthHideoutCardDiceAsAlreadyAnimated);
@@ -3619,6 +3635,25 @@ async function persistActionSceneStateFromCombatant(combatant, key, value) {
   await scene.setFlag(MODULE_ID, "participantStates", states);
 }
 
+function initialPursuitBreath(actor) {
+  const vigorDie = actor?.system?.pericias?.vigor?.dadoEfetivo;
+  const faces = Number(String(vigorDie ?? "").match(/\d+/)?.[0]);
+  if (Number.isFinite(faces) && faces > 0) return Math.floor(faces / 2);
+  return Math.max(0, Math.floor(Number(actor?.system?.estado?.perseguicao?.folego) || 0));
+}
+
+function combatantIsDefeated(combatant, scene = null) {
+  if (!combatant) return false;
+  if (Boolean(combatant.defeated) || actorHasDefeatedStatus(combatant.actor)) return true;
+
+  const participantUuid = scene
+    ? combatant.getFlag?.(MODULE_ID, "participantUuid")
+    : null;
+  if (!participantUuid) return false;
+  const actor = combatant.actor ?? resolveActor(participantUuid, scene);
+  return getParticipantState(scene, participantUuid, actor).defeated;
+}
+
 function activePhaseCombatantIds(combat) {
   if (!combat) return new Set();
 
@@ -3634,7 +3669,9 @@ function activePhaseCombatantIds(combat) {
         [...(combat.combatants ?? [])]
           .filter(combatant => {
             const uuid = combatant.getFlag?.(MODULE_ID, "participantUuid");
-            return participantUuids.has(uuid) && !acted.has(uuid);
+            return participantUuids.has(uuid) &&
+              !acted.has(uuid) &&
+              !combatantIsDefeated(combatant, scene);
           })
           .map(combatant => combatant.id)
       );
@@ -3647,7 +3684,14 @@ function activePhaseCombatantIds(combat) {
     const acted = new Set(
       record.round === round && Array.isArray(record.ids) ? record.ids : []
     );
-    return new Set((layout.phases[phaseKey] ?? []).filter(id => !acted.has(id)));
+    const combatantsById = new Map(
+      [...(combat.combatants ?? [])].map(combatant => [combatant.id, combatant])
+    );
+    return new Set(
+      (layout.phases[phaseKey] ?? []).filter(id =>
+        !acted.has(id) && !combatantIsDefeated(combatantsById.get(id))
+      )
+    );
   }
 
   if (isMirrorCombat(combat)) {
@@ -3663,7 +3707,9 @@ function activePhaseCombatantIds(combat) {
       [...(combat.combatants ?? [])]
         .filter(combatant => {
           const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-          return participantUuids.has(uuid) && !actedThisRound.has(uuid);
+          return participantUuids.has(uuid) &&
+            !actedThisRound.has(uuid) &&
+            !combatantIsDefeated(combatant, scene);
         })
         .map(combatant => combatant.id)
     );
@@ -3677,8 +3723,11 @@ function activePhaseCombatantIds(combat) {
       ? actedRecord.ids
       : []
   );
+  const combatantsById = new Map(layout.combatants.map(combatant => [combatant.id, combatant]));
   return new Set(
-    (layout.phases[currentPhase] ?? []).filter(id => !actedThisRound.has(id))
+    (layout.phases[currentPhase] ?? []).filter(id =>
+      !actedThisRound.has(id) && !combatantIsDefeated(combatantsById.get(id))
+    )
   );
 }
 
@@ -4707,21 +4756,99 @@ export function registerTracker() {
     _getEntryContextOptions() {
       const entries = super._getEntryContextOptions?.() ?? [];
       const tracker = this;
+      const selectedCombatForRow = () =>
+        viewedCombatFor(tracker) ??
+        tracker._patDisplayedCombat ??
+        tracker._patCombatForPartsRender ??
+        nativeCombatForTracker(tracker);
       const currentScene = () => {
-        const viewed = tracker._patDisplayedCombat ?? viewedCombatFor(tracker);
-        return viewed
-          ? isMirrorCombat(viewed) ? actionSceneForCombat(viewed, true) : null
-          : activeScene();
+        const viewed = selectedCombatForRow();
+        if (viewed) return isMirrorCombat(viewed) ? actionSceneForCombat(viewed, true) : null;
+        return game.actors?.find(actor =>
+          actor?.type === "cena-acao" &&
+          actor.system?.ativa &&
+          hasActionSceneLifecycle(actor.system?.tipo)
+        ) ?? null;
       };
-      const currentUuid = target => participantUuid(target);
+      const currentUuid = target =>
+        participantUuid(target) ??
+        contextCombatantForRow(target)?.getFlag?.(MODULE_ID, "participantUuid") ??
+        null;
       const isActionSceneRow = target => contextRow(target)?.dataset.patSource !== "native-combat";
       const isNativeCombatRow = target => contextRow(target)?.dataset.patSource === "native-combat";
       const nativeCombatForRow = () => {
-        const displayed = tracker._patDisplayedCombat;
+        const displayed = selectedCombatForRow();
         return displayed && !isMirrorCombat(displayed) ? displayed : nativeCombatForTracker(tracker);
       };
       const nativeCombatantId = target => contextRow(target)?.dataset.combatantId ?? null;
       const isGM = () => Boolean(game.user?.isGM);
+      const contextElement = target => {
+        if (target instanceof HTMLElement) return target;
+        if (target?.[0] instanceof HTMLElement) return target[0];
+        return null;
+      };
+      const contextRowElement = target =>
+        contextRow(target) ?? contextElement(target)?.closest(".combatant") ?? null;
+      const contextCombatantId = target =>
+        contextRowElement(target)?.dataset?.combatantId ??
+        contextElement(target)?.dataset?.combatantId ??
+        null;
+      const contextCombatantForRow = target => {
+        const combat = selectedCombatForRow();
+        const id = contextCombatantId(target);
+        if (!combat || !id) return null;
+        return combat.combatants?.get?.(id) ??
+          [...(combat.combatants ?? [])].find(combatant => combatant.id === id) ??
+          null;
+      };
+      const actorForContextRow = target => {
+        const scene = currentScene();
+        const combatant = contextCombatantForRow(target);
+        const uuid = currentUuid(target);
+        return (uuid && scene ? resolveActor(uuid, scene) : null) ??
+          actorForDocument(combatant?.token ?? combatant?.actor) ??
+          combatant?.actor ??
+          null;
+      };
+      const trackerModeForRow = target => {
+        const scene = currentScene();
+        if (["combate", "perseguicao", "furtividade"].includes(scene?.system?.tipo)) {
+          return scene.system.tipo;
+        }
+        const combat = selectedCombatForRow();
+        const presentation = combat ? trackerPresentationForCombat(combat) : trackerViewMode();
+        if (presentation === "op2") return "combate";
+        if (presentation === "stealth") return "furtividade";
+        return null;
+      };
+      const clearPursuitProgress = async actor => {
+        if (!actor?.system?.estado?.perseguicao) return;
+        await actor.update({
+          "system.estado.perseguicao.avanco": 0,
+          "system.estado.perseguicao.folego": initialPursuitBreath(actor)
+        });
+        scheduleTrackerRender(0);
+        ui.notifications.info("Avanço e fôlego de " + actor.name + " foram restaurados.");
+      };
+      const moveCombatantToGeneral = async target => {
+        const scene = currentScene();
+        const uuid = currentUuid(target);
+        if (scene?.system?.tipo === "combate" && uuid) {
+          const layout = phaseLayout(scene);
+          const sourcePhase = PHASES.find(phase => layout.phases[phase.key].includes(uuid))?.key;
+          if (!sourcePhase || sourcePhase === "geral") return;
+          await saveMove(scene, { uuid, sourcePhase, copy: false }, "geral", layout.phases.geral.length);
+          return;
+        }
+
+        const combat = nativeCombatForRow();
+        const combatantId = contextCombatantId(target) ?? nativeCombatantId(target);
+        if (!combat || isMirrorCombat(combat) || !combatantId) return;
+        const layout = nativeCombatPhaseLayout(combat);
+        if (!layout.phases.geral.includes(combatantId)) {
+          await saveNativeCombatMove(combat, combatantId, "geral", layout.phases.geral.length);
+        }
+      };
       const moveTo = (target, phaseKey) => {
         const row = contextRow(target);
         const uuid = currentUuid(target);
@@ -4750,49 +4877,69 @@ export function registerTracker() {
         "rerollinitiative",
         "rolarnovamenteainiciativa"
       ]);
-      const nativeStealthActorForRow = target => {
-        if (!isNativeCombatRow(target)) return null;
-        const combat = nativeCombatForRow();
-        if (!combat || isMirrorCombat(combat) || trackerPresentationForCombat(combat) !== "stealth") return null;
-        const id = nativeCombatantId(target);
-        if (!id) return null;
-        const combatant = combat.combatants?.get?.(id)
-          ?? [...(combat.combatants ?? [])].find(candidate => candidate.id === id);
-        return combatant?.actor ?? null;
-      };
       const nativeEntries = entries.map(entry => {
         const normalizedLabel = normalizeContextLabel(entry?.label);
         const action = clearInitiativeLabels.has(normalizedLabel)
-          ? "clear-hideout"
+          ? "clear"
           : rerollInitiativeLabels.has(normalizedLabel)
-            ? "reroll-hideout"
+            ? "reroll"
             : null;
         if (!action) return entry;
 
         return {
           ...entry,
           visible: target => {
-            const actor = nativeStealthActorForRow(target);
-            if (["personagem", "npc"].includes(actor?.type)) return Boolean(isGM() || actor.isOwner);
-            const originalVisible = entry.visible;
-            return typeof originalVisible === "function"
-              ? Boolean(originalVisible.call(tracker, target))
-              : originalVisible !== false;
+            const mode = trackerModeForRow(target);
+            if (!mode) {
+              const originalVisible = entry.visible;
+              return typeof originalVisible === "function"
+                ? Boolean(originalVisible.call(tracker, target))
+                : originalVisible !== false;
+            }
+
+            const actor = actorForContextRow(target);
+            if (action === "reroll") {
+              return mode === "furtividade" &&
+                ["personagem", "npc"].includes(actor?.type) &&
+                Boolean(isGM() || actor.isOwner);
+            }
+            if (mode === "combate") return Boolean(isGM());
+            if (mode === "perseguicao") {
+              return Boolean(actor?.system?.estado?.perseguicao && (isGM() || actor.isOwner));
+            }
+            return mode === "furtividade" &&
+              ["personagem", "npc"].includes(actor?.type) &&
+              Boolean(isGM() || actor.isOwner);
           },
           onClick: async (event, target) => {
-            const actor = nativeStealthActorForRow(target);
-            if (!["personagem", "npc"].includes(actor?.type)) return entry.onClick?.(event, target);
-            if (!isGM() && !actor.isOwner) return;
+            const mode = trackerModeForRow(target);
+            if (!mode) return entry.onClick?.(event, target);
 
-            if (action === "clear-hideout") {
+            const actor = actorForContextRow(target);
+            if (action === "reroll") {
+              if (mode !== "furtividade" ||
+                  !["personagem", "npc"].includes(actor?.type) ||
+                  (!isGM() && !actor.isOwner)) return;
+              return rollStealthHideout(actor);
+            }
+
+            if (mode === "combate") {
+              if (!isGM()) return;
+              return moveCombatantToGeneral(target);
+            }
+            if (mode === "perseguicao") {
+              if (!actor?.system?.estado?.perseguicao || (!isGM() && !actor.isOwner)) return;
+              return clearPursuitProgress(actor);
+            }
+            if (mode === "furtividade") {
+              if (!["personagem", "npc"].includes(actor?.type) ||
+                  (!isGM() && !actor.isOwner)) return;
               await updateStealthActor(actor, {
                 "system.estado.furtividade.esconderijo": [],
                 "system.estado.furtividade.testou": false
               });
               ui.notifications.info("Dados de esconderijo de " + actor.name + " removidos.");
-              return;
             }
-            return rollStealthHideout(actor);
           }
         };
       });
@@ -5614,6 +5761,15 @@ export function registerTracker() {
     if (!sceneParticipant && !nativeStealthParticipant) return;
     refreshStealthTokenOverlays(actor);
     scheduleTrackerRender();
+    const markerCombat = displayedCombat ?? (sceneParticipant
+      ? [...(game.combats ?? [])].find(candidate =>
+          isMirrorCombat(candidate) &&
+          candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+        )
+      : null);
+    if (markerCombat) {
+      if (isOP2TrackerView(markerCombat)) refreshActivePhaseTurnMarkers(markerCombat);
+    }
     if (hasAnyChange(changes, ["system.estado.furtividade.avancos"])) {
       void moveStealthActorToWaiting(actor);
     }
