@@ -391,7 +391,11 @@ function isParticipantDocument(document, scene = activeScene()) {
 }
 
 function relevantParticipantActorUpdate(changes) {
-  return hasAnyChange(changes, ["name", "img", "prototypeToken.name", "prototypeToken.texture", "prototypeToken.texture.src"]);
+  return hasAnyChange(changes, [
+    "name", "img", "prototypeToken.name", "prototypeToken.texture", "prototypeToken.texture.src",
+    "system.estado.furtividade.esconderijo", "system.estado.furtividade.avancos",
+    "system.estado.furtividade.esperando", "system.estado.furtividade.testou"
+  ]);
 }
 
 function relevantTokenUpdate(changes) {
@@ -4257,11 +4261,27 @@ export function registerTracker() {
       return;
     }
 
-    const scene = activeScene();
-    if (!isParticipantDocument(actor, scene)) return;
+    const scene = activeScene() ?? activeStealthScene();
+    const sceneParticipant = Boolean(scene && isParticipantDocument(actor, scene));
+    const tracker = ui?.combat;
+    const displayedCombat = tracker?._patDisplayedCombat
+      ?? viewedCombatForTrackerFallback()
+      ?? nativeCombatForTracker(tracker);
+    const nativeStealthParticipant = Boolean(
+      displayedCombat &&
+      !isMirrorCombat(displayedCombat) &&
+      trackerPresentationForCombat(displayedCombat) === "stealth" &&
+      nativeCombatantOrder(displayedCombat).some(combatant =>
+        actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+      )
+    );
+    if (!sceneParticipant && !nativeStealthParticipant) return;
     if (!relevantParticipantActorUpdate(changes)) return;
     scheduleTrackerRender();
-    void syncCombatMirror();
+    if (hasAnyChange(changes, ["system.estado.furtividade.avancos"])) {
+      void moveStealthActorToWaiting(actor);
+    }
+    if (sceneParticipant) void syncCombatMirror();
   });
 
   const refreshParticipantEffect = effect => {
