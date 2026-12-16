@@ -1583,43 +1583,62 @@ function renderStealthTokenOverlay(token) {
   const ownerColor = stealthPlayerColor(actor);
   const overlay = new PIXI.Container();
   overlay.name = "pat-stealth-hideout-overlay";
-  overlay.eventMode = "passive";
 
   if (!hideout.length) {
-    const badge = makeStealthTokenBadge(token, { text: "!", alert: true });
-    if (canEdit) {
-      badge.eventMode = "static";
-      badge.cursor = "pointer";
-      badge.on("pointertap", event => {
-        event.stopPropagation();
-        void rollStealthHideout(actor);
-      });
-    }
-    overlay.addChild(badge);
+    overlay.addChild(makeStealthTokenBadge(token, { text: "!", alert: true }));
   } else {
     hideout.forEach((die, index) => {
       const dado = String(die.dado ?? "d4").toLowerCase();
-      const badge = makeStealthTokenBadge(token, {
+      overlay.addChild(makeStealthTokenBadge(token, {
         text: Number(die.valor) || 0,
         die: dado,
         color: ownerColor,
         index
-      });
-      if (canEdit) {
-        badge.eventMode = "static";
-        badge.cursor = "pointer";
-        badge.on("pointertap", event => {
-          event.stopPropagation();
-          void removeStealthHideoutDie(actor, index);
-        });
-      }
-      overlay.addChild(badge);
+      }));
     });
   }
 
   const count = Math.max(1, overlay.children.length);
   const size = hideout.length ? 25 : 23;
   const totalWidth = count * size + Math.max(0, count - 1) * 3;
+
+  // Handle clicks on the overlay as a whole. A Token may change how its
+  // child display objects participate in PIXI hit testing; relying on a
+  // pointertap listener on each tiny badge makes removal inconsistent.
+  // The explicit hitArea keeps the clickable region exactly over the icons.
+  if (canEdit) {
+    overlay.eventMode = "static";
+    overlay.interactiveChildren = false;
+    overlay.cursor = "pointer";
+    overlay.hitArea = new PIXI.Rectangle(0, 0, totalWidth, size);
+    overlay.on("pointertap", event => {
+      const point = event.getLocalPosition(overlay);
+      if (point.y < 0 || point.y > size || point.x < 0 || point.x > totalWidth) return;
+
+      if (!hideout.length) {
+        event.stopPropagation();
+        void rollStealthHideout(actor).catch(error => {
+          console.error(MODULE_ID + " | falha ao rolar o esconderijo pelo overlay do Token.", error);
+          ui.notifications.error("Paranormal Action Tracker: não foi possível rolar o esconderijo.");
+        });
+        return;
+      }
+
+      const spacing = size + 3;
+      const index = Math.floor(point.x / spacing);
+      const insideBadge = point.x - index * spacing;
+      if (index < 0 || index >= hideout.length || insideBadge > size) return;
+
+      event.stopPropagation();
+      void removeStealthHideoutDie(actor, index).catch(error => {
+        console.error(MODULE_ID + " | falha ao remover dado de esconderijo pelo overlay do Token.", error);
+        ui.notifications.error("Paranormal Action Tracker: não foi possível remover este dado de esconderijo.");
+      });
+    });
+  } else {
+    overlay.eventMode = "passive";
+  }
+
   const tokenWidth = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
   overlay.position.set((tokenWidth - totalWidth) / 2, -size - 5);
   overlay.zIndex = 1000;
