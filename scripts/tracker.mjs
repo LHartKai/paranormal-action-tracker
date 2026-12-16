@@ -2131,6 +2131,14 @@ async function previousActionScenePhase(scene) {
 
 async function nextActionScenePhase(scene) {
   if (!game.user?.isGM || !scene?.system?.ativa) return;
+  if (scene.system.tipo === "furtividade") {
+    if (typeof game.op2?.avancarCena !== "function") {
+      throw new Error("A função de avanço da Cena de Furtividade não está disponível.");
+    }
+    await game.op2.avancarCena(scene);
+    scheduleTrackerRender(0);
+    return;
+  }
   const index = PHASES.findIndex(phase => phase.key === scene.system.fase);
   if (index < 0) return;
   if (typeof game.op2?.avancarCena !== "function") {
@@ -2145,6 +2153,38 @@ async function nextActionScenePhase(scene) {
 
 async function setActionSceneRound(scene, direction) {
   if (!game.user?.isGM || !scene?.system?.ativa || ![-1, 1].includes(direction)) return;
+  if (scene.system.tipo === "furtividade") {
+    if (direction < 0) {
+      const currentRound = Math.max(1, Number(scene.system.rodada) || 1);
+      if (currentRound <= 1) {
+        await scene.setFlag(MODULE_ID, "preparedForRestart", true);
+        await scene.update({
+          "system.ativa": false,
+          "system.rodada": 0,
+          "system.fase": "",
+          "system.agiram": []
+        });
+      } else {
+        await scene.update({
+          "system.rodada": currentRound - 1,
+          "system.fase": "criaturas",
+          "system.agiram": []
+        });
+      }
+    } else {
+      await scene.update({ "system.fase": "criaturas" });
+      if (typeof game.op2?.avancarCena !== "function") {
+        throw new Error("A função de avanço da Cena de Furtividade não está disponível.");
+      }
+      await game.op2.avancarCena(scene);
+    }
+    const stealthMirror = [...(game.combats ?? [])].find(entry =>
+      isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+    );
+    refreshActivePhaseTurnMarkers(stealthMirror);
+    scheduleTrackerRender(0);
+    return;
+  }
   if (direction < 0) {
     const currentRound = Number(scene.system.rodada) || 0;
     if (currentRound <= 1) {
@@ -2985,6 +3025,10 @@ export function registerTracker() {
       }
     }
     if (!targetCombat) {
+      if (mode === "stealth") {
+        ui.notifications.info("Selecione ou crie um Combat antes de ativar o tracker de Furtividade.");
+        return;
+      }
       // With no selected/active encounter, the choice becomes the world's
       // default tracker view. This keeps the switch usable before the first Combat.
       await game.settings.set(MODULE_ID, "trackerView", mode);
