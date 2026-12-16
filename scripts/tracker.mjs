@@ -1943,22 +1943,64 @@ function activeStealthHideoutTestDialog() {
   ) ?? document.querySelector("#op2-teste-dialog, .op2-teste-dialog") ?? null;
 }
 
+function op2RollHideoutDice(roll) {
+  if (Array.isArray(roll?.dados) && roll.dados.length) return roll.dados;
+  const components = roll?.options?.componentes;
+  const terms = roll?.dice;
+  if (!Array.isArray(components) || !Array.isArray(terms) || !terms.length) return [];
+  const dados = terms.map((term, index) => ({
+    indice: index,
+    dado: "d" + term.faces,
+    resultado: Number(term.results?.[0]?.result) || 0,
+    contado: term.results?.[0]?.active !== false,
+    pavor: components[index]?.tipo === "pavor",
+    componente: components[index] ?? null
+  }));
+  const pavor = dados.find(die => die.pavor);
+  if (!pavor) return dados;
+  return dados.map(die => {
+    if (die.pavor) return { ...die, contado: false };
+    return die.resultado < pavor.resultado
+      ? { ...die, anulado: true, contado: false }
+      : die;
+  });
+}
+
 function op2RollForActorInChatMessage(message, actor) {
   const rolls = Array.isArray(message?.rolls) ? message.rolls : [];
   return rolls.find(roll =>
     roll?.options?.atorId === actor?.id &&
     Array.isArray(roll?.options?.componentes) &&
-    Array.isArray(roll?.dados) &&
-    roll.dados.length > 0 &&
-    roll._evaluated !== false
+    op2RollHideoutDice(roll).length > 0
   ) ?? null;
 }
 
+function isCriticalOp2Roll(roll, dice) {
+  if (typeof roll?.resultado?.critico === "boolean") return roll.resultado.critico;
+  const minimum = Number(roll?.options?.minimoCritico) || 6;
+  let eligible = dice.filter(die => !die.pavor);
+  if (roll?.options?.escopoCritico === "contados") {
+    eligible = eligible.filter(die => die.contado && !die.anulado);
+  } else if (roll?.options?.escopoCritico === "semMenor" && eligible.length >= 4) {
+    const lowest = eligible.reduce((minimumDie, die) =>
+      die.resultado < minimumDie.resultado ? die : minimumDie
+    );
+    eligible = eligible.filter(die => die !== lowest);
+  }
+  const counts = new Map();
+  for (const die of eligible) {
+    if (die.resultado < minimum) continue;
+    counts.set(die.resultado, (counts.get(die.resultado) ?? 0) + 1);
+  }
+  return [...counts.values()].some(count => count >= 2);
+}
+
 async function applyChatHideoutRoll(actor, roll) {
-  const dados = (roll?.dados ?? [])
+  const dice = op2RollHideoutDice(roll);
+  const dados = dice
     .filter(die => die.contado && !die.pavor && !die.anulado)
     .map(die => ({ dado: String(die.dado).toLowerCase(), valor: Number(die.resultado) }));
-  if (roll?.resultado?.critico && dados.length) {
+  if (isCriticalOp2Roll(roll, dice) && dados.length) {
     const extra = await new Roll("1" + dados[0].dado).evaluate();
     dados.push({ dado: dados[0].dado, valor: extra.total });
   }
