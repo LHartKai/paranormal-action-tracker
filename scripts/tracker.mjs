@@ -1488,6 +1488,265 @@ function prepareNativeStealthContext(combat) {
   };
 }
 
+
+async function saveStealthSceneMove(scene, uuid, targetPhase, targetIndex = 0) {
+  if (!game.user?.isGM || !scene || !(scene.system.participantes ?? []).includes(uuid)) return;
+  if (!["aliados", "inimigos", "esperando"].includes(targetPhase)) return;
+  const layout = stealthSceneLayout(scene);
+  const sourceWasWaiting = layout.waiting.includes(uuid);
+  layout.waiting = layout.waiting.filter(value => value !== uuid);
+  for (const phase of STEALTH_PHASES) {
+    layout.phases[phase.key] = layout.phases[phase.key].filter(value => value !== uuid);
+  }
+  const destinationKey = targetPhase === "esperando"
+    ? "esperando"
+    : sourceWasWaiting ? "aliados" : targetPhase;
+  const destination = destinationKey === "esperando"
+    ? layout.waiting
+    : layout.phases[destinationKey];
+  if (!destination.includes(uuid)) {
+    const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
+    destination.splice(index, 0, uuid);
+  }
+  await scene.setFlag(MODULE_ID, "stealthTrackerLayout", {
+    aliados: layout.phases.aliados,
+    inimigos: layout.phases.inimigos,
+    waiting: layout.waiting
+  });
+  const mirror = [...(game.combats ?? [])].find(candidate =>
+    isMirrorCombat(candidate) && candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+  );
+  refreshActivePhaseTurnMarkers(mirror);
+  scheduleTrackerRender(0);
+}
+
+async function saveStealthNativeMove(combat, combatantId, targetPhase, targetIndex = 0) {
+  if (!game.user?.isGM || !combat || !combatantId) return;
+  if (!["aliados", "inimigos", "esperando"].includes(targetPhase)) return;
+  const layout = stealthNativeLayout(combat);
+  if (!layout.combatants.some(combatant => combatant.id === combatantId)) return;
+  const sourceWasWaiting = layout.waiting.includes(combatantId);
+  layout.waiting = layout.waiting.filter(value => value !== combatantId);
+  for (const phase of STEALTH_PHASES) {
+    layout.phases[phase.key] = layout.phases[phase.key].filter(value => value !== combatantId);
+  }
+  const destinationKey = targetPhase === "esperando"
+    ? "esperando"
+    : sourceWasWaiting ? "aliados" : targetPhase;
+  const destination = destinationKey === "esperando"
+    ? layout.waiting
+    : layout.phases[destinationKey];
+  if (!destination.includes(combatantId)) {
+    const index = Math.max(0, Math.min(Number(targetIndex) || 0, destination.length));
+    destination.splice(index, 0, combatantId);
+  }
+  await combat.setFlag(MODULE_ID, "stealthTrackerLayout", {
+    aliados: layout.phases.aliados,
+    inimigos: layout.phases.inimigos,
+    waiting: layout.waiting
+  });
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function markAsStealthCombat(combat) {
+  if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
+  await combat.setFlag(MODULE_ID, "trackerPresentation", "stealth");
+  const layout = stealthNativeLayout(combat);
+  await combat.setFlag(MODULE_ID, "stealthTrackerLayout", {
+    aliados: layout.phases.aliados,
+    inimigos: layout.phases.inimigos,
+    waiting: layout.waiting
+  });
+  await combat.setFlag(MODULE_ID, "stealthCurrentPhase", "aliados");
+  await combat.setFlag(MODULE_ID, "stealthPhaseRound", Math.max(0, Number(combat.round) || 0));
+  await combat.setFlag(MODULE_ID, "stealthActed", {
+    round: Math.max(0, Number(combat.round) || 0),
+    ids: []
+  });
+}
+
+async function advanceStealthSceneIfComplete(scene) {
+  if (!game.user?.isGM || !scene?.system?.ativa || AUTO_ADVANCE_PENDING.has(scene)) return false;
+  const phaseKey = scene.system.fase === "criaturas" ? "inimigos" : "aliados";
+  const layout = stealthSceneLayout(scene);
+  const current = layout.phases[phaseKey] ?? [];
+  if (!current.length) return false;
+  const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
+  const complete = current.every(uuid => {
+    if (acted.has(uuid)) return true;
+    const actor = resolveActor(uuid, scene);
+    return getParticipantState(scene, uuid, actor).defeated;
+  });
+  if (!complete || typeof game.op2?.avancarCena !== "function") return false;
+  AUTO_ADVANCE_PENDING.add(scene);
+  try {
+    await game.op2.avancarCena(scene);
+    return true;
+  } finally {
+    AUTO_ADVANCE_PENDING.delete(scene);
+  }
+}
+
+async function toggleStealthSceneActed(scene, uuid) {
+  if (!game.user?.isGM || !scene || !(scene.system.participantes ?? []).includes(uuid)) return;
+  const current = scene.system.agiram ?? [];
+  const hasActed = current.some(entry => entry.ator === uuid);
+  const next = hasActed
+    ? current.filter(entry => entry.ator !== uuid)
+    : [...current, { ator: uuid, fase: scene.system.fase ?? "personagens" }];
+  await scene.update({ "system.agiram": next });
+  await advanceStealthSceneIfComplete(scene);
+  const mirror = [...(game.combats ?? [])].find(candidate =>
+    isMirrorCombat(candidate) && candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+  );
+  refreshActivePhaseTurnMarkers(mirror);
+  scheduleTrackerRender(0);
+}
+
+async function advanceNativeStealthPhaseIfComplete(combat) {
+  if (!game.user?.isGM || !combat || AUTO_ADVANCE_PENDING.has(combat)) return false;
+  const phase = stealthNativePhase(combat);
+  const layout = stealthNativeLayout(combat);
+  const ids = layout.phases[phase] ?? [];
+  if (!ids.length) return false;
+  const round = Math.max(0, Number(combat.round) || 0);
+  const record = combat.getFlag(MODULE_ID, "stealthActed") ?? {};
+  const acted = new Set(record.round === round && Array.isArray(record.ids) ? record.ids : []);
+  const byId = new Map(layout.combatants.map(combatant => [combatant.id, combatant]));
+  const complete = ids.every(id => {
+    const combatant = byId.get(id);
+    return Boolean(combatant && (acted.has(id) || combatant.defeated));
+  });
+  if (!complete) return false;
+  AUTO_ADVANCE_PENDING.add(combat);
+  try {
+    if (phase === "aliados") {
+      await combat.setFlag(MODULE_ID, "stealthCurrentPhase", "inimigos");
+    } else {
+      await setNativeCombatRound(combat, 1);
+    }
+    refreshActivePhaseTurnMarkers(combat);
+    scheduleTrackerRender(0);
+    return true;
+  } finally {
+    AUTO_ADVANCE_PENDING.delete(combat);
+  }
+}
+
+async function toggleNativeStealthActed(combat, combatantId) {
+  if (!game.user?.isGM || !combat || !combatantId) return;
+  const round = Math.max(0, Number(combat.round) || 0);
+  const stored = combat.getFlag(MODULE_ID, "stealthActed") ?? {};
+  const acted = new Set(stored.round === round && Array.isArray(stored.ids) ? stored.ids : []);
+  if (acted.has(combatantId)) acted.delete(combatantId);
+  else acted.add(combatantId);
+  await combat.setFlag(MODULE_ID, "stealthActed", { round, ids: [...acted] });
+  await advanceNativeStealthPhaseIfComplete(combat);
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function updateStealthActor(actor, updates) {
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  await actor.update(updates);
+}
+
+async function addStealthAdvance(actor) {
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  const current = stealthActorProgress(actor).advances;
+  await updateStealthActor(actor, { "system.estado.furtividade.avancos": current + 1 });
+  await moveStealthActorToWaiting(actor);
+}
+
+async function removeStealthAdvance(actor) {
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  const current = stealthActorProgress(actor).advances;
+  await updateStealthActor(actor, { "system.estado.furtividade.avancos": Math.max(0, current - 1) });
+}
+
+async function removeStealthHideoutDie(actor, index) {
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  const hideout = [...stealthActorProgress(actor).hideout];
+  if (!Number.isInteger(index) || index < 0 || index >= hideout.length) return;
+  hideout.splice(index, 1);
+  await updateStealthActor(actor, { "system.estado.furtividade.esconderijo": hideout });
+}
+
+async function addManualStealthHideoutDie(actor) {
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  const result = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Adicionar dado de esconderijo" },
+    content: '<div class="form-group"><label>Dado<select name="dado"><option>d4</option><option>d6</option><option>d8</option><option>d10</option><option>d12</option><option>d20</option></select></label><label>Resultado<input name="valor" type="number" min="1" max="20" value="1"></label></div>',
+    ok: {
+      callback: (_event, button) => ({
+        dado: button.form.elements.dado.value,
+        valor: Number(button.form.elements.valor.value)
+      })
+    },
+    rejectClose: false
+  });
+  if (!result || !["d4", "d6", "d8", "d10", "d12", "d20"].includes(result.dado)) return;
+  const faces = Number(result.dado.slice(1));
+  if (!Number.isInteger(result.valor) || result.valor < 1 || result.valor > faces) {
+    ui.notifications.warn("O resultado precisa estar dentro do valor máximo do dado.");
+    return;
+  }
+  const hideout = [...stealthActorProgress(actor).hideout, result];
+  await updateStealthActor(actor, { "system.estado.furtividade.esconderijo": hideout });
+}
+
+async function rollStealthHideout(actor) {
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  const roll = game.op2?.vigilia?.testeDeEsconderijo;
+  if (typeof roll !== "function") {
+    ui.notifications.warn("O teste de esconderijo do sistema Ordem Paranormal 2 não está disponível.");
+    return;
+  }
+  await roll(actor);
+}
+
+async function moveStealthActorToWaiting(actor) {
+  if (!game.user?.isGM || actor?.type !== "personagem") return;
+  const tracker = ui?.combat;
+  const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
+  const scene = isMirrorCombat(combat) ? actionSceneForCombat(combat) : activeStealthScene();
+  const threshold = stealthHideoutThreshold(scene, !scene ? combat : null);
+  if (!threshold || stealthActorProgress(actor).advances < threshold) return;
+
+  if (scene?.system?.tipo === "furtividade" && (scene.system.participantes ?? []).includes(actor.uuid)) {
+    const layout = stealthSceneLayout(scene);
+    if (layout.waiting.includes(actor.uuid) || !layout.phases.aliados.includes(actor.uuid)) return;
+    await saveStealthSceneMove(scene, actor.uuid, "esperando", layout.waiting.length);
+    return;
+  }
+  if (combat && !isMirrorCombat(combat) && trackerPresentationForCombat(combat) === "stealth") {
+    const layout = stealthNativeLayout(combat);
+    const combatant = layout.combatants.find(entry =>
+      actorForDocument(entry.token ?? entry.actor)?.uuid === actor.uuid
+    );
+    if (!combatant || layout.waiting.includes(combatant.id) || !layout.phases.aliados.includes(combatant.id)) return;
+    await saveStealthNativeMove(combat, combatant.id, "esperando", layout.waiting.length);
+  }
+}
+
+async function configureStealthWaitingThreshold(tracker) {
+  if (!game.user?.isGM) return;
+  const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
+  const scene = isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : activeStealthScene();
+  const current = stealthHideoutThreshold(scene, !scene ? combat : null);
+  const value = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Configurar faixa Esperando" },
+    content: '<div class="form-group"><label>Avanços necessários<input name="threshold" type="number" min="0" max="99" value="' + current + '"></label><p class="hint">Use 0 para desativar a movimentação automática.</p></div>',
+    ok: { callback: (_event, button) => Number(button.form.elements.threshold.value) },
+    rejectClose: false
+  });
+  if (value === null || !Number.isFinite(value) || value < 0) return;
+  if (scene) await scene.setFlag(MODULE_ID, "stealthWaitingThreshold", Math.floor(value));
+  else if (combat) await combat.setFlag(MODULE_ID, "stealthWaitingThreshold", Math.floor(value));
+  scheduleTrackerRender(0);
+}
+
 function actionSceneDocumentForCombat(combat) {
   if (!combat) return null;
   const linkedUuids = [
