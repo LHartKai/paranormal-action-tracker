@@ -14,6 +14,11 @@ const PHASES = [
   { key: "corpo", label: "Corpo a Corpo" }
 ];
 const PHASE_LABELS = Object.fromEntries(PHASES.map(p => [p.key, p.label]));
+const STEALTH_PHASES = [
+  { key: "aliados", label: "Fase dos Aliados" },
+  { key: "inimigos", label: "Fase dos Inimigos" }
+];
+const STEALTH_PHASE_LABELS = Object.fromEntries(STEALTH_PHASES.map(phase => [phase.key, phase.label]));
 
 function isPhaseClockCombatant(combatant) {
   return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
@@ -461,6 +466,14 @@ function isEndedCombat(combat) {
 function isSelectableTrackerCombat(combat) {
   if (!combat?.id || isEndedCombat(combat)) return false;
   return !isMirrorCombat(combat) || Boolean(actionSceneForCombat(combat, true));
+}
+
+function activeStealthScene() {
+  return game.actors?.find(actor =>
+    actor.type === "cena-acao" &&
+    actor.system?.ativa &&
+    actor.system?.tipo === "furtividade"
+  ) ?? null;
 }
 
 function activeScene() {
