@@ -289,6 +289,10 @@ const checks = [
   [!tracker.includes("logicalNativeCombatRound") && tracker.includes('getFlag?.(MODULE_ID, "improvisedPhaseRound")') && tracker.includes("round: layout.round") && tracker.includes("isFirstRound: layout.round <= 1"), "improvised OP2 Combats use native Combat.round with a separate OP2 phase marker"],
 
   [!template.includes('{{#if participant.isHidden}} · Oculto para jogadores{{/if}}') && !template.includes(' · Oculto para jogadores{{/if}}'), "hidden combatants no longer show the written status suffix in custom trackers"],
+  [tracker.includes('status: !started ? "" : isDefeated ? "Derrotado" : isActed ? "Já agiu" : "Aguardando"'), "Stealth preparation hides Aguardando status until the encounter starts"],
+  [template.includes('src="icons/svg/d20-grey.svg"') && template.includes("pat-stealth-prep-results") && template.includes("participant.hideoutDice.length"), "preparation swaps the native SVG initiative die for the rolled hideout result"],
+  [template.includes("{{#unless @root.isStealthStarted}}") && template.includes('data-pat-action="toggle-acted"'), "Stealth preparation replaces the acted control while started encounters retain it"],
+  [css.includes(".pat-stealth-prep-result") && css.includes("width: 0.52rem") && css.includes("font-size: 1.45rem"), "Stealth advance segments and plus controls use compact reference proportions"],
   [template.includes("pat-stealth-acted-alert") && !template.includes("pat-stealth-empty-alert") && template.includes("@root.isStealthStarted"), "Stealth uses one warning above the acted marker and hides warning/progress rows before start"],
   [tracker.includes("function stealthActorIsDefeated(actor)") && tracker.includes("combatant.defeated &&") && tracker.includes("stealthActorIsDefeated(actor) ||"), "defeated state is checked across Action Scene and native Combat, disabling hideout rolls while retaining stored dice"],
   [tracker.includes('target?.closest(".pat-stealth-advances-bar")') && tracker.includes("event.stopImmediatePropagation?.();"), "right-click on any part of Advances is intercepted before the native Combat context menu"],
