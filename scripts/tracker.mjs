@@ -3488,6 +3488,83 @@ async function endSelectedEncounter(tracker, combat, scene) {
   scheduleTrackerRender(0);
 }
 
+async function clearParanormalCombat(tracker, combat) {
+  if (!game.user?.isGM || !combat) return false;
+
+  const presentation = trackerPresentationForCombat(combat);
+  if (presentation === "op2") {
+    if (isMirrorCombat(combat)) {
+      const scene = actionSceneForCombat(combat, true);
+      if (scene?.system?.tipo !== "combate") return false;
+
+      const participants = [...new Set(scene.system.participantes ?? [])];
+      const participantSet = new Set(participants);
+      const layout = phaseLayout(scene);
+      const phases = blankPhases();
+      phases.geral = participants;
+
+      // Match the per-participant Clear action: reopen actions and return
+      // everyone in this Action Scene to Geral without advancing the phase.
+      await scene.update({
+        "system.agiram": (scene.system.agiram ?? []).filter(entry => !participantSet.has(entry.ator))
+      });
+      await scene.setFlag(MODULE_ID, "phaseLayout", {
+        round: layout.round,
+        phases
+      });
+    } else {
+      const layout = nativeCombatPhaseLayout(combat);
+      const phases = blankPhases();
+      phases.geral = layout.combatants.map(combatant => combatant.id);
+
+      // Native Combat in the Paranormal Combat presentation stores phase and
+      // acted state in module flags, not in Foundry initiative values.
+      await combat.setFlag(MODULE_ID, "improvisedPhaseLayout", {
+        round: layout.round,
+        phases
+      });
+      await combat.setFlag(MODULE_ID, "improvisedActed", {
+        round: layout.round,
+        ids: [],
+        phases: {}
+      });
+    }
+
+    ui.notifications.info("Todos os participantes foram movidos para a fase Geral.");
+  } else if (presentation === "stealth") {
+    let actors = [];
+    if (isMirrorCombat(combat)) {
+      const scene = actionSceneForCombat(combat, true);
+      if (scene?.system?.tipo !== "furtividade") return false;
+      actors = (scene.system.participantes ?? []).map(uuid => resolveActor(uuid, scene));
+    } else {
+      actors = [...(combat.combatants ?? [])].map(combatant => combatant.actor);
+    }
+
+    // Apply exactly the individual Stealth Clear behavior to every distinct
+    // Actor in this Combat. Preserve advances and other Stealth state.
+    const uniqueActors = new Map(
+      actors
+        .filter(actor => ["personagem", "npc"].includes(actor?.type))
+        .map(actor => [actor.uuid ?? actor.id, actor])
+    );
+    await Promise.all([...uniqueActors.values()].map(actor => updateStealthActor(actor, {
+      "system.estado.furtividade.esconderijo": [],
+      "system.estado.furtividade.testou": false
+    })));
+
+    refreshStealthTokenOverlays();
+    ui.notifications.info("Dados de esconderijo de todos os participantes foram removidos.");
+  } else {
+    // Never replace Reset Initiative for the Foundry-native presentation.
+    return false;
+  }
+
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+  return true;
+}
+
 function prepareNativeCombatContext(combat) {
   const turns = nativeCombatantOrder(combat);
   const layout = nativeCombatPhaseLayout(combat);
@@ -4664,6 +4741,48 @@ export function registerTracker() {
         ?? nativeCombatForTracker(this);
       const viewed = currentCombat();
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
+      const viewedPresentation = viewed ? trackerPresentationForCombat(viewed) : "native";
+      const usesParanormalTracker = ["op2", "stealth"].includes(viewedPresentation);
+
+      if (usesParanormalTracker) {
+        const normalize = value => String(value ?? "")
+          .replace(/<[^>]*>/g, "")
+          .trim()
+          .toLocaleLowerCase()
+          .normalize("NFD")
+          .replace(/[\\u0300-\\u036f]/g, "")
+          .replace(/[^a-z0-9]/g, "");
+        const isResetInitiative = entry => {
+          const values = [entry?.label, entry?.name, entry?.id, entry?.action, entry?.key];
+          return values.some(value => {
+            const label = normalize(value);
+            return label.endsWith("resetinitiative") ||
+              label.endsWith("resetcombatinitiative");
+          });
+        };
+
+        // Replace only the native header-menu action while this Combat is
+        // displayed through a Paranormal Tracker presentation.
+        entries = entries.filter(entry => !isResetInitiative(entry));
+        entries.push({
+          label: game.i18n.localize("COMBAT.ResetInitiative"),
+          icon: "fa-solid fa-rotate",
+          group: "paranormal-action-tracker",
+          visible: () => {
+            const selected = currentCombat();
+            return Boolean(
+              game.user?.isGM &&
+              selected?.id === viewed.id &&
+              ["op2", "stealth"].includes(trackerPresentationForCombat(selected))
+            );
+          },
+          onClick: async () => {
+            const selected = currentCombat();
+            if (selected?.id !== viewed.id) return;
+            await clearParanormalCombat(this, selected);
+          }
+        });
+      }
       const scene = viewingIndependentCombat
         ? null
         : isMirrorCombat(viewed)
