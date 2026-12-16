@@ -156,6 +156,61 @@ function activeActionScene() {
   ) ?? null;
 }
 
+function isActionSceneParticipantEffect(effect, scene) {
+  if (!effect || !scene) return false;
+  const parent = effect.parent;
+  const targetActor = effect.actor
+    ?? parent?.actor
+    ?? (parent?.documentName === "Actor" ? parent : null);
+  const parentUuid = parent?.uuid;
+  if (!parentUuid && !targetActor?.uuid) return false;
+
+  return (scene.system?.participantes ?? []).some(uuid => {
+    try {
+      const document = fromUuidSync(uuid);
+      const actor = document?.actor ?? document;
+      return document?.uuid === parentUuid
+        || actor?.uuid === targetActor?.uuid
+        || document?.uuid === targetActor?.uuid;
+    } catch (_) {
+      return false;
+    }
+  });
+}
+
+function prepareActionSceneActiveEffect(effect) {
+  const duration = effect?.duration ?? effect?._source?.duration;
+  if (
+    !["rounds", "turns"].includes(duration?.units) ||
+    duration?.value === null ||
+    duration?.value === undefined ||
+    !Number.isFinite(Number(duration.value))
+  ) return;
+
+  const scene = activeActionScene();
+  if (!scene || !isActionSceneParticipantEffect(effect, scene)) return;
+
+  const combat = game.combats?.find(candidate =>
+    candidate.getFlag?.(MODULE_ID, "source") === "action-scene-mirror" &&
+    candidate.getFlag?.(MODULE_ID, "sourceSceneUuid") === scene.uuid
+  );
+  if (!combat) return;
+
+  // When a different native Combat is explicitly selected, preserve its
+  // normal Foundry duration context. The mirror is used only for its own scene.
+  const selected = ui?.combat?._patDisplayedCombat
+    ?? ui?.combat?.viewed
+    ?? game?.combat
+    ?? null;
+  if (selected?.id && selected.id !== combat.id && selected.getFlag?.(MODULE_ID, "source") !== "action-scene-mirror") {
+    return;
+  }
+
+  const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
+  const start = ActiveEffectClass?.getEffectStart?.(combat);
+  if (start) effect.updateSource({ start });
+}
+
 async function advanceCompletedPursuitRound(scene) {
   if (
     !game.user?.isGM ||
@@ -733,6 +788,7 @@ function hasRelevantSceneChange(changes) {
 
 export function registerCombatMirror() {
   installMirrorEndCombatSceneSync();
+  Hooks.on("preCreateActiveEffect", prepareActionSceneActiveEffect);
   // Keep one native Combat entry for every active Action Scene, regardless of
   // which tracker view is selected for that Combat. Native CombatTracker then
   // lists OP2 mirrors beside ordinary native encounters.
