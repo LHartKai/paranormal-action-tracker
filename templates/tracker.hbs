@@ -14,6 +14,9 @@
             {{#if participant.canDrag}}draggable="true" title="Arraste para uma fase"{{/if}}>
             <img src="{{participant.img}}" alt="" draggable="false">
             <span class="pat-stealth-waiting-conditions">
+              {{#each participant.conditions as |condition|}}
+                <span class="pat-stealth-waiting-condition">{{condition}}</span>
+              {{/each}}
               {{#each participant.visibleEffects as |effect|}}
                 <img src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
               {{/each}}
