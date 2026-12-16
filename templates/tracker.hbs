@@ -191,18 +191,20 @@
                 {{#if @root.isStealthStarted}}
                 {{#if participant.isStealthAlly}}
                   <div class="pat-stealth-bars" data-stealth-actor-uuid="{{participant.actorUuid}}" style="--pat-player-color: {{participant.playerColor}}">
-                    <div class="pat-stealth-bar pat-stealth-hideout-bar" aria-label="Dados de esconderijo">
-                      {{#if participant.stealthDataVisible}}
-                        {{#each participant.hideoutDice as |die|}}
-                          <button type="button" class="pat-stealth-die" data-pat-action="remove-stealth-die" data-stealth-actor-uuid="{{../actorUuid}}" data-stealth-index="{{die.index}}" title="{{die.dado}}: {{die.valor}} — clique para remover">
-                            <span class="op2-dado op2-dado--{{die.dado}}" style="--op2-vermelho: {{die.playerColor}}"><span class="op2-dado__texto">{{die.valor}}</span></span>
-                          </button>
-                        {{/each}}
-                      {{/if}}
-                      {{#if participant.canRollStealthHideout}}
-                        <button type="button" class="pat-stealth-add" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo">+</button>
-                      {{/if}}
-                    </div>
+                    {{#unless participant.isDefeated}}
+                      <div class="pat-stealth-bar pat-stealth-hideout-bar" aria-label="Dados de esconderijo">
+                        {{#if participant.stealthDataVisible}}
+                          {{#each participant.hideoutDice as |die|}}
+                            <button type="button" class="pat-stealth-die" data-pat-action="remove-stealth-die" data-stealth-actor-uuid="{{../actorUuid}}" data-stealth-index="{{die.index}}" title="{{die.dado}}: {{die.valor}} — clique para remover">
+                              <span class="op2-dado op2-dado--{{die.dado}}" style="--op2-vermelho: {{die.playerColor}}"><span class="op2-dado__texto">{{die.valor}}</span></span>
+                            </button>
+                          {{/each}}
+                        {{/if}}
+                        {{#if participant.canRollStealthHideout}}
+                          <button type="button" class="pat-stealth-add" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo">+</button>
+                        {{/if}}
+                      </div>
+                    {{/unless}}
                     <div class="pat-stealth-bar pat-stealth-advances-bar" data-stealth-actor-uuid="{{participant.actorUuid}}" aria-label="Avanços">
                       {{#each participant.advanceSegments as |segment|}}
                         <button type="button" class="pat-stealth-advance-segment" data-pat-action="add-stealth-advance" data-stealth-actor-uuid="{{../actorUuid}}" data-stealth-index="{{segment.index}}" title="Adicionar avanço (botão esquerdo); remover este e os seguintes (botão direito)" aria-label="Adicionar avanço"></button>
