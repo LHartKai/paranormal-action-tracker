@@ -3066,10 +3066,6 @@ function prepareNativeCombatContext(combat) {
       ? actedRecord.ids
       : []
   );
-  const actedPhases = actedRecord.round === layout.round && actedRecord.phases
-    && typeof actedRecord.phases === "object"
-    ? actedRecord.phases
-    : {};
   const combatantsById = new Map(turns.map(combatant => [combatant.id, combatant]));
 
   const phases = PHASES.map(phase => {
@@ -3081,7 +3077,6 @@ function prepareNativeCombatContext(combat) {
       if (!game.user?.isGM && hidden) return null;
 
       const hasActed = acted.has(combatant.id);
-      const actedPhaseLabel = PHASE_LABELS[actedPhases[combatant.id]] ?? "";
 
       return {
         // For native encounters the row identity is the Combatant ID, not the
