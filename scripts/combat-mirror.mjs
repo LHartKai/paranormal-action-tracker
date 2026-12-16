@@ -31,6 +31,10 @@ for (const type of ["combate", "perseguicao", "furtividade"]) {
   registerActionSceneLifecycle(type);
 }
 
+export function hasActionSceneLifecycle(type) {
+  return ACTION_SCENE_LIFECYCLES.has(type);
+}
+
 function isPhaseClockMarker(combatant) {
   return combatant?.getFlag?.(MODULE_ID, "phaseClockMarker") === true
     || combatant?.flags?.[MODULE_ID]?.phaseClockMarker === true;
