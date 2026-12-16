@@ -339,6 +339,10 @@ const checks = [
 
   [tracker.includes("const documentsByUuid = new Map(references.documents);") && tracker.includes("if (document) documentsByUuid.set(uuid, document);") && tracker.includes("const document = documentsByUuid.get(uuid);"), "participant token index retains direct documents for every layout row, including persisted waiting UUIDs"],
 
+  [tracker.includes("let lastTurnMarkerTokens = new Set();") && tracker.includes("const fullRefresh = lastTurnMarkerSceneId !== sceneId;") && tracker.includes("previouslyMarkedTokens.has(token)") && tracker.includes("lastTurnMarkerTokens = currentMarkerTokens;"), "turn marker refresh uses a full pass only on first Canvas pass, then updates active and previously marked Tokens"],
+  [tracker.includes("function tokenMatchesNativeCombatant(token, combatant)") && tracker.includes("const currentCombatant = combat.combatant ?? null;") && tracker.includes("tokenMatchesNativeCombatant(token, currentCombatant)"), "native Combat marker refresh targets the current Combatant plus Tokens marked in the previous pass"],
+  [tracker.includes('Hooks.on("destroyToken", token => {\n    lastTurnMarkerTokens.delete(token);'), "destroyed Tokens are removed from the turn marker refresh cache"],
+
 ];
 
 let failures = 0;
