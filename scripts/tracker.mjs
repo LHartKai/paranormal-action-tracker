@@ -1525,6 +1525,7 @@ function stealthParticipantRow({
     canDrag: Boolean(game.user?.isGM),
     canControl: Boolean(game.user?.isGM),
     canEditStealthData: Boolean(actor.type === "personagem" && (game.user?.isGM || actor.isOwner)),
+    canRollStealthHideout: Boolean(isStealthAlly && (game.user?.isGM || actor.isOwner)),
     isStealthAlly,
     isStealthNoHideout: Boolean(isStealthAlly && canViewData && hideout.length === 0),
     isStealthReady: isReady,
