@@ -364,13 +364,13 @@ const checks = [
   [tracker.includes("function tokenMatchesNativeCombatant(token, combatant)") && tracker.includes("const currentCombatant = combat.combatant ?? null;") && tracker.includes("tokenMatchesNativeCombatant(token, currentCombatant)"), "native Combat marker refresh targets the current Combatant plus Tokens marked in the previous pass"],
   [tracker.includes('Hooks.on("destroyToken", token => {\n    lastTurnMarkerTokens.delete(token);'), "destroyed Tokens are removed from the turn marker refresh cache"],
 
-];
-
 
   [tracker.includes('"system.estado.condicoes", "statuses"') && tracker.slice(tracker.indexOf('Hooks.on("updateActor"'), tracker.indexOf("const refreshParticipantEffect")).includes('if (isOP2TrackerView(markerCombat)) refreshActivePhaseTurnMarkers(markerCombat);'), "Actor condition/status updates refresh only the Paranormal Tracker phase markers"],
   [tracker.includes("function combatantIsDefeated(combatant, scene = null)") && tracker.includes("!combatantIsDefeated(combatant, scene)") && tracker.includes("!combatantIsDefeated(combatantsById.get(id))") && !sliceBetween(tracker, "function refreshFoundryNativeTurnMarkers(combat = null) {", "function trackerPresentationForCombat(combat) {").includes("combatantIsDefeated"), "defeated participants are excluded from Paranormal phase markers without changing Foundry native marker rendering"],
   [tracker.includes('fill: "#ffffff"') && !tracker.includes("fill: op2Style?.color"), "hideout die numbers drawn over Tokens use fixed white text for consistent contrast"],
   [tracker.includes("function initialPursuitBreath(actor)") && tracker.includes('"system.estado.perseguicao.folego": initialPursuitBreath(actor)'), "clearing pursuit progress restores the initial breath value from the actor's Vigor die"],
+
+];
 
 let failures = 0;
 for (const [passed, label] of checks) {
