@@ -74,29 +74,51 @@ function activeScenePhaseParticipantUuids(scene, participants, orderedUuids) {
   return groups[phase] ?? orderedUuids;
 }
 
-function currentSceneTurnIndex(scene, combat, participants, orderedUuids) {
-  const turns = Array.isArray(combat?.turns) ? combat.turns : [];
-  if (!turns.length) return null;
-
+function currentSceneTurnParticipantUuid(scene, participants, orderedUuids) {
   const activeUuids = new Set(activeScenePhaseParticipantUuids(scene, participants, orderedUuids));
   const acted = new Set((scene.system?.agiram ?? [])
     .filter(entry => scene.system?.tipo !== "perseguicao" || !entry?.fase)
     .map(entry => entry.ator));
-  const index = turns.findIndex(combatant => {
-    const uuid = combatant.getFlag?.(MODULE_ID, "participantUuid");
-    return activeUuids.has(uuid) && !acted.has(uuid);
-  });
-  if (index >= 0) return index;
+  const next = orderedUuids.find(uuid => activeUuids.has(uuid) && !acted.has(uuid));
+  if (next) return next;
 
-  if (scene.system?.tipo === "perseguicao") return turns.length - 1;
+  // Chase keeps a final participant selected when the whole round has acted.
+  if (scene.system?.tipo === "perseguicao") return orderedUuids.at(-1) ?? null;
   // Empty phases and phases whose participants already acted have no active
   // Combatant. Never borrow a turn from a different phase as a placeholder.
   return null;
 }
 
-let syncing = false;
+function currentSceneTurnIndex(scene, combat, participants, orderedUuids) {
+  const turns = Array.isArray(combat?.turns) ? combat.turns : [];
+  if (!turns.length) return null;
+  const currentUuid = currentSceneTurnParticipantUuid(scene, participants, orderedUuids);
+  if (!currentUuid) return null;
+  const index = turns.findIndex(combatant =>
+    combatant.getFlag?.(MODULE_ID, "participantUuid") === currentUuid
+  );
+  return index >= 0 ? index : null;
+}
+
+let syncPromise = null;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
+
+async function refreshMirrorActiveEffects(combat, event) {
+  if (!combat || !event) return;
+  const ActiveEffectClass = CONFIG.ActiveEffect?.documentClass ?? globalThis.ActiveEffect;
+  const registry = ActiveEffectClass?.registry;
+  if (typeof registry?.refresh !== "function") return;
+  try {
+    await registry.refresh(event, { combat });
+  } catch (error) {
+    console.warn(MODULE_ID + " | falha ao processar o ciclo de Active Effects do Combat espelhado.", {
+      combatId: combat.id,
+      event,
+      error
+    });
+  }
+}
 const endingActionScenes = new WeakMap();
 
 const AUTO_ADVANCING_PURSUIT_SCENES = new WeakSet();
@@ -241,13 +263,16 @@ async function deactivateMirrors(preserveScene = null) {
     const preparedForRestart = scene?.getFlag?.(MODULE_ID, "preparedForRestart") === true;
     if (preparedForRestart && hasCombatants) {
       if (combat.active) await combat.update({ active: false });
+      await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", false);
       continue;
     }
 
     // system.op2.encerrarCenaAcao() only sets system.ativa=false; it does not
-    // call Combat.endCombat(). Delete the compatibility mirror entirely so
-    // the ended encounter disappears from both OP2 and the native tracker.
-    // A deliberate round-one rewind is preserved above by preparedForRestart.
+    // call Combat.endCombat(). Complete the native ActiveEffect lifecycle
+    // before deleting the compatibility mirror.
+    if (hasCombatants && combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted") !== false) {
+      await refreshMirrorActiveEffects(combat, "combatEnd");
+    }
     await deleteMirrorWithoutEndingScene(combat);
   }
 }
@@ -374,7 +399,8 @@ async function createMirror(scene, participantData) {
       [MODULE_ID]: {
         sourceSceneUuid: scene.uuid,
         source: "action-scene-mirror",
-        sceneLinkChoiceMade: false
+        sceneLinkChoiceMade: false,
+        activeEffectLifecycleStarted: true
       }
     }
   });
@@ -436,14 +462,8 @@ export async function endActionSceneCombat(scene) {
  * The Action Scene remains authoritative; this is a compatibility mirror only.
  * Only the GM writes world-level Combat documents.
  */
-export async function syncCombatMirror() {
+async function syncCombatMirrorPass() {
   if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return null;
-  if (syncing) {
-    pending = true;
-    return;
-  }
-
-  syncing = true;
   try {
     const scene = activeActionScene();
     await deactivateMirrors(scene);
@@ -485,6 +505,28 @@ export async function syncCombatMirror() {
       combat = await createMirror(scene, participantData);
       if (!combat) return;
     } else {
+      // Active mirrors created by older releases have no lifecycle marker.
+      // Treat an already-running Scene as in progress, rather than replaying
+      // combatStart when the world is reloaded.
+      const lifecycleFlag = combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted");
+      const preparedForRestart = scene.getFlag?.(MODULE_ID, "preparedForRestart") === true;
+      const lifecycleStarted = lifecycleFlag === true || (lifecycleFlag === undefined && !preparedForRestart);
+      if (lifecycleFlag === undefined && lifecycleStarted) {
+        await combat.setFlag(MODULE_ID, "activeEffectLifecycleStarted", true);
+      }
+
+      const previousRound = Math.max(1, Number(combat.round) || 1);
+      const previousTurnUuid = combat.combatant?.getFlag?.(MODULE_ID, "participantUuid") ?? null;
+      const nextTurnUuid = currentSceneTurnParticipantUuid(scene, participants, orderedParticipantUuids);
+      const roundChanged = lifecycleStarted && previousRound !== round;
+      const turnChanged = lifecycleStarted && (roundChanged || previousTurnUuid !== nextTurnUuid);
+
+      // Fire Turn End while the old Combatant is still the current one. The
+      // mirror's documents are updated below; Start events run afterward.
+      if (turnChanged && previousTurnUuid) {
+        await refreshMirrorActiveEffects(combat, "turnEnd");
+      }
+
       // Older releases linked mirrors automatically to the canvas Scene.
       // Migrate those legacy links once; after this marker is set, the native
       // Link/Unlink Viewed Scene menu is fully user-controlled.
@@ -559,6 +601,16 @@ export async function syncCombatMirror() {
       if (combat.turn !== turn) combatUpdate.turn = turn;
       if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
 
+      // Direct Combat.update calls do not run Combat.nextTurn/nextRound's
+      // ActiveEffect lifecycle. Reproduce the same expiry boundaries for this
+      // mirrored encounter, regardless of which tracker presentation is open.
+      if (roundChanged) {
+        await refreshMirrorActiveEffects(combat, "roundEnd");
+        await refreshMirrorActiveEffects(combat, "roundStart");
+      }
+      if (turnChanged && nextTurnUuid) {
+        await refreshMirrorActiveEffects(combat, "turnStart");
+      }
     }
 
     // Keep background synchronization passive. The explicit native-mode
@@ -568,12 +620,32 @@ export async function syncCombatMirror() {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
     ui.notifications?.error("Paranormal Action Tracker: não foi possível atualizar o espelho do combate nativo. Consulte o console.");
     return null;
-  } finally {
-    syncing = false;
-    if (pending) {
+  }
+}
+
+export async function syncCombatMirror() {
+  if (!game.user?.isGM || game.system?.id !== SYSTEM_ID) return null;
+  if (syncPromise) {
+    pending = true;
+    return syncPromise;
+  }
+
+  // Coalesce concurrent Actor, Canvas and tracker updates, but make every
+  // caller await the final pass instead of returning while a mirror is stale.
+  const currentSync = (async () => {
+    let result = null;
+    do {
       pending = false;
-      void syncCombatMirror();
-    }
+      result = await syncCombatMirrorPass();
+    } while (pending);
+    return result;
+  })();
+  syncPromise = currentSync;
+
+  try {
+    return await currentSync;
+  } finally {
+    if (syncPromise === currentSync) syncPromise = null;
   }
 }
 
