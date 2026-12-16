@@ -1539,7 +1539,11 @@ async function saveStealthSceneMove(scene, uuid, targetPhase, targetIndex = 0) {
     waiting: layout.waiting
   });
   const movedActor = resolveActor(uuid, scene);
-  if (movedActor?.type === "personagem" && movedActor.system?.estado?.furtividade) {
+  if (
+    movedActor?.type === "personagem" &&
+    movedActor.system?.estado?.furtividade &&
+    Boolean(movedActor.system.estado.furtividade.esperando) !== (destinationKey === "esperando")
+  ) {
     await movedActor.update({
       "system.estado.furtividade.esperando": destinationKey === "esperando"
     });
@@ -1578,7 +1582,11 @@ async function saveStealthNativeMove(combat, combatantId, targetPhase, targetInd
   });
   const movedCombatant = layout.combatants.find(entry => entry.id === combatantId);
   const movedActor = movedCombatant?.actor ?? null;
-  if (movedActor?.type === "personagem" && movedActor.system?.estado?.furtividade) {
+  if (
+    movedActor?.type === "personagem" &&
+    movedActor.system?.estado?.furtividade &&
+    Boolean(movedActor.system.estado.furtividade.esperando) !== (destinationKey === "esperando")
+  ) {
     await movedActor.update({
       "system.estado.furtividade.esperando": destinationKey === "esperando"
     });
@@ -1770,6 +1778,45 @@ async function moveStealthActorToWaiting(actor) {
   }
 }
 
+async function synchronizeStealthWaitingState(actor) {
+  if (!game.user?.isGM || actor?.type !== "personagem") return;
+  const tracker = ui?.combat;
+  const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
+  const scene = combat
+    ? (isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null)
+    : activeStealthScene();
+  const desiredWaiting = actor.system?.estado?.furtividade?.esperando === true;
+
+  if (scene?.system?.tipo === "furtividade" && (scene.system.participantes ?? []).includes(actor.uuid)) {
+    const stored = scene.getFlag?.(MODULE_ID, "stealthTrackerLayout") ?? {};
+    const savedWaiting = Array.isArray(stored.waiting) && stored.waiting.includes(actor.uuid);
+    const layout = stealthSceneLayout(scene);
+    const inWaiting = layout.waiting.includes(actor.uuid);
+    if (desiredWaiting && !inWaiting) {
+      await saveStealthSceneMove(scene, actor.uuid, "esperando", layout.waiting.length);
+    } else if (!desiredWaiting && savedWaiting) {
+      await saveStealthSceneMove(scene, actor.uuid, "aliados", layout.phases.aliados.length);
+    }
+    return;
+  }
+
+  if (combat && !isMirrorCombat(combat) && trackerPresentationForCombat(combat) === "stealth") {
+    const stored = combat.getFlag?.(MODULE_ID, "stealthTrackerLayout") ?? {};
+    const combatant = nativeCombatantOrder(combat).find(entry =>
+      actorForDocument(entry.token ?? entry.actor)?.uuid === actor.uuid
+    );
+    if (!combatant) return;
+    const savedWaiting = Array.isArray(stored.waiting) && stored.waiting.includes(combatant.id);
+    const layout = stealthNativeLayout(combat);
+    const inWaiting = layout.waiting.includes(combatant.id);
+    if (desiredWaiting && !inWaiting) {
+      await saveStealthNativeMove(combat, combatant.id, "esperando", layout.waiting.length);
+    } else if (!desiredWaiting && savedWaiting) {
+      await saveStealthNativeMove(combat, combatant.id, "aliados", layout.phases.aliados.length);
+    }
+  }
+}
+
 async function configureStealthWaitingThreshold(tracker) {
   if (!game.user?.isGM) return;
   const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
@@ -1786,6 +1833,22 @@ async function configureStealthWaitingThreshold(tracker) {
   if (value === null || !Number.isFinite(value) || value < 0) return;
   if (scene) await scene.setFlag(MODULE_ID, "stealthWaitingThreshold", Math.floor(value));
   else if (combat) await combat.setFlag(MODULE_ID, "stealthWaitingThreshold", Math.floor(value));
+  if (value > 0) {
+    const layout = scene ? stealthSceneLayout(scene) : stealthNativeLayout(combat);
+    const allies = scene ? layout.phases.aliados : layout.phases.aliados;
+    const actorUuids = scene
+      ? allies
+      : allies.map(id => {
+          const combatant = layout.combatants.find(entry => entry.id === id);
+          return actorForDocument(combatant?.token ?? combatant?.actor)?.uuid;
+        }).filter(Boolean);
+    for (const uuid of actorUuids) {
+      const actor = scene ? resolveActor(uuid, scene) : fromUuidSync(uuid);
+      if (actor && stealthActorProgress(actor).advances >= value) {
+        await moveStealthActorToWaiting(actor);
+      }
+    }
+  }
   scheduleTrackerRender(0);
 }
 
@@ -2003,6 +2066,19 @@ async function startNativeCombat(combat) {
   await combat.startCombat();
   const round = Math.max(1, Number(combat.round) || 1);
   if (trackerPresentationForCombat(combat) === "stealth") {
+    const actors = [...(combat.combatants ?? [])]
+      .map(combatant => combatant.actor)
+      .filter(actor => actor?.type === "personagem");
+    await Promise.all(actors.map(actor => actor.update({
+      "system.estado.furtividade": {
+        esconderijo: [],
+        testou: false,
+        avancos: 0,
+        usosEsconder: 0,
+        trilha: false,
+        esperando: false
+      }
+    })));
     await combat.setFlag(MODULE_ID, "stealthCurrentPhase", "aliados");
     await combat.setFlag(MODULE_ID, "stealthPhaseRound", round);
     await combat.setFlag(MODULE_ID, "stealthActed", { round, ids: [] });
@@ -4310,6 +4386,9 @@ export function registerTracker() {
     scheduleTrackerRender();
     if (hasAnyChange(changes, ["system.estado.furtividade.avancos"])) {
       void moveStealthActorToWaiting(actor);
+    }
+    if (hasAnyChange(changes, ["system.estado.furtividade.esperando"])) {
+      void synchronizeStealthWaitingState(actor);
     }
     if (sceneParticipant) void syncCombatMirror();
   });
