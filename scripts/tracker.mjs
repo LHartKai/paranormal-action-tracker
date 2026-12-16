@@ -1347,7 +1347,7 @@ function stealthParticipantRow({
     hideoutDice,
     advanceSegments: Array.from({ length: Math.min(advances, 60) }, (_value, index) => ({ index })),
     advances,
-    hideoutSum: diceSum,
+    hideoutSum: canViewData ? diceSum : 0,
     playerColor,
     isWaiting: waiting,
     order,
@@ -4323,7 +4323,7 @@ export function registerTracker() {
 
   Hooks.on("updateToken", (tokenDocument, changes) => {
     if (!relevantTokenUpdate(changes)) return;
-    if (isParticipantDocument(tokenDocument, activeScene())) scheduleTrackerRender();
+    if (isParticipantDocument(tokenDocument, activeScene() ?? activeStealthScene())) scheduleTrackerRender();
   });
 
   Hooks.on("createActor", actor => {
