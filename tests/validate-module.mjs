@@ -18,7 +18,7 @@ const checks = [
   [tracker.includes("token.renderFlags.set({") && !tracker.includes("token.document.update({ x:") && !tracker.includes("token.document.update({ y:"), "visual correction is render-only and never writes token positions to the Scene"],
 
 
-  [css.includes('.pat-phase-list {\n  display: flex;\n  flex-direction: column;\n  gap: 0.28rem;\n  padding: 0.35rem 0.65rem 0.45rem;') && css.includes('.pat-combatant {\n  position: relative;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;') && css.includes('padding: 0.34rem 0.42rem;') && css.includes('grid-template-columns: 2.75rem minmax(0, 1fr);'), "participant cards have the requested outer spacing without changing their internal grid, portrait or content padding"],
+  [css.includes('.pat-phase-list {\n  display: flex;\n  flex-direction: column;\n  gap: 0.28rem;\n  padding: 0.35rem 0.65rem 0.45rem;') && css.includes('.pat-combatant {\n  --pat-combatant-inline-padding: 0.42rem;\n  position: relative;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr) auto;') && css.includes('padding: 0.34rem 0.42rem;') && css.includes('grid-template-columns: 2.75rem minmax(0, 1fr);'), "participant cards have the requested outer spacing without changing their internal grid, portrait or content padding"],
 
   [!tracker.includes("statusCounterDisplayValue") && !tracker.includes("statusCounter") && !tracker.includes('"statuscounter"') && !tracker.includes("effectCounter") && !tracker.includes("hasCounter") && !template.includes("pat-effect-counter") && !css.includes(".pat-effect-counter") && tracker.includes('Hooks.on("updateActiveEffect", updateParticipantEffect)'), "Status Icon Counters integration and numeric effect badges are fully removed while native ActiveEffect refresh remains"],
 
