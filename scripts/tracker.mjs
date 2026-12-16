@@ -1808,7 +1808,14 @@ function queueCanvasTokenVisualReconciliation(sceneId = canvas?.scene?.id) {
 
       clearPending();
       const tracker = ui?.combat;
-      const combat = tracker?._patDisplayedCombat ?? viewedCombatFor(tracker);
+      const combat = [
+        tracker?.viewed,
+        game?.combats?.viewed,
+        game?.combat,
+        tracker?._patDisplayedCombat,
+        tracker?._patCombatForPartsRender,
+        combatForPartsRender
+      ].find(isSelectableTrackerCombat) ?? null;
       if (isOP2TrackerView(combat)) refreshActivePhaseTurnMarkers(combat);
       else refreshFoundryNativeTurnMarkers(combat);
     }));
