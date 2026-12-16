@@ -557,11 +557,13 @@ function participantTokenDocumentIndex(scene, participantUuids = scene?.system?.
   const actorUuids = new Set();
   const actorIds = new Set();
   const explicitTokens = new Map();
+  const documentsByUuid = new Map(references.documents);
 
   for (const uuid of participantUuids) {
-    const document = references.documents.get(uuid) ?? (() => {
+    const document = documentsByUuid.get(uuid) ?? (() => {
       try { return fromUuidSync(uuid); } catch (_) { return null; }
     })();
+    if (document) documentsByUuid.set(uuid, document);
     if (!document) continue;
     if (document.documentName === "Token") {
       explicitTokens.set(uuid, [document]);
@@ -595,7 +597,7 @@ function participantTokenDocumentIndex(scene, participantUuids = scene?.system?.
   const index = new Map(explicitTokens);
   for (const uuid of participantUuids) {
     if (index.has(uuid)) continue;
-    const document = references.documents.get(uuid);
+    const document = documentsByUuid.get(uuid);
     const actor = actorForDocument(document);
     if (!actor) {
       index.set(uuid, []);
