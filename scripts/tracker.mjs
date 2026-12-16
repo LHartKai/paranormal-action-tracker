@@ -1598,6 +1598,10 @@ async function saveStealthNativeMove(combat, combatantId, targetPhase, targetInd
 async function markAsStealthCombat(combat) {
   if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
   await combat.setFlag(MODULE_ID, "trackerPresentation", "stealth");
+  const actors = [...(combat.combatants ?? [])]
+    .map(combatant => combatant.actor)
+    .filter(actor => actor?.type === "personagem" && !actor.system?.estado?.furtividade);
+  await Promise.all(actors.map(ensureStealthActorState));
   const layout = stealthNativeLayout(combat);
   await combat.setFlag(MODULE_ID, "stealthTrackerLayout", {
     aliados: layout.phases.aliados,
@@ -1693,8 +1697,23 @@ async function toggleNativeStealthActed(combat, combatantId) {
   scheduleTrackerRender(0);
 }
 
+async function ensureStealthActorState(actor) {
+  if (actor?.type !== "personagem" || actor.system?.estado?.furtividade) return;
+  await actor.update({
+    "system.estado.furtividade": {
+      esconderijo: [],
+      testou: false,
+      avancos: 0,
+      usosEsconder: 0,
+      trilha: false,
+      esperando: false
+    }
+  });
+}
+
 async function updateStealthActor(actor, updates) {
   if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  await ensureStealthActorState(actor);
   await actor.update(updates);
 }
 
@@ -1721,6 +1740,7 @@ async function removeStealthHideoutDie(actor, index) {
 
 async function addManualStealthHideoutDie(actor) {
   if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  await ensureStealthActorState(actor);
   const result = await foundry.applications.api.DialogV2.prompt({
     window: { title: "Adicionar dado de esconderijo" },
     content: '<div class="form-group"><label>Dado<select name="dado"><option>d4</option><option>d6</option><option>d8</option><option>d10</option><option>d12</option><option>d20</option></select></label><label>Resultado<input name="valor" type="number" min="1" max="20" value="1"></label></div>',
@@ -1744,6 +1764,7 @@ async function addManualStealthHideoutDie(actor) {
 
 async function rollStealthHideout(actor) {
   if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  await ensureStealthActorState(actor);
   const roll = game.op2?.vigilia?.testeDeEsconderijo;
   if (typeof roll !== "function") {
     ui.notifications.warn("O teste de esconderijo do sistema Ordem Paranormal 2 não está disponível.");
