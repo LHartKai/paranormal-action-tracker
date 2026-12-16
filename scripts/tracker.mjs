@@ -129,6 +129,10 @@ let lastTurnMarkerSceneId = null;
 function hasChangePath(changes, path) {
   if (!changes || typeof changes !== "object") return false;
   if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
+  // Foundry may report an embedded duration field as a flattened dotted key
+  // (for example "duration.expired"). Treat descendants as changes to the
+  // parent field so expired-effect icons are re-evaluated after core updates.
+  if (Object.keys(changes).some(key => key.startsWith(path + "."))) return true;
   let value = changes;
   for (const part of path.split(".")) {
     if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) return false;
@@ -3368,6 +3372,22 @@ async function nextActionScenePhase(scene) {
 
 async function setActionSceneRound(scene, direction) {
   if (!game.user?.isGM || !scene?.system?.ativa || ![-1, 1].includes(direction)) return;
+
+  // Rewinding an Action Scene must also rewind its native Combat clock through
+  // Foundry's API. The Combat bridge updates the OP2 Scene after the native
+  // round transition, avoiding a direct system.rodada/Combat.round assignment.
+  if (direction < 0) {
+    const linkedMirror = [...(game.combats ?? [])].find(entry =>
+      isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+    );
+    if (linkedMirror?.previousRound) {
+      await linkedMirror.previousRound();
+      refreshActivePhaseTurnMarkers(linkedMirror);
+      scheduleTrackerRender(0);
+      return;
+    }
+  }
+
   if (scene.system.tipo === "furtividade") {
     if (direction < 0) {
       const currentRound = Math.max(1, Number(scene.system.rodada) || 1);
