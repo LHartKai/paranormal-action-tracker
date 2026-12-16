@@ -2406,7 +2406,7 @@ async function toggleNativeCombatActed(combat, combatantId) {
   scheduleTrackerRender(0);
 }
 
-async async function startStealthActionScene(scene) {
+async function startStealthActionScene(scene) {
   if (!game.user?.isGM || scene?.type !== "cena-acao" || scene.system?.tipo !== "furtividade") {
     return game.op2.iniciarCena(scene);
   }
