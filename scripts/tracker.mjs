@@ -644,10 +644,58 @@ function defeatedStatusId() {
   return CONFIG.specialStatusEffects?.DEFEATED ?? "dead";
 }
 
+function statusCollectionHasAny(statuses, ids) {
+  if (!statuses) return false;
+  for (const id of ids) {
+    if (statuses.has?.(id) || statuses.includes?.(id)) return true;
+  }
+  return false;
+}
+
+function normalizedStatusLabel(value) {
+  return String(value ?? "")
+    .trim()
+    .toLocaleLowerCase()
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "");
+}
+
 function actorHasDefeatedStatus(actor) {
-  const statuses = actor?.statuses;
-  const statusId = defeatedStatusId();
-  return Boolean(statuses?.has?.(statusId) || statuses?.includes?.(statusId));
+  if (!actor) return false;
+
+  const statusIds = new Set([defeatedStatusId(), "dead", "morto", "defeated"]);
+  const systemConditions = actor.system?.estado?.condicoes;
+  if (statusCollectionHasAny(actor.statuses, statusIds) ||
+      statusCollectionHasAny(systemConditions, new Set(["dead", "morto"]))) {
+    return true;
+  }
+
+  const deadDefinitions = (CONFIG.statusEffects ?? []).filter(status =>
+    statusIds.has(status?.id)
+  );
+  const deadLabels = new Set(["morto", "dead"]);
+  for (const status of deadDefinitions) {
+    if (status?.name) {
+      deadLabels.add(normalizedStatusLabel(game.i18n?.localize?.(status.name) ?? status.name));
+    }
+  }
+  const localizedDead = game.i18n?.localize?.("EFFECT.StatusDead");
+  if (localizedDead) deadLabels.add(normalizedStatusLabel(localizedDead));
+
+  // Some modules create the ActiveEffect directly instead of using
+  // Actor.toggleStatusEffect. Read both ActiveEffect.statuses and core.statusId.
+  for (const effect of actor.effects ?? []) {
+    if (!effect || effect.disabled || effect.isSuppressed) continue;
+    if (statusCollectionHasAny(effect.statuses, statusIds)) return true;
+
+    const coreStatusId = effect.getFlag?.("core", "statusId")
+      ?? effect.flags?.core?.statusId;
+    if (statusIds.has(coreStatusId)) return true;
+
+    const label = normalizedStatusLabel(effect.name ?? effect.label);
+    if (deadLabels.has(label)) return true;
+  }
+  return false;
 }
 
 function getParticipantState(scene, uuid, actor, allStates = null, tokenIndex = null) {
@@ -657,7 +705,8 @@ function getParticipantState(scene, uuid, actor, allStates = null, tokenIndex = 
   const tokenHidden = tokenDocuments.some(token => token.hidden);
   return {
     hidden: saved.hidden ?? (tokenDocuments.length ? tokenHidden : Boolean(actor?.token?.hidden)),
-    defeated: saved.defeated ?? actorHasDefeatedStatus(actor)
+    // A live death status always wins over stale saved tracker state.
+    defeated: Boolean(saved.defeated || actorHasDefeatedStatus(actor))
   };
 }
 
@@ -1852,6 +1901,9 @@ function stealthParticipantRow({
 }) {
   if (!actor) return null;
   const { state, hideout, advances, diceSum } = stealthActorProgress(actor);
+  // Native Combatants and Action Scene participants use the same dead-state
+  // resolver, including Active Effects added outside this tracker.
+  isDefeated = Boolean(isDefeated || actorHasDefeatedStatus(actor));
   const canViewData = canViewStealthHideout(actor);
   const playerColor = stealthPlayerColor(actor);
   const hideoutDice = canViewData ? hideout.map((die, index) => ({
