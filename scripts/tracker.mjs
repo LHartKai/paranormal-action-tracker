@@ -3932,7 +3932,7 @@ export function registerTracker() {
       }, true);
       const restoreCardDrag = event => {
         const target = event.target instanceof Element ? event.target : null;
-        const row = target?.closest(".pat-combatant[data-pat-participant]");
+        const row = target?.closest(".pat-combatant[data-pat-participant], .pat-stealth-waiting-item[data-pat-participant]");
         if (!row) return;
         row.draggable = row.dataset.patCanDrag === "true";
       };
@@ -3998,7 +3998,7 @@ export function registerTracker() {
             this._patCombatForPartsRender = nextCombat;
             this._patDisplayedCombat = nextCombat;
             await this.render({ force: true });
-            if (nextMode === "op2") refreshActivePhaseTurnMarkers(nextCombat);
+            if (["op2", "stealth"].includes(nextMode)) refreshActivePhaseTurnMarkers(nextCombat);
             else refreshFoundryNativeTurnMarkers(nextCombat);
           } catch (error) {
             console.error(MODULE_ID + " | não foi possível selecionar o Combat pelo seletor do Paranormal Tracker.", {
