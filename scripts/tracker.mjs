@@ -4813,44 +4813,9 @@ export function registerTracker() {
         void saveMove(scene, { uuid, sourcePhase, copy: false }, phaseKey, destination.length);
       };
 
-      const normalizeContextLabel = value => String(value ?? "")
-        .replace(/<[^>]*>/g, "")
-        .trim()
-        .toLocaleLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-z0-9]/g, "");
-      const clearInitiativeLabels = new Set([
-        normalizeContextLabel(game.i18n.localize("COMBAT.ClearInitiative")),
-        normalizeContextLabel("COMBAT.ClearInitiative"),
-        "clearinitiative",
-        "limpariniciativa"
-      ]);
-      const rerollInitiativeLabels = new Set([
-        normalizeContextLabel(game.i18n.localize("COMBAT.RerollInitiative")),
-        normalizeContextLabel("COMBAT.RerollInitiative"),
-        "rerollinitiative",
-        "rolarnovamenteainiciativa",
-        "rerolariniciativa"
-      ]);
-      const contextActionForEntry = entry => {
-        const label = normalizeContextLabel(entry?.label);
-        if (clearInitiativeLabels.has(label) || label.endsWith("clearinitiative") || label.endsWith("limpariniciativa")) {
-          return "clear";
-        }
-        if (rerollInitiativeLabels.has(label) || label.endsWith("rerollinitiative") || label.endsWith("rolarnovamenteainiciativa")) {
-          return "reroll";
-        }
-        return null;
-      };
-      const contextActionVisible = (action, target, originalVisible) => {
+      const contextActionVisible = (action, target) => {
         const mode = trackerModeForRow(target);
-        if (!mode) {
-          return typeof originalVisible === "function"
-            ? Boolean(originalVisible.call(tracker, target))
-            : originalVisible !== false;
-        }
-
+        if (!mode) return false;
         const actor = actorForContextRow(target);
         if (action === "reroll") {
           return mode === "furtividade" &&
@@ -4867,10 +4832,9 @@ export function registerTracker() {
           ["personagem", "npc"].includes(actor?.type) &&
           Boolean(isGM() || actor.isOwner);
       };
-      const runContextAction = async (action, event, target, originalEntry = null) => {
+      const runContextAction = async (action, event, target) => {
         const mode = trackerModeForRow(target);
-        if (!mode) return originalEntry?.onClick?.call(tracker, event, target);
-
+        if (!mode) return;
         const actor = actorForContextRow(target);
         if (action === "reroll") {
           if (mode !== "furtividade" ||
@@ -4897,42 +4861,24 @@ export function registerTracker() {
           ui.notifications.info("Dados de esconderijo de " + actor.name + " removidos.");
         }
       };
-
-      const nativeEntries = [];
-      const recognizedActions = new Set();
-      for (const entry of entries) {
-        const action = contextActionForEntry(entry);
-        if (!action) {
-          nativeEntries.push(entry);
-          continue;
-        }
-        // Keep a single menu item for each action, even if a system/module
-        // contributes both a localized label and its localization key.
-        if (recognizedActions.has(action)) continue;
-        recognizedActions.add(action);
-        nativeEntries.push({
-          ...entry,
-          visible: target => contextActionVisible(action, target, entry.visible),
-          onClick: (event, target) => runContextAction(action, event, target, entry)
-        });
-      }
-
-      // Some Foundry/system versions expose the localization key as label,
-      // while others provide the already localized text. If neither native
-      // entry was recognized, add our own action instead of silently falling
-      // back to Foundry's initiative behavior.
-      for (const action of ["clear", "reroll"]) {
-        if (recognizedActions.has(action)) continue;
-        const localizationKey = action === "clear" ? "COMBAT.ClearInitiative" : "COMBAT.RerollInitiative";
-        nativeEntries.push({
-          label: game.i18n.localize(localizationKey),
-          icon: action === "clear" ? "fa-solid fa-eraser" : "fa-solid fa-dice",
+      const nativeEntries = [
+        {
+          label: "Limpar (Paranormal Tracker)",
+          icon: "fa-solid fa-eraser",
           group: "paranormal-action-tracker",
-          visible: target => Boolean(trackerModeForRow(target)) && contextActionVisible(action, target, true),
-          onClick: (event, target) => runContextAction(action, event, target)
-        });
-      }
-
+          classes: "pat-context-action-clear",
+          visible: target => contextActionVisible("clear", target),
+          onClick: (event, target) => runContextAction("clear", event, target)
+        },
+        {
+          label: "Refazer teste de Furtividade",
+          icon: "fa-solid fa-dice",
+          group: "paranormal-action-tracker",
+          classes: "pat-context-action-reroll",
+          visible: target => contextActionVisible("reroll", target),
+          onClick: (event, target) => runContextAction("reroll", event, target)
+        }
+      ];
       return [
         ...nativeEntries,
         {
@@ -5052,7 +4998,29 @@ export function registerTracker() {
     _getPATCombatantContextOptions() {
       const entries = this._getEntryContextOptions();
       Hooks.callAll("getPATCombatantContextOptions", this.element, entries);
-      return entries;
+
+      // The Paranormal tracker has its own Clear/Re-roll semantics. Remove
+      // Foundry's initiative commands after all menu hooks have contributed,
+      // so neither the core entries nor another hook can reintroduce duplicates.
+      const normalize = value => String(value ?? "")
+        .replace(/<[^>]*>/g, "")
+        .trim()
+        .toLocaleLowerCase()
+        .normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[^a-z0-9]/g, "");
+      const isNativeInitiativeAction = entry => {
+        if (entry?.group === "paranormal-action-tracker") return false;
+        const labels = [entry?.label, entry?.name, entry?.id, entry?.action, entry?.key];
+        return labels.some(value => {
+          const label = normalize(value);
+          return label.endsWith("clearinitiative") ||
+            label.endsWith("limpariniciativa") ||
+            label.endsWith("rerollinitiative") ||
+            label.endsWith("rolarnovamenteainiciativa");
+        });
+      };
+      return entries.filter(entry => !isNativeInitiativeAction(entry));
     }
 
     _syncNativeTrackerSwitch() {
