@@ -223,16 +223,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.pat-combatant-status {
-  overflow: visible;
-  color: var(--color-text-light-5, #aaa);
-  font-size: 0.76rem;
-  line-height: 1.2;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.pat-combatant-status.has-detail { color: #c5a6a4; }
 .pat-phase-empty { padding: 0.62rem 0.4rem; color: var(--color-text-light-5, #999); font-size: 0.72rem; font-style: italic; text-align: center; }
 .pat-drop-hint { display: none; min-height: 1.85rem; align-items: center; justify-content: center; gap: 0.35rem; margin-top: 0.12rem; border: 1px dashed transparent; border-radius: 2px; color: var(--color-text-light-5, #999); font-size: 0.68rem; }
 .pat-phase.is-drop-target {
@@ -1858,3 +1848,46 @@
   transform: scale(1.08);
 }
 .pat-combatant.is-defeated .pat-stealth-name-alert { display: none; }
+
+
+/* Stealth advances: broad vertical hit targets, with a clear bar as the visual segment. */
+.pat-stealth-advances-bar {
+  min-height: 1.45rem;
+  align-items: center;
+  gap: 0.08rem;
+}
+.pat-stealth-advance-segment {
+  position: relative;
+  display: inline-flex;
+  width: 1.05rem;
+  min-width: 1.05rem;
+  height: 1.4rem;
+  min-height: 1.4rem;
+  flex: 0 0 1.05rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.pat-stealth-advance-segment::before {
+  display: block;
+  width: 0.54rem;
+  height: 0.88rem;
+  border: 1px solid color-mix(in srgb, var(--pat-player-color, #9b3d48) 75%, white 25%);
+  border-radius: 1px;
+  background: var(--pat-player-color, #9b3d48);
+  content: "";
+  transition: filter 100ms ease, transform 100ms ease;
+}
+.pat-stealth-advance-segment:hover::before,
+.pat-stealth-advance-segment:focus-visible::before {
+  filter: brightness(1.28);
+  transform: scaleX(1.08);
+}
+.pat-stealth-advance-segment:focus-visible {
+  outline: 1px solid var(--color-text-light-2, #ddd);
+  outline-offset: -1px;
+}
