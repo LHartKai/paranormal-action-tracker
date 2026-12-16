@@ -330,6 +330,13 @@ const checks = [
   [manifest.esmodules?.includes("scripts/main.mjs") && manifest.styles?.includes("styles/tracker.css"), "manifest references existing entry points"],
   [Boolean(manifest.manifest && manifest.download), "manifest and download URLs are configured"],
   [!/(Tabbed Foundry|tabbed-foundry|_tabbedApps|trackerInstances)/i.test([tracker, mirror, main, readme].join("\n")), "tracker has no Tabbed Foundry integration or references"]
+
+  [tracker.includes("let cachedActiveStealthScene = null;") && tracker.includes("let activeStealthSceneCacheDirty = true;") && tracker.includes("if (!activeStealthSceneCacheDirty) return cachedActiveStealthScene;") && tracker.includes("activeStealthSceneCacheDirty = true;"), "active Stealth Action Scene lookup is cached and invalidated on encounter lifecycle changes"],
+  [tracker.includes("function participantTokenDocumentIndex(scene, participantUuids = scene?.system?.participantes ?? [])") && tracker.includes("const tokenIndex = participantTokenDocumentIndex(scene, participantUuids);") && tracker.includes("getParticipantState(scene, uuid, actor, savedStates, tokenIndex)") && tracker.includes("participantTokenDocuments(uuid, actor, tokenIndex)"), "Stealth Action Scene cards reuse one Canvas token index for all participants"],
+  [tracker.includes("function actorUpdateRequiresCombatMirrorSync(changes)") && tracker.includes("if (!relevantParticipantActorUpdate(changes)) return;") && tracker.includes("if (sceneParticipant && actorUpdateRequiresCombatMirrorSync(changes))"), "global Actor hooks filter irrelevant changes early and hideout-only updates skip Combat Mirror synchronization"],
+  [tracker.includes("function refreshStealthTokenOverlays(actor = null, { repositionOnly = false } = {})") && tracker.includes("refreshStealthTokenOverlays(null, { repositionOnly: true });"), "canvasReady reuses overlays already created by drawToken instead of rebuilding PIXI objects"],
+  [mirror.includes("function combatantDataFor(scene, uuid, actor, round, placedTokenByActor = new Map())") && mirror.includes("const placedTokenByActor = new Map();") && mirror.includes("for (const placeable of canvas?.tokens?.placeables ?? [])") && mirror.includes("combatantDataFor(scene, uuid, actor, round, placedTokenByActor)"), "Combat Mirror indexes Canvas token documents once per sync pass"],
+
 ];
 
 let failures = 0;
