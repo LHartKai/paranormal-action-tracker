@@ -1359,7 +1359,7 @@ const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
 function tokenBelongsToStealthEncounter(token) {
   const actor = token?.actor ?? null;
-  if (actor?.type !== "personagem") return false;
+  if (!["personagem", "npc"].includes(actor?.type)) return false;
   const scene = activeStealthScene();
   if (scene && (scene.system.participantes ?? []).some(uuid =>
     resolveActor(uuid, scene)?.uuid === actor.uuid
@@ -1729,8 +1729,20 @@ function refreshStealthTokenOverlayPosition(token) {
 }
 
 function stealthActorProgress(actor) {
-  const state = actor?.system?.estado?.furtividade ?? {};
-  const hideout = Array.isArray(state.esconderijo) ? state.esconderijo : [];
+  const systemState = actor?.system?.estado?.furtividade ?? {};
+  const npcHideout = actor?.type === "npc"
+    ? actor.getFlag?.(MODULE_ID, "stealthHideoutDice")
+    : null;
+  const hideout = actor?.type === "npc"
+    ? (Array.isArray(npcHideout) ? npcHideout : [])
+    : (Array.isArray(systemState.esconderijo) ? systemState.esconderijo : []);
+  const state = actor?.type === "npc"
+    ? {
+        ...systemState,
+        esconderijo: hideout,
+        testou: Boolean(actor.getFlag?.(MODULE_ID, "stealthHideoutTested"))
+      }
+    : systemState;
   const advances = Math.max(0, Math.floor(Number(state.avancos) || 0));
   const diceSum = hideout.reduce((sum, die) => sum + (Number(die.valor) || 0), 0);
   return { state, hideout, advances, diceSum };
@@ -2164,6 +2176,31 @@ async function ensureStealthActorState(actor) {
 
 async function updateStealthActor(actor, updates) {
   if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+
+  if (actor.type === "npc") {
+    const npcUpdates = { ...updates };
+    if (Object.prototype.hasOwnProperty.call(npcUpdates, "system.estado.furtividade.esconderijo")) {
+      await actor.setFlag(
+        MODULE_ID,
+        "stealthHideoutDice",
+        foundry.utils.deepClone(npcUpdates["system.estado.furtividade.esconderijo"] ?? [])
+      );
+      delete npcUpdates["system.estado.furtividade.esconderijo"];
+    }
+    if (Object.prototype.hasOwnProperty.call(npcUpdates, "system.estado.furtividade.testou")) {
+      await actor.setFlag(
+        MODULE_ID,
+        "stealthHideoutTested",
+        Boolean(npcUpdates["system.estado.furtividade.testou"])
+      );
+      delete npcUpdates["system.estado.furtividade.testou"];
+    }
+    if (Object.keys(npcUpdates).length) await actor.update(npcUpdates);
+    refreshStealthTokenOverlays(actor);
+    scheduleTrackerRender(0);
+    return;
+  }
+
   await ensureStealthActorState(actor);
   await actor.update(updates);
 }
@@ -2444,8 +2481,43 @@ async function applyChatHideoutRoll(actor, roll) {
   return dados;
 }
 
+async function rollStealthHideoutForNpc(actor) {
+  const rollTest = game.op2?.rolarTeste;
+  if (typeof rollTest !== "function" || typeof actor?.system?.resolverChave !== "function") {
+    ui.notifications.warn("A rolagem de perícia do Ordem Paranormal 2 não está disponível para este NPC.");
+    return null;
+  }
+  if (!actor.system.resolverChave("furtividade")) {
+    ui.notifications.warn(actor.name + " não possui a perícia Furtividade e não pode rolar esconderijo.");
+    return null;
+  }
+
+  const roll = await rollTest(actor, {
+    chavePericia: "furtividade",
+    semDT: true,
+    contexto: game.i18n.localize("OP2.Furtividade.Teste")
+  });
+  if (!roll) return null;
+
+  const dados = op2RollHideoutDice(roll)
+    .filter(die => die.contado && !die.pavor && !die.anulado)
+    .map(die => ({ dado: String(die.dado ?? "d4").toLowerCase(), valor: Number(die.resultado) || 0 }));
+  if (roll.resultado?.critico && dados.length) {
+    const extra = await new Roll("1" + dados[0].dado).evaluate();
+    dados.push({ dado: dados[0].dado, valor: extra.total });
+  }
+
+  await actor.setFlag(MODULE_ID, "stealthHideoutDice", dados);
+  await actor.setFlag(MODULE_ID, "stealthHideoutTested", true);
+  refreshStealthTokenOverlays(actor);
+  scheduleTrackerRender(0);
+  return dados;
+}
+
 async function rollStealthHideout(actor) {
   if (!actor || stealthActorIsDefeated(actor) || (!game.user?.isGM && !actor.isOwner)) return;
+  if (actor.type === "npc") return rollStealthHideoutForNpc(actor);
+  if (actor.type !== "personagem") return;
   await ensureStealthActorState(actor);
   const systemRoll = game.op2?.vigilia?.testeDeEsconderijo;
   if (typeof systemRoll !== "function") {
@@ -2551,6 +2623,85 @@ async function synchronizeStealthWaitingState(actor) {
     } else if (!desiredWaiting && savedWaiting) {
       await saveStealthNativeMove(combat, combatant.id, "aliados", layout.phases.aliados.length);
     }
+  }
+}
+
+function stealthActorsForEncounter(tracker) {
+  const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
+  const scene = combat
+    ? (isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null)
+    : activeStealthScene();
+
+  if (scene?.system?.tipo === "furtividade") {
+    const layout = stealthSceneLayout(scene);
+    const participantUuids = [
+      ...STEALTH_PHASES.flatMap(phase => layout.phases[phase.key] ?? []),
+      ...layout.waiting
+    ];
+    return [...new Set(participantUuids)]
+      .map(uuid => resolveActor(uuid, scene))
+      .filter(Boolean);
+  }
+
+  if (combat && !isMirrorCombat(combat) && trackerPresentationForCombat(combat) === "stealth") {
+    return nativeCombatantOrder(combat)
+      .map(combatant => actorForDocument(combatant.token ?? combatant.actor))
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function canRollStealthHideoutForActor(actor) {
+  return Boolean(
+    actor &&
+    ["personagem", "npc"].includes(actor.type) &&
+    typeof actor.system?.resolverChave === "function" &&
+    actor.system.resolverChave("furtividade")
+  );
+}
+
+async function rollMissingStealthHideout(tracker, { npcsOnly = false } = {}) {
+  if (!game.user?.isGM) return;
+  const candidates = stealthActorsForEncounter(tracker);
+  const seen = new Set();
+  const eligible = candidates.filter(actor => {
+    if (!actor?.uuid || seen.has(actor.uuid)) return false;
+    seen.add(actor.uuid);
+    if (!canRollStealthHideoutForActor(actor)) return false;
+    if (stealthActorProgress(actor).hideout.length) return false;
+    if (stealthActorIsDefeated(actor)) return false;
+    if (npcsOnly && actor.hasPlayerOwner) return false;
+    return true;
+  });
+
+  if (!eligible.length) {
+    ui.notifications.info(npcsOnly
+      ? "Não há NPCs sem dados de esconderijo para rolar."
+      : "Todos os participantes elegíveis já possuem dados de esconderijo.");
+    return;
+  }
+
+  let rolled = 0;
+  for (const actor of eligible) {
+    try {
+      const result = await rollStealthHideout(actor);
+      if (!result) break;
+      rolled += 1;
+    } catch (error) {
+      console.error(MODULE_ID + " | falha ao rolar esconderijo em lote.", {
+        actorUuid: actor.uuid,
+        actorName: actor.name,
+        error
+      });
+      ui.notifications.error("Não foi possível rolar esconderijo para " + actor.name + ".");
+    }
+  }
+
+  if (rolled) {
+    ui.notifications.info(
+      "Dados de esconderijo rolados para " + rolled + " participante(s). " +
+      "Resultados existentes foram preservados."
+    );
   }
 }
 
@@ -4743,8 +4894,12 @@ export function registerTracker() {
         const uuid = button.dataset.participantUuid;
 
         if (action === "configure-waiting") {
-          if (event.target instanceof Element && event.target.closest(".pat-stealth-waiting-item")) return;
           await configureStealthWaitingThreshold(this);
+          return;
+        }
+
+        if (action === "roll-stealth-all" || action === "roll-stealth-npcs") {
+          await rollMissingStealthHideout(this, { npcsOnly: action === "roll-stealth-npcs" });
           return;
         }
 
