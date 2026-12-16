@@ -1412,3 +1412,179 @@
   top: auto;
   bottom: calc(100% + 0.3rem);
 }
+
+
+/* Stealth tracker: the waiting strip is independent from the two turn phases. */
+.pat-stealth-waiting {
+  display: flex;
+  min-width: 0;
+  min-height: 2rem;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.18rem;
+  padding: 0.16rem 0.22rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.14);
+  cursor: pointer;
+}
+.pat-stealth-waiting:empty::before { display: none; }
+.pat-stealth-waiting.is-drop-target {
+  outline: 2px dashed #82b9a0;
+  outline-offset: -3px;
+  background: rgba(44, 111, 77, 0.16);
+}
+.pat-stealth-waiting-item {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 1.72rem;
+  align-items: center;
+  gap: 0.12rem;
+  padding: 0.08rem 0.12rem;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: grab;
+}
+.pat-stealth-waiting-item:hover {
+  border-color: var(--color-border-light-2, #655456);
+  background: rgba(255, 255, 255, 0.06);
+}
+.pat-stealth-waiting-item img:first-child {
+  display: block;
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: 0 0 1.55rem;
+  object-fit: contain;
+}
+.pat-stealth-waiting-conditions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.08rem;
+}
+.pat-stealth-waiting-conditions img {
+  width: 0.72rem;
+  height: 0.72rem;
+  flex: 0 0 0.72rem;
+  object-fit: contain;
+}
+
+.pat-combatant.is-stealth {
+  min-height: 5.35rem;
+  grid-template-rows: auto auto;
+  row-gap: 0.22rem;
+}
+.pat-combatant.is-stealth .pat-combatant-main {
+  grid-row: 1;
+}
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  grid-row: 1;
+}
+.pat-combatant.is-stealth .pat-stealth-bars {
+  display: flex;
+  min-width: 0;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.14rem;
+  padding-left: 0.02rem;
+}
+.pat-stealth-bar {
+  display: flex;
+  min-width: 0;
+  min-height: 1.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.16rem;
+}
+.pat-stealth-die {
+  display: inline-grid;
+  width: 1.55rem;
+  height: 1.55rem;
+  flex: 0 0 1.55rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.pat-stealth-die .op2-dado {
+  width: 1.48rem;
+  height: 1.48rem;
+  font-size: 0.8rem;
+}
+.pat-stealth-die .op2-dado--d4 { font-size: 0.72rem; }
+.pat-stealth-die:hover .op2-dado {
+  filter: brightness(1.22);
+}
+.pat-stealth-add {
+  display: inline-grid;
+  width: 1.48rem;
+  height: 1.48rem;
+  flex: 0 0 1.48rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--color-text-light-2, #ddd);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.pat-stealth-add:hover {
+  border-color: var(--pat-player-color, #b1a6a2);
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+.pat-stealth-empty-alert {
+  display: inline-grid;
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: 0 0 1.35rem;
+  place-items: center;
+  color: #e2b84d;
+  font-size: 0.9rem;
+}
+.pat-stealth-advance-segment {
+  display: inline-block;
+  width: 0.72rem;
+  height: 1.22rem;
+  flex: 0 0 0.72rem;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--pat-player-color, #9b3d48) 75%, white 25%);
+  border-radius: 1px;
+  background: var(--pat-player-color, #9b3d48);
+  cursor: pointer;
+}
+.pat-stealth-advance-segment:hover {
+  filter: brightness(1.25);
+}
+.pat-stealth-name-alert {
+  margin-left: 0.16rem;
+  color: #e2b84d;
+  font-size: 0.72rem;
+}
+.pat-combatant.is-stealth-no-hideout {
+  border-color: rgba(220, 177, 72, 0.78);
+  background: rgba(144, 107, 30, 0.2);
+  opacity: 1;
+}
+.pat-combatant.is-stealth-no-hideout .pat-combatant-name {
+  color: #e8c76c;
+}
+.pat-combatant.is-stealth-ready {
+  border-color: rgba(101, 184, 133, 0.8);
+  background: rgba(43, 116, 74, 0.2);
+  opacity: 1;
+}
+.pat-combatant.is-stealth-ready .pat-combatant-name {
+  color: #91d5a8;
+}
+.pat-combatant.is-stealth-no-hideout.is-stealth-ready {
+  border-color: rgba(220, 177, 72, 0.78);
+  background: rgba(144, 107, 30, 0.2);
+}
