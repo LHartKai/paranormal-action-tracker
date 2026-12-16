@@ -4336,8 +4336,72 @@ export function registerTracker() {
         void saveMove(scene, { uuid, sourcePhase, copy: false }, phaseKey, destination.length);
       };
 
+      const normalizeContextLabel = value => String(value ?? "")
+        .replace(/<[^>]*>/g, "")
+        .trim()
+        .toLocaleLowerCase()
+        .normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[^a-z0-9]/g, "");
+      const clearInitiativeLabels = new Set([
+        normalizeContextLabel(game.i18n.localize("COMBAT.ClearInitiative")),
+        "clearinitiative",
+        "limpariniciativa"
+      ]);
+      const rerollInitiativeLabels = new Set([
+        normalizeContextLabel(game.i18n.localize("COMBAT.RerollInitiative")),
+        "rerollinitiative",
+        "rolarnovamenteainiciativa"
+      ]);
+      const nativeStealthActorForRow = target => {
+        if (!isNativeCombatRow(target)) return null;
+        const combat = nativeCombatForRow();
+        if (!combat || isMirrorCombat(combat) || trackerPresentationForCombat(combat) !== "stealth") return null;
+        const id = nativeCombatantId(target);
+        if (!id) return null;
+        const combatant = combat.combatants?.get?.(id)
+          ?? [...(combat.combatants ?? [])].find(candidate => candidate.id === id);
+        return combatant?.actor ?? null;
+      };
+      const nativeEntries = entries.map(entry => {
+        const normalizedLabel = normalizeContextLabel(entry?.label);
+        const action = clearInitiativeLabels.has(normalizedLabel)
+          ? "clear-hideout"
+          : rerollInitiativeLabels.has(normalizedLabel)
+            ? "reroll-hideout"
+            : null;
+        if (!action) return entry;
+
+        return {
+          ...entry,
+          visible: target => {
+            const actor = nativeStealthActorForRow(target);
+            if (actor?.type === "personagem") return Boolean(isGM() || actor.isOwner);
+            const originalVisible = entry.visible;
+            return typeof originalVisible === "function"
+              ? Boolean(originalVisible.call(tracker, target))
+              : originalVisible !== false;
+          },
+          onClick: async (event, target) => {
+            const actor = nativeStealthActorForRow(target);
+            if (actor?.type !== "personagem") return entry.onClick?.(event, target);
+            if (!isGM() && !actor.isOwner) return;
+
+            if (action === "clear-hideout") {
+              await updateStealthActor(actor, {
+                "system.estado.furtividade.esconderijo": [],
+                "system.estado.furtividade.testou": false
+              });
+              ui.notifications.info("Dados de esconderijo de " + actor.name + " removidos.");
+              return;
+            }
+            return rollStealthHideout(actor);
+          }
+        };
+      });
+
       return [
-        ...entries,
+        ...nativeEntries,
         {
           label: "Marcar / desmarcar como já agiu",
           icon: "fa-solid fa-check",
