@@ -150,6 +150,7 @@
 }
 .pat-phase + .pat-phase { margin-top: 0.4rem; }
 .pat-combatant {
+  --pat-combatant-inline-padding: 0.42rem;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1381,6 +1382,7 @@
 
 @media (max-width: 340px) {
   .pat-combatant {
+    --pat-combatant-inline-padding: 0.28rem;
     column-gap: 0.24rem;
     padding-inline: 0.28rem;
   }
@@ -2007,7 +2009,7 @@
 }
 .pat-combatant.is-stealth .pat-combatant-image {
   position: absolute;
-  left: 0.42rem;
+  left: var(--pat-combatant-inline-padding, 0.42rem);
   top: 50%;
   width: 2.75rem;
   height: 2.75rem;
@@ -2214,7 +2216,7 @@
    vertically against the full stealth card (including the lower data bars). */
 .pat-combatant.is-stealth .pat-combatant-image {
   position: absolute;
-  left: 0.42rem;
+  left: var(--pat-combatant-inline-padding, 0.42rem);
   top: 50%;
   grid-column: 1;
   grid-row: 1 / span 2;
