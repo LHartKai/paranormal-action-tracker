@@ -1647,14 +1647,6 @@
   color: #e2b84d;
   font-size: 0.72rem;
 }
-.pat-combatant.is-stealth-no-hideout {
-  border-color: rgba(220, 177, 72, 0.78);
-  background: rgba(144, 107, 30, 0.2);
-  opacity: 1;
-}
-.pat-combatant.is-stealth-no-hideout .pat-combatant-name {
-  color: #e8c76c;
-}
 .pat-combatant.is-stealth-ready {
   border-color: rgba(101, 184, 133, 0.8);
   background: rgba(43, 116, 74, 0.2);
@@ -1662,10 +1654,6 @@
 }
 .pat-combatant.is-stealth-ready .pat-combatant-name {
   color: #91d5a8;
-}
-.pat-combatant.is-stealth-no-hideout.is-stealth-ready {
-  border-color: rgba(220, 177, 72, 0.78);
-  background: rgba(144, 107, 30, 0.2);
 }
 
 
