@@ -192,7 +192,7 @@
                     </div>
                     <div class="pat-stealth-bar pat-stealth-advances-bar" data-stealth-actor-uuid="{{participant.actorUuid}}" aria-label="Avanços">
                       {{#each participant.advanceSegments as |segment|}}
-                        <button type="button" class="pat-stealth-advance-segment" data-pat-action="remove-stealth-advance" data-stealth-actor-uuid="{{../actorUuid}}" data-stealth-index="{{segment.index}}" title="Remover este e os próximos avanços" aria-label="Remover avanço {{add segment.index 1}} e os posteriores"></button>
+                        <button type="button" class="pat-stealth-advance-segment" data-pat-action="remove-stealth-advance" data-stealth-actor-uuid="{{../actorUuid}}" data-stealth-index="{{segment.index}}" title="Remover este e os próximos avanços" aria-label="Remover este avanço e os posteriores"></button>
                       {{/each}}
                       {{#if participant.canEditStealthData}}
                         <button type="button" class="pat-stealth-add" data-pat-action="add-stealth-advance" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Adicionar avanço" aria-label="Adicionar avanço">+</button>
