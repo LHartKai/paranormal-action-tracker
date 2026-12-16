@@ -1549,13 +1549,6 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
   const labelY = !alert && die === "d4" && op2Style?.alignItems === "end"
     ? size - (op2Style.paddingBottom ?? 0) - (op2Style.lineHeight ?? labelStyle.fontSize) / 2
     : size / 2;
-  // PIXI.Text rasterizes its own texture. The canvas renderer's default
-  // resolution is too low for these small token badges, so render the glyphs
-  // at a higher backing resolution before the text texture is uploaded.
-  const rendererResolution = Number(canvas?.app?.renderer?.resolution) || 1;
-  label.resolution = Math.max(3, Math.ceil(rendererResolution * 2));
-  label.roundPixels = false;
-  label.updateText?.();
   label.position.set(size / 2, labelY);
   badge.addChild(label);
   return badge;
@@ -3101,12 +3094,6 @@ function prepareNativeCombatContext(combat) {
           ?? combatant.img
           ?? actor?.img
           ?? "icons/svg/mystery-man.svg",
-        status: combatant.defeated
-          ? "Derrotado"
-          : hasActed
-            ? "Já agiu" + (actedPhaseLabel ? " - " + actedPhaseLabel : "")
-            : "Aguardando",
-        statusDetail: "",
         isActed: hasActed,
         isCurrent: false,
         isHidden: hidden,
@@ -3609,12 +3596,6 @@ function prepareContext(scene, combat) {
           ?? actor.prototypeToken?.texture?.src
           ?? actor.img
           ?? "icons/svg/mystery-man.svg",
-        status: state.defeated
-          ? "Derrotado"
-          : actions.length
-            ? "Já agiu" + (actionPhases.length ? " - " + actionPhases.join(", ") : "")
-            : "Aguardando",
-        statusDetail: "",
         isActed: actions.length > 0,
         isHidden: state.hidden,
         isDefeated: state.defeated,
