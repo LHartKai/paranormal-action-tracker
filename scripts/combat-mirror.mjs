@@ -332,6 +332,7 @@ function installMirrorEndCombatSceneSync() {
     const sceneUuid = source === "action-scene-mirror"
       ? this.getFlag?.(MODULE_ID, "sourceSceneUuid") ?? this.flags?.[MODULE_ID]?.sourceSceneUuid
       : null;
+    const wasActive = Boolean(this.active);
     const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
     const result = await original.apply(this, args);
 
@@ -347,6 +348,13 @@ function installMirrorEndCombatSceneSync() {
       typeof this.setFlag === "function"
     ) {
       await this.setFlag(MODULE_ID, "ended", true);
+    }
+
+    // An inactive OP2 mirror does not enter Foundry's own end-combat lifecycle.
+    // Active native encounters already receive this event from Foundry.
+    if (sceneUuid && hadCombatants && isEmpty && game.user?.isGM) {
+      if (!wasActive) await refreshMirrorActiveEffects(this, "combatEnd");
+      await this.setFlag(MODULE_ID, "activeEffectLifecycleStarted", false);
     }
 
     // Close only the Action Scene linked to this mirror, never other Combats.
