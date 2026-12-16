@@ -111,6 +111,7 @@ const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
   numeric: true
 });
 const BOUND = new WeakSet();
+const STEALTH_BATCH_ROLLS_PENDING = new WeakSet();
 const CLEANED_LAYOUT = new WeakSet();
 const AUTO_ADVANCE_PENDING = new WeakSet();
 let combatForPartsRender = null;
@@ -2643,13 +2644,13 @@ async function rollStealthHideout(actor, { rapido = false } = {}) {
     }
   };
 
-  chatRoot?.addEventListener("click", captureChatRoll, true);
+  if (!rapido) chatRoot?.addEventListener("click", captureChatRoll, true);
   try {
     const result = await systemRoll(actor, { rapido });
-    if (selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
+    if (!rapido && selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
     return result;
   } finally {
-    chatRoot?.removeEventListener("click", captureChatRoll, true);
+    if (!rapido) chatRoot?.removeEventListener("click", captureChatRoll, true);
   }
 }
 
@@ -2756,61 +2757,72 @@ function hasRolledStealthHideout(actor) {
 }
 
 async function rollMissingStealthHideout(tracker, { npcsOnly = false } = {}) {
-  if (!game.user?.isGM) return;
-  const candidates = stealthActorsForEncounter(tracker);
-  const seen = new Set();
-  const eligible = candidates.filter(actor => {
-    if (!actor?.uuid || seen.has(actor.uuid)) return false;
-    seen.add(actor.uuid);
-    if (!canRollStealthHideoutForActor(actor)) return false;
-    if (hasRolledStealthHideout(actor)) return false;
-    if (stealthActorIsDefeated(actor)) return false;
-    if (npcsOnly && actor.hasPlayerOwner) return false;
-    return true;
-  });
+  if (!game.user?.isGM || !tracker || STEALTH_BATCH_ROLLS_PENDING.has(tracker)) return;
+  STEALTH_BATCH_ROLLS_PENDING.add(tracker);
+  const rollActions = '[data-pat-action="roll-stealth-all"], [data-pat-action="roll-stealth-npcs"]';
+  tracker.element?.querySelectorAll(rollActions).forEach(button => { button.disabled = true; });
 
-  if (!eligible.length) {
-    ui.notifications.info(npcsOnly
-      ? "Não há NPCs sem rolagem de esconderijo pendente."
-      : "Todos os participantes elegíveis já rolaram o esconderijo.");
-    return;
-  }
+  try {
+    const candidates = stealthActorsForEncounter(tracker);
+    const seen = new Set();
+    const eligible = candidates.filter(actor => {
+      if (!actor?.uuid || seen.has(actor.uuid)) return false;
+      seen.add(actor.uuid);
+      if (!canRollStealthHideoutForActor(actor)) return false;
+      if (hasRolledStealthHideout(actor)) return false;
+      if (stealthActorIsDefeated(actor)) return false;
+      if (npcsOnly && actor.hasPlayerOwner) return false;
+      return true;
+    });
 
-  let rolled = 0;
-  let failed = 0;
-  for (const actor of eligible) {
-    // Recheck immediately before the roll: another user or a previous action may
-    // have supplied hideout dice after the initial candidate list was built.
-    if (hasRolledStealthHideout(actor)) continue;
-    try {
-      const result = await rollStealthHideout(actor, { rapido: true });
-      if (result === null || result === undefined) {
-        failed += 1;
-        continue;
-      }
-      rolled += 1;
-    } catch (error) {
-      failed += 1;
-      console.error(MODULE_ID + " | falha ao rolar esconderijo em lote.", {
-        actorUuid: actor.uuid,
-        actorName: actor.name,
-        error
-      });
-      ui.notifications.error("Não foi possível rolar esconderijo para " + actor.name + ".");
+    if (!eligible.length) {
+      ui.notifications.info(npcsOnly
+        ? "Não há NPCs sem rolagem de esconderijo pendente."
+        : "Todos os participantes elegíveis já rolaram o esconderijo.");
+      return;
     }
-  }
 
-  if (rolled) {
-    ui.notifications.info(
-      "Dados de esconderijo rolados para " + rolled + " participante(s). " +
-      "Resultados anteriores foram preservados."
-    );
-  }
-  if (failed) {
-    ui.notifications.warn("Não foi possível concluir " + failed + " rolagem(ns) de esconderijo.");
+    let rolled = 0;
+    let failed = 0;
+    for (const actor of eligible) {
+      // Recheck immediately before the roll: another user or action may have
+      // supplied hideout dice after the initial candidate list was built.
+      if (hasRolledStealthHideout(actor)) continue;
+      try {
+        const result = await rollStealthHideout(actor, { rapido: true });
+        if (result === null || result === undefined) {
+          failed += 1;
+          continue;
+        }
+        rolled += 1;
+      } catch (error) {
+        failed += 1;
+        console.error(MODULE_ID + " | falha ao rolar esconderijo em lote.", {
+          actorUuid: actor.uuid,
+          actorName: actor.name,
+          error
+        });
+        ui.notifications.error("Não foi possível rolar esconderijo para " + actor.name + ".");
+      }
+    }
+
+    if (rolled) {
+      ui.notifications.info(
+        "Dados de esconderijo rolados para " + rolled + " participante(s). " +
+        "Resultados anteriores foram preservados."
+      );
+    }
+    if (failed) {
+      ui.notifications.warn("Não foi possível concluir " + failed + " rolagem(ns) de esconderijo.");
+    }
+  } catch (error) {
+    console.error(MODULE_ID + " | falha na execução de Roll All/Roll NPCs da Furtividade.", error);
+    ui.notifications.error("Não foi possível concluir a rolagem em massa de esconderijo. Consulte o console.");
+  } finally {
+    STEALTH_BATCH_ROLLS_PENDING.delete(tracker);
+    tracker.element?.querySelectorAll(rollActions).forEach(button => { button.disabled = false; });
   }
 }
-
 async function configureStealthWaitingThreshold(tracker) {
   if (!game.user?.isGM) return;
   const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
