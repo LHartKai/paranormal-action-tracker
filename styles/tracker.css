@@ -1600,3 +1600,23 @@
   border-color: rgba(220, 177, 72, 0.78);
   background: rgba(144, 107, 30, 0.2);
 }
+
+
+.pat-stealth-prep-die {
+  display: inline-grid;
+  width: 2rem;
+  height: 2.3rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(194, 160, 112, 0.48);
+  border-radius: 3px;
+  background: rgba(119, 84, 44, 0.17);
+  color: #e7c778;
+  font-size: 1.14rem;
+  cursor: pointer;
+}
+.pat-stealth-prep-die:hover {
+  border-color: #e7c778;
+  background: rgba(119, 84, 44, 0.3);
+  color: #ffe5a4;
+}
