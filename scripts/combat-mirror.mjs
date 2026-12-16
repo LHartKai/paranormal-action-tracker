@@ -330,8 +330,8 @@ function combatantDataFor(scene, uuid, actor, round, initiative = 0) {
     name: actor?.name ?? "Participante",
     img: tokenTexture,
     texture: { src: tokenTexture },
-    // Combat and Stealth use shared phase turns, represented by hidden marker
-    // Combatants. In Chase each real participant has an individual native turn.
+    // Every participant is a real Combatant. Combat and Stealth select
+    // turns from the active phase; Chase selects from the complete roster.
     initiative,
     hidden: participantState.hidden ?? Boolean(token?.hidden),
     defeated: participantState.defeated ?? Boolean(
