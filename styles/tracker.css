@@ -2279,3 +2279,31 @@
   box-shadow: none !important;
   border-radius: 2px;
 }
+
+
+/* Before stealth starts, stack the rolled hideout dice vertically in the
+   action column instead of laying them out side by side. */
+.pat-combatant.is-stealth .pat-stealth-prep-results {
+  display: flex;
+  width: 1.72rem;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+}
+.pat-combatant.is-stealth .pat-stealth-prep-result {
+  flex: 0 0 1.48rem;
+  align-self: center;
+}
+
+/* Slightly enlarge the pre-stealth hideout-roll initiative icon. */
+.pat-combatant.is-stealth .pat-stealth-prep-die {
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: 0 0 2.1rem;
+}
+.pat-combatant.is-stealth .pat-stealth-prep-die .pat-stealth-prep-die-icon {
+  width: 1.9rem;
+  height: 1.9rem;
+}
