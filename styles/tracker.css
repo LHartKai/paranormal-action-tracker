@@ -2309,3 +2309,63 @@
   width: 1.9rem;
   height: 1.9rem;
 }
+
+
+/* The Waiting strip is a drop target, not a click target. Its own gear button
+   is the only control that opens the advance-threshold configuration. */
+.pat-stealth-waiting {
+  cursor: default;
+}
+.pat-stealth-waiting-configure {
+  display: inline-grid;
+  width: 1.48rem;
+  height: 1.48rem;
+  min-width: 1.48rem;
+  min-height: 1.48rem;
+  flex: 0 0 1.48rem;
+  place-items: center;
+  align-self: center;
+  margin: 0 0.12rem 0 auto;
+  padding: 0;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--color-text-light-2, #ddd);
+  cursor: pointer;
+}
+.pat-stealth-waiting-configure:hover,
+.pat-stealth-waiting-configure:focus-visible {
+  border-color: var(--color-border-highlight, #b8a6a0);
+  color: var(--color-text-light-1, #fff);
+}
+.pat-stealth-roll-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 0.28rem;
+  margin-left: auto;
+}
+.pat-round-panel .pat-stealth-roll-control {
+  display: inline-grid;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  max-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  max-height: 1.75rem;
+  flex: 0 0 1.75rem;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--color-text-light-2, #ddd);
+  cursor: pointer;
+}
+.pat-round-panel .pat-stealth-roll-control:hover,
+.pat-round-panel .pat-stealth-roll-control:focus-visible {
+  border-color: var(--color-border-highlight, #b8a6a0);
+  color: var(--color-text-light-1, #fff);
+}
