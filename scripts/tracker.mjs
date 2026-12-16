@@ -1506,7 +1506,7 @@ function stealthParticipantRow({
     index,
     playerColor
   })) : [];
-  const isStealthAlly = phaseKey === "aliados" && !waiting;
+  const isStealthAlly = actor.type === "personagem" && phaseKey === "aliados" && !waiting;
   const isReady = Boolean(threshold && advances >= threshold && !waiting && isStealthAlly);
   return {
     uuid,
@@ -1524,7 +1524,7 @@ function stealthParticipantRow({
     ...effectDisplay(actor),
     canDrag: Boolean(game.user?.isGM),
     canControl: Boolean(game.user?.isGM),
-    canEditStealthData: Boolean(game.user?.isGM || actor.isOwner),
+    canEditStealthData: Boolean(actor.type === "personagem" && (game.user?.isGM || actor.isOwner)),
     isStealthAlly,
     isStealthNoHideout: Boolean(isStealthAlly && canViewData && hideout.length === 0),
     isStealthReady: isReady,
