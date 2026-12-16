@@ -3753,7 +3753,7 @@ export function registerTracker() {
       root.addEventListener("click", async event => {
         const target = event.target instanceof Element ? event.target : null;
         const portrait = target?.closest(".pat-combatant-image");
-        const row = target?.closest(".pat-combatant[data-pat-participant]");
+        const row = target?.closest(".pat-combatant[data-pat-participant], .pat-stealth-waiting-item[data-pat-participant]");
         if (!row) return;
 
         if (portrait) {
@@ -3794,7 +3794,7 @@ export function registerTracker() {
       // Temporarily toggle draggable at pointerdown so those regions remain clickable.
       root.addEventListener("pointerdown", event => {
         const target = event.target instanceof Element ? event.target : null;
-        const row = target?.closest(".pat-combatant[data-pat-participant]");
+        const row = target?.closest(".pat-combatant[data-pat-participant], .pat-stealth-waiting-item[data-pat-participant]");
         if (!row) return;
         const excluded = target.closest(
           ".pat-combatant-image, button, a, input, summary, .pat-effects-overflow"
@@ -3820,6 +3820,29 @@ export function registerTracker() {
           ? isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null
           : activeScene();
         const uuid = button.dataset.participantUuid;
+
+        if (action === "configure-waiting") {
+          await configureStealthWaitingThreshold(this);
+          return;
+        }
+
+        if ([
+          "roll-stealth-hideout",
+          "remove-stealth-die",
+          "add-stealth-advance"
+        ].includes(action)) {
+          const actorUuid = button.dataset.stealthActorUuid;
+          const actor = actorUuid ? resolveActor(actorUuid, scene ?? activeStealthScene()) : null;
+          if (!actor) return;
+          if (action === "roll-stealth-hideout") {
+            await rollStealthHideout(actor);
+          } else if (action === "remove-stealth-die") {
+            await removeStealthHideoutDie(actor, Number(button.dataset.stealthIndex));
+          } else {
+            await addStealthAdvance(actor);
+          }
+          return;
+        }
 
         if (action === "switch-tracker") {
           await openTrackerModeMenu(this, button, event);
@@ -4087,6 +4110,27 @@ export function registerTracker() {
         }
       });
 
+      root.addEventListener("contextmenu", async event => {
+        const target = event.target instanceof Element ? event.target : null;
+        const manualDieButton = target?.closest(".pat-stealth-add[data-pat-action='roll-stealth-hideout']");
+        if (manualDieButton) {
+          event.preventDefault();
+          event.stopPropagation();
+          const actorUuid = manualDieButton.dataset.stealthActorUuid;
+          const actor = actorUuid ? resolveActor(actorUuid, activeStealthScene()) : null;
+          if (actor) await addManualStealthHideoutDie(actor);
+          return;
+        }
+        const advanceSegment = target?.closest(".pat-stealth-advance-segment");
+        if (advanceSegment) {
+          event.preventDefault();
+          event.stopPropagation();
+          const actorUuid = advanceSegment.dataset.stealthActorUuid;
+          const actor = actorUuid ? resolveActor(actorUuid, activeStealthScene()) : null;
+          if (actor) await removeStealthAdvance(actor);
+        }
+      });
+
       root.addEventListener("pointerover", event => {
         const row = event.target instanceof Element
           ? event.target.closest('.pat-combatant[data-pat-source="native-combat"]')
@@ -4104,7 +4148,7 @@ export function registerTracker() {
 
       root.addEventListener("dragstart", event => {
         const row = event.target instanceof Element
-          ? event.target.closest('.pat-combatant[draggable="true"][data-pat-participant]')
+          ? event.target.closest('[draggable="true"][data-pat-participant]')
           : null;
         if (!row) {
           event.preventDefault();
@@ -4119,14 +4163,16 @@ export function registerTracker() {
         if (!game.user.isGM || !event.dataTransfer || !isOP2TrackerView()) return;
         event.dataTransfer.setData("text/plain", JSON.stringify({
           uuid: row.dataset.participantUuid,
-          sourcePhase: row.closest("[data-pat-phase]")?.dataset.patPhase,
+          sourcePhase: row.closest("[data-pat-phase]")?.dataset.patPhase ?? "esperando",
           copy: event.ctrlKey
         }));
         event.dataTransfer.effectAllowed = "move";
         row.classList.add("is-dragging");
       });
       root.addEventListener("dragend", event => {
-        const row = event.target instanceof Element ? event.target.closest(".pat-combatant") : null;
+        const row = event.target instanceof Element
+          ? event.target.closest(".pat-combatant, .pat-stealth-waiting-item")
+          : null;
         if (row) row.draggable = row.dataset.patCanDrag === "true";
         root.querySelectorAll(".is-dragging, .is-drop-target").forEach(el => el.classList.remove("is-dragging", "is-drop-target"));
       });
@@ -4165,7 +4211,7 @@ export function registerTracker() {
         if (nativeCombat) {
           await saveNativeCombatMove(nativeCombat, payload.uuid, targetPhase, index);
         } else {
-          const scene = activeScene() ?? actionSceneForCombat(viewedCombatFor(this), true);
+          const scene = activeScene() ?? activeStealthScene() ?? actionSceneForCombat(viewedCombatFor(this), true);
           if (scene) await saveMove(scene, payload, targetPhase, index);
         }
       });
