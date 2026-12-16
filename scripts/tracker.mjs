@@ -1539,7 +1539,7 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
       const baseStyle = getComputedStyle(iconProbe);
       const content = iconStyle.content ?? "";
       const codepoint = content.match(/\\([0-9a-f]{1,6})/i)?.[1];
-      labelText = codepoint ? String.fromCodePoint(Number.parseInt(codepoint, 16)) : "\\uf071";
+      labelText = codepoint ? String.fromCodePoint(Number.parseInt(codepoint, 16)) : String.fromCharCode(0xf071);
       labelStyle = {
         fontFamily: iconStyle.fontFamily || "Font Awesome 6 Pro",
         fontSize: size * 0.74,
