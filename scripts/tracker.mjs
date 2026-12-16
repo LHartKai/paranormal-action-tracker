@@ -3108,7 +3108,7 @@ export function registerTracker() {
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
         ? null
-        : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene();
+        : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene() ?? activeStealthScene();
       const nativeCombat = selectedNativeCombat
         ?? (!scene ? nativeCombatForTracker(this) : null);
       const mirror = !nativeCombat
@@ -3122,7 +3122,9 @@ export function registerTracker() {
 
       let context;
       if (nativeCombat) {
-        context = prepareNativeCombatContext(nativeCombat);
+        context = trackerPresentationForCombat(nativeCombat) === "stealth"
+          ? prepareNativeStealthContext(nativeCombat)
+          : prepareNativeCombatContext(nativeCombat);
         this._patDisplayedCombat = nativeCombat;
         context.combatTabs = combatsForTracker(this).map((entry, index) => ({
           id: entry.id,
@@ -3131,10 +3133,12 @@ export function registerTracker() {
           title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
           mode: trackerPresentationForCombat(entry),
           presentation: trackerPresentationForCombat(entry),
-          isOP2: trackerPresentationForCombat(entry) === "op2"
+          isOP2: ["op2", "stealth"].includes(trackerPresentationForCombat(entry))
         }));
       } else if (scene) {
-        context = prepareContext(scene, mirror);
+        context = scene.system?.tipo === "furtividade"
+          ? prepareStealthActionSceneContext(scene, mirror)
+          : prepareContext(scene, mirror);
         this._patDisplayedCombat = mirror;
         context.combatTabs = combatsForTracker(this).map((entry, index) => ({
           id: entry.id,
@@ -4029,8 +4033,9 @@ export function registerTracker() {
 
   const sceneRenderFields = [
     "name", "system.ativa", "system.tipo", "system.rodada", "system.fase",
-    "system.participantes", "system.agiram",
-    `flags.${MODULE_ID}.phaseLayout`, `flags.${MODULE_ID}.participantStates`
+    "system.participantes", "system.agiram", "system.areaAtual",
+    `flags.${MODULE_ID}.phaseLayout`, `flags.${MODULE_ID}.participantStates`,
+    `flags.${MODULE_ID}.stealthTrackerLayout`, `flags.${MODULE_ID}.stealthWaitingThreshold`
   ];
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
@@ -4042,7 +4047,7 @@ export function registerTracker() {
         // previous implementation only scheduled below when the Scene was
         // still active, leaving the last completed encounter on screen.
         const tracker = ui?.combat;
-        if (!actor.system?.ativa || actor.system?.tipo !== "combate") {
+        if (!actor.system?.ativa || !["combate", "furtividade"].includes(actor.system?.tipo)) {
           clearEndedActionSceneSelection(tracker, actor);
         }
         scheduleTrackerRender(0);
@@ -4050,7 +4055,7 @@ export function registerTracker() {
         participantReferenceCache = null;
       }
 
-      const scene = activeScene();
+      const scene = activeScene() ?? activeStealthScene();
       if (scene?.uuid === actor.uuid && hasAnyChange(changes, sceneRenderFields)) {
         scheduleTrackerRender();
         const mirror = [...(game.combats ?? [])].find(candidate =>
