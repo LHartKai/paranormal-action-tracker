@@ -2208,3 +2208,74 @@
   width: 1.72rem;
   height: 1.72rem;
 }
+
+
+/* Match the stealth portrait to the regular combatant grid: no absolute offset. */
+.pat-combatant.is-stealth .pat-combatant-image {
+  position: static;
+  inset: auto;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: start;
+  transform: none;
+}
+
+/* Keep the warning in the acted column (same x-axis as the check), but align
+   it to the actor-name row using the same first-row grid sizing as combat. */
+.pat-combatant.is-stealth .pat-combatant-acted-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(2.75rem, auto) auto;
+  align-items: stretch;
+  justify-items: center;
+  align-self: stretch;
+  grid-row: 1 / span 2;
+}
+.pat-combatant.is-stealth .pat-stealth-acted-alert {
+  position: static;
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+  justify-self: center;
+  width: 1rem;
+  height: 1rem;
+  margin: 0 0 0.12rem;
+  transform: none;
+  z-index: 2;
+}
+.pat-combatant.is-stealth .pat-combatant-acted-control,
+.pat-combatant.is-stealth .pat-readonly-acted {
+  position: relative;
+  top: auto;
+  left: auto;
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: center;
+  transform: none;
+}
+
+/* Foundry's global button focus styles were drawing a large frame around +.
+   Keep the normal hit area, remove the outer focus/active box and use a small
+   inset indicator only for keyboard navigation. */
+.pat-combatant.is-stealth .pat-stealth-add,
+.pat-combatant.is-stealth .pat-stealth-add:hover,
+.pat-combatant.is-stealth .pat-stealth-add:active,
+.pat-combatant.is-stealth .pat-stealth-add:focus {
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent;
+  transform: none;
+}
+.pat-combatant.is-stealth .pat-stealth-add:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.pat-combatant.is-stealth .pat-stealth-add:focus-visible {
+  outline: 1px solid rgba(220, 213, 203, 0.72) !important;
+  outline-offset: -4px;
+  box-shadow: none !important;
+  border-radius: 2px;
+}
