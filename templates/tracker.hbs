@@ -1,5 +1,27 @@
 <div class="pat-round-scroll">
   {{#if hasScene}}
+    {{#if isStealth}}
+      <section class="pat-stealth-waiting" data-pat-drop-phase="esperando" data-pat-action="configure-waiting" aria-label="Faixa de espera">
+        {{#each waitingParticipants as |participant|}}
+          <div
+            class="pat-stealth-waiting-item"
+            data-pat-participant
+            data-pat-source="{{#if @root.isNativeCombat}}native-combat{{else}}action-scene{{/if}}"
+            data-pat-can-drag="{{participant.canDrag}}"
+            data-participant-uuid="{{participant.uuid}}"
+            data-actor-uuid="{{participant.actorUuid}}"
+            data-combatant-id="{{participant.combatantId}}"
+            {{#if participant.canDrag}}draggable="true" title="Arraste para uma fase"{{/if}}>
+            <img src="{{participant.img}}" alt="" draggable="false">
+            <span class="pat-stealth-waiting-conditions">
+              {{#each participant.visibleEffects as |effect|}}
+                <img src="{{effect.img}}" alt="" title="{{effect.name}}" loading="lazy">
+              {{/each}}
+            </span>
+          </div>
+        {{/each}}
+      </section>
+    {{/if}}
     {{#each phases as |phase|}}
       <section class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}" data-pat-drop-phase="{{phase.key}}">
         <div class="pat-phase-heading">
@@ -12,7 +34,7 @@
         <div class="pat-phase-list">
           {{#each phase.participants as |participant|}}
             <div
-              class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}}"
+              class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}} {{#if @root.isStealth}}is-stealth{{/if}} {{#if participant.isStealthNoHideout}}is-stealth-no-hideout{{/if}} {{#if participant.isStealthReady}}is-stealth-ready{{/if}}"
               data-pat-participant
               data-pat-source="{{#if @root.isNativeCombat}}native-combat{{else}}action-scene{{/if}}"
               data-pat-can-drag="{{participant.canDrag}}"
@@ -24,7 +46,7 @@
               <div class="pat-combatant-main">
                 <img class="pat-combatant-image" src="{{participant.img}}" alt="" draggable="false" loading="lazy" title="Abrir ficha de {{participant.name}}" aria-label="Abrir ficha de {{participant.name}}">
                 <span class="pat-combatant-info">
-                  <span class="pat-combatant-name">{{participant.name}}</span>
+                  <span class="pat-combatant-name">{{participant.name}}{{#if participant.isStealthNoHideout}} <i class="fa-solid fa-triangle-exclamation pat-stealth-name-alert" title="Ainda sem dados de esconderijo"></i>{{/if}}</span>
                   <span class="pat-combatant-status {{#if participant.statusDetail}}has-detail{{/if}}">{{participant.status}}{{#if participant.statusDetail}} · {{participant.statusDetail}}{{/if}}{{#if participant.isHidden}} · Oculto para jogadores{{/if}}</span>
                 </span>
                 <span class="pat-combatant-controls {{#unless participant.canControl}}pat-combatant-controls--readonly{{/unless}}">
@@ -98,6 +120,36 @@
                 {{/if}}
               </span>
             </div>
+
+              {{#if @root.isStealth}}
+                {{#if participant.isStealthAlly}}
+                  <div class="pat-stealth-bars" data-stealth-actor-uuid="{{participant.actorUuid}}">
+                    <div class="pat-stealth-bar pat-stealth-hideout-bar" aria-label="Dados de esconderijo">
+                      {{#if participant.stealthDataVisible}}
+                        {{#each participant.hideoutDice as |die|}}
+                          <button type="button" class="pat-stealth-die" data-pat-action="remove-stealth-die" data-stealth-actor-uuid="{{../../actorUuid}}" data-stealth-index="{{die.index}}" title="{{die.dado}}: {{die.valor}} — clique para remover">
+                            <span class="op2-dado op2-dado--{{die.dado}}" style="--op2-vermelho: {{die.playerColor}}"><span class="op2-dado__texto">{{die.valor}}</span></span>
+                          </button>
+                        {{/each}}
+                        {{#unless participant.hideoutDice.length}}
+                          <i class="fa-solid fa-triangle-exclamation pat-stealth-empty-alert" title="Sem dados de esconderijo"></i>
+                        {{/unless}}
+                      {{/if}}
+                      {{#if participant.canEditStealthData}}
+                        <button type="button" class="pat-stealth-add" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo">+</button>
+                      {{/if}}
+                    </div>
+                    <div class="pat-stealth-bar pat-stealth-advances-bar" aria-label="Avanços">
+                      {{#each participant.advanceSegments as |segment|}}
+                        <button type="button" class="pat-stealth-advance-segment" data-pat-action="add-stealth-advance" data-stealth-actor-uuid="{{../actorUuid}}" data-stealth-index="{{segment.index}}" title="Adicionar avanço" aria-label="Adicionar avanço"></button>
+                      {{/each}}
+                      {{#if participant.canEditStealthData}}
+                        <button type="button" class="pat-stealth-add" data-pat-action="add-stealth-advance" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Adicionar avanço" aria-label="Adicionar avanço">+</button>
+                      {{/if}}
+                    </div>
+                  </div>
+                {{/if}}
+              {{/if}}
           {{else}}
             <div class="pat-phase-empty">{{#if @root.isNativeCombat}}Nenhum combatente neste combate{{else}}Nenhum participante nesta fase{{/if}}</div>
           {{/each}}
