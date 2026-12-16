@@ -1457,28 +1457,103 @@
   flex: 0 0 1.55rem;
   object-fit: contain;
 }
-.pat-stealth-waiting-conditions {
+/* Compact conditions/effects strip with a readable hover/focus list. */
+.pat-stealth-waiting-status {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
+  min-width: 0;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 0.08rem;
-}
-.pat-stealth-waiting-conditions img {
-  width: 0.72rem;
-  height: 0.72rem;
-  flex: 0 0 0.72rem;
-  object-fit: contain;
-}
-.pat-stealth-waiting-condition {
-  display: inline-flex;
-  min-height: 1.25rem;
-  align-items: center;
-  padding: 0.05rem 0.24rem;
-  border: 1px solid rgba(194, 160, 112, 0.45);
+  padding: 0.08rem 0.1rem;
+  border: 1px solid transparent;
   border-radius: 2px;
-  background: rgba(119, 84, 44, 0.2);
+  color: var(--color-text-light-2, #ddd);
+  cursor: help;
+}
+.pat-stealth-waiting-status:hover,
+.pat-stealth-waiting-status:focus,
+.pat-stealth-waiting-status:focus-within {
+  z-index: 40;
+  border-color: var(--color-border-light-2, #655456);
+  background: rgba(0, 0, 0, 0.24);
+  outline: none;
+}
+.pat-stealth-waiting-status-icons {
+  display: inline-flex;
+  max-width: 5.5rem;
+  align-items: center;
+  gap: 0.12rem;
+  overflow: hidden;
+}
+.pat-stealth-waiting-status-icons img,
+.pat-stealth-waiting-status-icons i {
+  display: inline-grid;
+  width: 0.68rem;
+  height: 0.68rem;
+  flex: 0 0 0.68rem;
+  place-items: center;
+  object-fit: contain;
   color: var(--color-text-light-2, #ddd);
   font-size: 0.62rem;
-  line-height: 1.15;
+  line-height: 1;
+}
+.pat-stealth-waiting-status-popover {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 0.24rem);
+  left: 0;
+  display: none;
+  min-width: 9.5rem;
+  max-width: min(15rem, calc(100vw - 1rem));
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.42rem 0.5rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 3px;
+  background: var(--color-cool-5, #17151b);
+  color: var(--color-text-light-2, #ddd);
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.55);
+  font-size: 0.66rem;
+  line-height: 1.2;
+  white-space: normal;
+  pointer-events: none;
+}
+.pat-stealth-waiting-status:hover .pat-stealth-waiting-status-popover,
+.pat-stealth-waiting-status:focus .pat-stealth-waiting-status-popover,
+.pat-stealth-waiting-status:focus-within .pat-stealth-waiting-status-popover {
+  display: flex;
+}
+.pat-stealth-waiting-status-title {
+  padding-bottom: 0.22rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--color-text-light-4, #aaa);
+  font-size: 0.55rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.pat-stealth-waiting-status-entry {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.38rem;
+}
+.pat-stealth-waiting-status-entry img,
+.pat-stealth-waiting-status-entry i {
+  display: inline-grid;
+  width: 0.82rem;
+  height: 0.82rem;
+  flex: 0 0 0.82rem;
+  place-items: center;
+  object-fit: contain;
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.72rem;
+  line-height: 1;
+}
+.pat-stealth-waiting-status-entry > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .pat-combatant.is-stealth {
