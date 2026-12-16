@@ -787,8 +787,9 @@ export function registerCombatMirror() {
   // lists OP2 mirrors beside ordinary native encounters.
   // The Action Scene changes frequently; only represented fields schedule a sync.
   Hooks.once("ready", async () => {
-    installCombatRoundBridge();
-    installOP2RoundBridge();
+    // Do not wrap OP2 methods unless Foundry exposes both native round APIs.
+    // A partial bridge would let the Scene advance while its native clock stays behind.
+    if (installCombatRoundBridge()) installOP2RoundBridge();
     await syncCombatMirror();
   });
   // The Canvas Scene may not be ready during the initial ready hook. Re-sync
