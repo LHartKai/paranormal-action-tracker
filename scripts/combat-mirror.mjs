@@ -40,6 +40,8 @@ let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
 
 const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
+const MIRROR_END_TURN_GUARD = Symbol.for("paranormal-action-tracker.mirror-end-turn-guard");
+const MIRROR_START_TURN_GUARD = Symbol.for("paranormal-action-tracker.mirror-start-turn-guard");
 
 function installMirrorTurnEventGuard() {
   const prototype = globalThis.Combat?.prototype;
@@ -48,12 +50,31 @@ function installMirrorTurnEventGuard() {
     console.warn(MODULE_ID + " | Combat._manageTurnEvents indisponível; não foi possível isolar o ciclo de eventos do espelho OP2.");
     return false;
   }
+
+  // Foundry's lifecycle manager also invokes turn hooks during round changes.
+  // Explicitly suppress those two hooks on mirrors while retaining round hooks.
+  for (const [method, marker] of [
+    ["_onEndTurn", MIRROR_END_TURN_GUARD],
+    ["_onStartTurn", MIRROR_START_TURN_GUARD]
+  ]) {
+    const originalTurnMethod = prototype[method];
+    if (typeof originalTurnMethod !== "function" || originalTurnMethod[marker]) continue;
+    const guardedTurnMethod = function (...args) {
+      const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
+      if (source === "action-scene-mirror") return Promise.resolve();
+      return originalTurnMethod.apply(this, args);
+    };
+    Object.defineProperty(guardedTurnMethod, marker, { value: true });
+    Object.defineProperty(guardedTurnMethod, "original", { value: originalTurnMethod });
+    prototype[method] = guardedTurnMethod;
+  }
+
   if (original[MIRROR_TURN_EVENT_GUARD]) return true;
   const guarded = function (...args) {
     const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
     // OP2 resolves actions simultaneously by phase, not by native Combat turns.
-    // Let Foundry process lifecycle events only when the mirror's actual round
-    // changed; changes to its placeholder turn must remain lifecycle-silent.
+    // Let Foundry process round events only when the native round actually
+    // changed. The dedicated wrappers above suppress individual turn events.
     const previousRound = Number(this.previous?.round);
     const currentRound = Number(this.round);
     const roundChanged = Number.isFinite(previousRound)
@@ -65,7 +86,7 @@ function installMirrorTurnEventGuard() {
   Object.defineProperty(guarded, MIRROR_TURN_EVENT_GUARD, { value: true });
   Object.defineProperty(guarded, "original", { value: original });
   prototype._manageTurnEvents = guarded;
-  console.info(MODULE_ID + " | eventos de turno nativos isolados para o Combat espelhado OP2.");
+  console.info(MODULE_ID + " | eventos de rodada nativos preservados e eventos de turno isolados no Combat espelhado OP2.");
   return true;
 }
 
