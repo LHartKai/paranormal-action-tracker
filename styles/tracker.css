@@ -2224,36 +2224,34 @@
 /* Keep the warning in the acted column (same x-axis as the check), but align
    it to the actor-name row using the same first-row grid sizing as combat. */
 .pat-combatant.is-stealth .pat-combatant-acted-area {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(2.75rem, auto) auto;
-  align-items: stretch;
-  justify-items: center;
-  align-self: stretch;
+  position: relative;
+  display: block;
   grid-row: 1 / span 2;
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 2rem;
+  padding: 0;
 }
+/* The alert is centered in the first grid row (the actor-name row), while the
+   check is centered against the full card. These are separate absolute anchors
+   inside the same right-hand action column, so they cannot overlap. */
 .pat-combatant.is-stealth .pat-stealth-acted-alert {
-  position: static;
-  grid-column: 1;
-  grid-row: 1;
-  align-self: end;
-  justify-self: center;
+  position: absolute;
+  top: 1.375rem;
+  left: 50%;
   width: 1rem;
   height: 1rem;
-  margin: 0 0 0.12rem;
-  transform: none;
+  margin: 0;
+  transform: translate(-50%, -50%);
   z-index: 2;
 }
 .pat-combatant.is-stealth .pat-combatant-acted-control,
 .pat-combatant.is-stealth .pat-readonly-acted {
-  position: relative;
-  top: auto;
-  left: auto;
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  align-self: center;
-  justify-self: center;
-  transform: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  transform: translate(-50%, -50%);
 }
 
 /* Foundry's global button focus styles were drawing a large frame around +.
