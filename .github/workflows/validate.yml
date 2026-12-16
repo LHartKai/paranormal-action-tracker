@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - new-trackers
+      - "fix-*"
   pull_request:
     branches:
       - main
