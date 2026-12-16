@@ -2210,15 +2210,17 @@
 }
 
 
-/* Match the stealth portrait to the regular combatant grid: no absolute offset. */
+/* Keep the combat tracker portrait's exact horizontal anchor, but center it
+   vertically against the full stealth card (including the lower data bars). */
 .pat-combatant.is-stealth .pat-combatant-image {
-  position: static;
-  inset: auto;
+  position: absolute;
+  left: 0.42rem;
+  top: 50%;
   grid-column: 1;
   grid-row: 1 / span 2;
   align-self: center;
   justify-self: start;
-  transform: none;
+  transform: translateY(-50%);
 }
 
 /* Keep the warning in the acted column (same x-axis as the check), but align
