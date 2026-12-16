@@ -1,7 +1,7 @@
 <div class="pat-round-scroll">
   {{#if hasScene}}
     {{#if isStealth}}
-      <section class="pat-stealth-waiting" data-pat-drop-phase="esperando" data-pat-action="configure-waiting" aria-label="Faixa de espera">
+      <section class="pat-stealth-waiting" data-pat-drop-phase="esperando" aria-label="Faixa de espera">
         {{#each waitingParticipants as |participant|}}
           <div
             class="pat-stealth-waiting-item"
@@ -41,6 +41,16 @@
             {{/if}}
           </div>
         {{/each}}
+        {{#if @root.canControl}}
+          <button
+            type="button"
+            class="pat-stealth-waiting-configure"
+            data-pat-action="configure-waiting"
+            title="Configurar quantidade de avanços para Esperando"
+            aria-label="Configurar quantidade de avanços para Esperando">
+            <i class="fa-solid fa-gear"></i>
+          </button>
+        {{/if}}
       </section>
     {{/if}}
     {{#each phases as |phase|}}
