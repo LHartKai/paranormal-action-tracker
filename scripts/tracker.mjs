@@ -1552,7 +1552,7 @@ function stealthParticipantRow({
     combatantId,
     name: actor.name ?? "Participante",
     img: img || actor.prototypeToken?.texture?.src || actor.img || "icons/svg/mystery-man.svg",
-    status: isDefeated ? "Derrotado" : isActed ? "Já agiu" : "Aguardando",
+    status: !started ? "" : isDefeated ? "Derrotado" : isActed ? "Já agiu" : "Aguardando",
     statusDetail: "",
     isActed,
     isHidden,
