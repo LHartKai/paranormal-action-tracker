@@ -11,7 +11,7 @@
             data-participant-uuid="{{participant.uuid}}"
             data-actor-uuid="{{participant.actorUuid}}"
             data-combatant-id="{{participant.combatantId}}"
-            {{#if participant.canDrag}}draggable="true" title="Arraste para uma fase"{{/if}}>
+            {{#if participant.canDrag}}draggable="true"{{/if}}>
             <img src="{{participant.img}}" alt="" draggable="false">
             {{#if participant.waitingStatusItems.length}}
               <span class="pat-stealth-waiting-status" tabindex="0" role="group" aria-label="Ver condições e efeitos">
