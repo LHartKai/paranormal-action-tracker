@@ -145,8 +145,8 @@
 .pat-phase-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 0 0.55rem 0.35rem;
+  gap: 0.28rem;
+  padding: 0.35rem 0.65rem 0.45rem;
 }
 .pat-phase + .pat-phase { margin-top: 0.4rem; }
 .pat-combatant {
@@ -1733,17 +1733,27 @@
   height: 1.48rem;
   flex: 0 0 1.48rem;
   place-items: center;
+  align-items: center;
+  padding: 0;
   font-size: 0.78rem;
   line-height: 1;
+  text-align: center;
 }
 .pat-stealth-prep-result .op2-dado__texto {
-  display: block;
+  display: flex;
   width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
   margin: 0;
   padding: 0;
   font-size: inherit;
   line-height: 1;
   text-align: center;
+}
+.pat-stealth-prep-result.op2-dado--d4 {
+  align-items: center;
+  padding-bottom: 0;
 }
 .pat-stealth-advance-segment {
   width: 0.52rem;
