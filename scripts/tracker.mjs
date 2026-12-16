@@ -3368,6 +3368,7 @@ export function registerTracker() {
       tracker._patDisplayedCombat = targetCombat;
       tracker._patCombatForPartsRender = targetCombat;
       await tracker.render({ force: true });
+      refreshStealthTokenOverlays();
       refreshFoundryNativeTurnMarkers(targetCombat);
       return;
     }
@@ -3383,6 +3384,7 @@ export function registerTracker() {
     tracker._patDisplayedCombat = targetCombat;
     tracker._patCombatForPartsRender = tracker._patDisplayedCombat;
     await tracker.render({ force: true });
+    refreshStealthTokenOverlays();
     if (targetCombat) refreshActivePhaseTurnMarkers(targetCombat);
   }
 
@@ -4160,6 +4162,7 @@ export function registerTracker() {
             this._patCombatForPartsRender = nextCombat;
             this._patDisplayedCombat = nextCombat;
             await this.render({ force: true });
+            refreshStealthTokenOverlays();
             if (["op2", "stealth"].includes(nextMode)) refreshActivePhaseTurnMarkers(nextCombat);
             else refreshFoundryNativeTurnMarkers(nextCombat);
           } catch (error) {
@@ -4531,6 +4534,7 @@ export function registerTracker() {
         if (!actor.system?.ativa || !["combate", "furtividade"].includes(actor.system?.tipo)) {
           clearEndedActionSceneSelection(tracker, actor);
         }
+        refreshStealthTokenOverlays();
         scheduleTrackerRender(0);
       } else if (hasAnyChange(changes, ["system.participantes"])) {
         participantReferenceCache = null;
@@ -4564,8 +4568,9 @@ export function registerTracker() {
     );
     if (!sceneParticipant && !nativeStealthParticipant) return;
     if (!relevantParticipantActorUpdate(changes)) return;
+    refreshStealthTokenOverlays(actor);
     scheduleTrackerRender();
-    if (hasAnyChange(changes, ["system.estado.furtividade.avancos"])) {
+    if (hasAnyChange(changes, ["system.estado.furtividade.avancos"]))
       void moveStealthActorToWaiting(actor);
     }
     if (hasAnyChange(changes, ["system.estado.furtividade.esperando"])) {
@@ -4640,8 +4645,16 @@ export function registerTracker() {
     }
   });
 
+  Hooks.on("drawToken", token => renderStealthTokenOverlay(token));
+  Hooks.on("refreshToken", token => {
+    if (token?.[STEALTH_TOKEN_OVERLAY_KEY]) refreshStealthTokenOverlayPosition(token);
+    else renderStealthTokenOverlay(token);
+  });
+  Hooks.on("destroyToken", token => removeStealthTokenOverlay(token));
+
   Hooks.on("canvasReady", () => {
     queueCanvasTokenVisualReconciliation(canvas?.scene?.id);
+    refreshStealthTokenOverlays();
   });
 
   Hooks.on("renderApplicationV2", addActorFolderImageSetting);
@@ -4662,6 +4675,7 @@ export function registerTracker() {
     ) {
       ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.clear();
       combatForPartsRender = null;
+      refreshStealthTokenOverlays();
       scheduleTrackerRender(0);
     }
   });
