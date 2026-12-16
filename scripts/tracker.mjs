@@ -1791,8 +1791,7 @@ async function synchronizeStealthWaitingState(actor) {
     const stored = scene.getFlag?.(MODULE_ID, "stealthTrackerLayout") ?? {};
     const savedWaiting = Array.isArray(stored.waiting) && stored.waiting.includes(actor.uuid);
     const layout = stealthSceneLayout(scene);
-    const inWaiting = layout.waiting.includes(actor.uuid);
-    if (desiredWaiting && !inWaiting) {
+    if (desiredWaiting && !savedWaiting) {
       await saveStealthSceneMove(scene, actor.uuid, "esperando", layout.waiting.length);
     } else if (!desiredWaiting && savedWaiting) {
       await saveStealthSceneMove(scene, actor.uuid, "aliados", layout.phases.aliados.length);
@@ -1808,8 +1807,7 @@ async function synchronizeStealthWaitingState(actor) {
     if (!combatant) return;
     const savedWaiting = Array.isArray(stored.waiting) && stored.waiting.includes(combatant.id);
     const layout = stealthNativeLayout(combat);
-    const inWaiting = layout.waiting.includes(combatant.id);
-    if (desiredWaiting && !inWaiting) {
+    if (desiredWaiting && !savedWaiting) {
       await saveStealthNativeMove(combat, combatant.id, "esperando", layout.waiting.length);
     } else if (!desiredWaiting && savedWaiting) {
       await saveStealthNativeMove(combat, combatant.id, "aliados", layout.phases.aliados.length);
