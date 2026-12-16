@@ -4928,7 +4928,7 @@ export function registerTracker() {
           label: game.i18n.localize(localizationKey),
           icon: action === "clear" ? "fa-solid fa-eraser" : "fa-solid fa-dice",
           group: "paranormal-action-tracker",
-          visible: target => contextActionVisible(action, target, true),
+          visible: target => Boolean(trackerModeForRow(target)) && contextActionVisible(action, target, true),
           onClick: (event, target) => runContextAction(action, event, target)
         });
       }
