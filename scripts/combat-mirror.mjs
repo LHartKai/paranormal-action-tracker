@@ -470,6 +470,9 @@ async function endActionSceneForDeletedMirror(combat) {
 
   const sceneUuid = combat.getFlag(MODULE_ID, "sourceSceneUuid");
   if (!sceneUuid) return;
+  if (combat.getFlag(MODULE_ID, "activeEffectLifecycleStarted") !== false) {
+    await refreshMirrorActiveEffects(combat, "combatEnd");
+  }
   let scene;
   try { scene = fromUuidSync(sceneUuid); }
   catch (error) {
