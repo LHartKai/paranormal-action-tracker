@@ -4818,84 +4818,120 @@ export function registerTracker() {
         .trim()
         .toLocaleLowerCase()
         .normalize("NFD")
-        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[\u0300-\u036f]/g, "")
         .replace(/[^a-z0-9]/g, "");
       const clearInitiativeLabels = new Set([
         normalizeContextLabel(game.i18n.localize("COMBAT.ClearInitiative")),
+        normalizeContextLabel("COMBAT.ClearInitiative"),
         "clearinitiative",
         "limpariniciativa"
       ]);
       const rerollInitiativeLabels = new Set([
         normalizeContextLabel(game.i18n.localize("COMBAT.RerollInitiative")),
+        normalizeContextLabel("COMBAT.RerollInitiative"),
         "rerollinitiative",
-        "rolarnovamenteainiciativa"
+        "rolarnovamenteainiciativa",
+        "rerolariniciativa"
       ]);
-      const nativeEntries = entries.map(entry => {
-        const normalizedLabel = normalizeContextLabel(entry?.label);
-        const action = clearInitiativeLabels.has(normalizedLabel)
-          ? "clear"
-          : rerollInitiativeLabels.has(normalizedLabel)
-            ? "reroll"
-            : null;
-        if (!action) return entry;
+      const contextActionForEntry = entry => {
+        const label = normalizeContextLabel(entry?.label);
+        if (clearInitiativeLabels.has(label) || label.endsWith("clearinitiative") || label.endsWith("limpariniciativa")) {
+          return "clear";
+        }
+        if (rerollInitiativeLabels.has(label) || label.endsWith("rerollinitiative") || label.endsWith("rolarnovamenteainiciativa")) {
+          return "reroll";
+        }
+        return null;
+      };
+      const contextActionVisible = (action, target, originalVisible) => {
+        const mode = trackerModeForRow(target);
+        if (!mode) {
+          return typeof originalVisible === "function"
+            ? Boolean(originalVisible.call(tracker, target))
+            : originalVisible !== false;
+        }
 
-        return {
+        const actor = actorForContextRow(target);
+        if (action === "reroll") {
+          return mode === "furtividade" &&
+            ["personagem", "npc"].includes(actor?.type) &&
+            Boolean(isGM() || actor.isOwner);
+        }
+        if (mode === "combate") {
+          return Boolean(isGM() && (currentUuid(target) || contextCombatantId(target) || nativeCombatantId(target)));
+        }
+        if (mode === "perseguicao") {
+          return Boolean(actor?.system?.estado?.perseguicao && (isGM() || actor.isOwner));
+        }
+        return mode === "furtividade" &&
+          ["personagem", "npc"].includes(actor?.type) &&
+          Boolean(isGM() || actor.isOwner);
+      };
+      const runContextAction = async (action, event, target, originalEntry = null) => {
+        const mode = trackerModeForRow(target);
+        if (!mode) return originalEntry?.onClick?.call(tracker, event, target);
+
+        const actor = actorForContextRow(target);
+        if (action === "reroll") {
+          if (mode !== "furtividade" ||
+              !["personagem", "npc"].includes(actor?.type) ||
+              (!isGM() && !actor.isOwner)) return;
+          return rollStealthHideout(actor);
+        }
+
+        if (mode === "combate") {
+          if (!isGM()) return;
+          return moveCombatantToGeneral(target);
+        }
+        if (mode === "perseguicao") {
+          if (!actor?.system?.estado?.perseguicao || (!isGM() && !actor.isOwner)) return;
+          return clearPursuitProgress(actor);
+        }
+        if (mode === "furtividade") {
+          if (!["personagem", "npc"].includes(actor?.type) ||
+              (!isGM() && !actor.isOwner)) return;
+          await updateStealthActor(actor, {
+            "system.estado.furtividade.esconderijo": [],
+            "system.estado.furtividade.testou": false
+          });
+          ui.notifications.info("Dados de esconderijo de " + actor.name + " removidos.");
+        }
+      };
+
+      const nativeEntries = [];
+      const recognizedActions = new Set();
+      for (const entry of entries) {
+        const action = contextActionForEntry(entry);
+        if (!action) {
+          nativeEntries.push(entry);
+          continue;
+        }
+        // Keep a single menu item for each action, even if a system/module
+        // contributes both a localized label and its localization key.
+        if (recognizedActions.has(action)) continue;
+        recognizedActions.add(action);
+        nativeEntries.push({
           ...entry,
-          visible: target => {
-            const mode = trackerModeForRow(target);
-            if (!mode) {
-              const originalVisible = entry.visible;
-              return typeof originalVisible === "function"
-                ? Boolean(originalVisible.call(tracker, target))
-                : originalVisible !== false;
-            }
+          visible: target => contextActionVisible(action, target, entry.visible),
+          onClick: (event, target) => runContextAction(action, event, target, entry)
+        });
+      }
 
-            const actor = actorForContextRow(target);
-            if (action === "reroll") {
-              return mode === "furtividade" &&
-                ["personagem", "npc"].includes(actor?.type) &&
-                Boolean(isGM() || actor.isOwner);
-            }
-            if (mode === "combate") return Boolean(isGM());
-            if (mode === "perseguicao") {
-              return Boolean(actor?.system?.estado?.perseguicao && (isGM() || actor.isOwner));
-            }
-            return mode === "furtividade" &&
-              ["personagem", "npc"].includes(actor?.type) &&
-              Boolean(isGM() || actor.isOwner);
-          },
-          onClick: async (event, target) => {
-            const mode = trackerModeForRow(target);
-            if (!mode) return entry.onClick?.(event, target);
-
-            const actor = actorForContextRow(target);
-            if (action === "reroll") {
-              if (mode !== "furtividade" ||
-                  !["personagem", "npc"].includes(actor?.type) ||
-                  (!isGM() && !actor.isOwner)) return;
-              return rollStealthHideout(actor);
-            }
-
-            if (mode === "combate") {
-              if (!isGM()) return;
-              return moveCombatantToGeneral(target);
-            }
-            if (mode === "perseguicao") {
-              if (!actor?.system?.estado?.perseguicao || (!isGM() && !actor.isOwner)) return;
-              return clearPursuitProgress(actor);
-            }
-            if (mode === "furtividade") {
-              if (!["personagem", "npc"].includes(actor?.type) ||
-                  (!isGM() && !actor.isOwner)) return;
-              await updateStealthActor(actor, {
-                "system.estado.furtividade.esconderijo": [],
-                "system.estado.furtividade.testou": false
-              });
-              ui.notifications.info("Dados de esconderijo de " + actor.name + " removidos.");
-            }
-          }
-        };
-      });
+      // Some Foundry/system versions expose the localization key as label,
+      // while others provide the already localized text. If neither native
+      // entry was recognized, add our own action instead of silently falling
+      // back to Foundry's initiative behavior.
+      for (const action of ["clear", "reroll"]) {
+        if (recognizedActions.has(action)) continue;
+        const localizationKey = action === "clear" ? "COMBAT.ClearInitiative" : "COMBAT.RerollInitiative";
+        nativeEntries.push({
+          label: game.i18n.localize(localizationKey),
+          icon: action === "clear" ? "fa-solid fa-eraser" : "fa-solid fa-dice",
+          group: "paranormal-action-tracker",
+          visible: target => contextActionVisible(action, target, true),
+          onClick: (event, target) => runContextAction(action, event, target)
+        });
+      }
 
       return [
         ...nativeEntries,
