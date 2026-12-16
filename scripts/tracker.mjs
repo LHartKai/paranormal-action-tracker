@@ -4560,7 +4560,7 @@ export function registerTracker() {
         const row = target?.closest(".pat-combatant[data-pat-participant], .pat-stealth-waiting-item[data-pat-participant]");
         if (!row) return;
         const excluded = target.closest(
-          ".pat-combatant-image, button, a, input, summary, .pat-effects-overflow"
+          ".pat-combatant-image, button, a, input, summary, .pat-effects-overflow, .pat-stealth-waiting-status"
         );
         row.draggable = row.dataset.patCanDrag === "true" && !excluded;
       }, true);
