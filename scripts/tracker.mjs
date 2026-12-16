@@ -554,6 +554,32 @@ function getParticipantState(scene, uuid, actor, allStates = null) {
   };
 }
 
+function stealthActorIsDefeated(actor) {
+  if (!actor) return false;
+  if (actorHasDefeatedStatus(actor)) return true;
+
+  const scene = activeStealthScene();
+  if (scene && (scene.system.participantes ?? []).includes(actor.uuid)) {
+    return getParticipantState(scene, actor.uuid, actor).defeated;
+  }
+
+  const candidates = [
+    ui?.combat?._patDisplayedCombat,
+    ui?.combat?.viewed,
+    game?.combats?.viewed,
+    game?.combat,
+    ui?.combat?._patCombatForPartsRender
+  ];
+  const combat = candidates.find(candidate =>
+    isSelectableTrackerCombat(candidate) &&
+    trackerPresentationForCombat(candidate) === "stealth"
+  ) ?? null;
+  return Boolean(combat && nativeCombatantOrder(combat).some(combatant =>
+    combatant.defeated &&
+    actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+  ));
+}
+
 function getParticipantCanvasToken(uuid) {
   let document;
   try { document = fromUuidSync(uuid); }
@@ -1323,7 +1349,7 @@ function tokenBelongsToStealthEncounter(token) {
     isSelectableTrackerCombat(candidate) &&
     trackerPresentationForCombat(candidate) === "stealth"
   ) ?? null;
-  if (!combat) return false;
+  if (!combat?.started) return false;
   return nativeCombatantOrder(combat).some(combatant =>
     actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
   );
@@ -1406,6 +1432,7 @@ function renderStealthTokenOverlay(token) {
   const actor = token?.actor ?? null;
   if (!actor || !tokenBelongsToStealthEncounter(token) || !canViewStealthHideout(actor)) return;
   const { hideout } = stealthActorProgress(actor);
+  if (!hideout.length && stealthActorIsDefeated(actor)) return;
   const canEdit = Boolean(game.user?.isGM || actor.isOwner);
   const ownerColor = stealthPlayerColor(actor);
   const overlay = new PIXI.Container();
@@ -1494,7 +1521,8 @@ function sortStealthRows(rows) {
 
 function stealthParticipantRow({
   actor, uuid, combatantId = "", img = "", isHidden = false, isDefeated = false,
-  isActed = false, phaseKey = "aliados", waiting = false, order = 0, threshold = 0
+  isActed = false, phaseKey = "aliados", waiting = false, order = 0, threshold = 0,
+  started = true
 }) {
   if (!actor) return null;
   const { state, hideout, advances, diceSum } = stealthActorProgress(actor);
@@ -1507,7 +1535,7 @@ function stealthParticipantRow({
     playerColor
   })) : [];
   const isStealthAlly = actor.type === "personagem" && phaseKey === "aliados" && !waiting;
-  const isReady = Boolean(threshold && advances >= threshold && !waiting && isStealthAlly);
+  const isReady = Boolean(started && !isDefeated && threshold && advances >= threshold && !waiting && isStealthAlly);
   return {
     uuid,
     actorUuid: actor.uuid,
@@ -1525,14 +1553,14 @@ function stealthParticipantRow({
     canDrag: Boolean(game.user?.isGM),
     canControl: Boolean(game.user?.isGM),
     canEditStealthData: Boolean(actor.type === "personagem" && (game.user?.isGM || actor.isOwner)),
-    canRollStealthHideout: Boolean(isStealthAlly && (game.user?.isGM || actor.isOwner)),
+    canRollStealthHideout: Boolean(isStealthAlly && !isDefeated && (game.user?.isGM || actor.isOwner)),
     isStealthAlly,
-    isStealthNoHideout: Boolean(isStealthAlly && canViewData && hideout.length === 0),
+    isStealthNoHideout: Boolean(started && !isDefeated && isStealthAlly && canViewData && hideout.length === 0),
     isStealthReady: isReady,
     stealthDataVisible: canViewData,
     hideoutDice,
-    advanceSegments: Array.from({ length: Math.min(advances, 60) }, (_value, index) => ({ index })),
-    advances,
+    advanceSegments: started ? Array.from({ length: Math.min(advances, 60) }, (_value, index) => ({ index })) : [],
+    advances: started ? advances : 0,
     hideoutSum: canViewData ? diceSum : 0,
     playerColor,
     isWaiting: waiting,
@@ -1576,7 +1604,8 @@ function prepareStealthActionSceneContext(scene, combat) {
       phaseKey,
       waiting,
       order: index,
-      threshold: stealthHideoutThreshold(scene, null)
+      threshold: stealthHideoutThreshold(scene, null),
+      started: Boolean(scene.system.ativa)
     });
   };
   const phases = STEALTH_PHASES.map(phase => {
@@ -1599,6 +1628,7 @@ function prepareStealthActionSceneContext(scene, combat) {
     hasScene: true,
     isStealth: true,
     isNativeCombat: false,
+    isStealthStarted: Boolean(scene.system.ativa),
     isCombatStarted: Boolean(scene.system.ativa),
     canControl: Boolean(game.user?.isGM),
     sceneName: scene.name,
@@ -1644,7 +1674,8 @@ function prepareNativeStealthContext(combat) {
       phaseKey,
       waiting,
       order: index,
-      threshold: stealthHideoutThreshold(null, combat)
+      threshold: stealthHideoutThreshold(null, combat),
+      started: Boolean(combat?.started)
     });
   };
   const phases = STEALTH_PHASES.map(phase => {
@@ -1667,6 +1698,7 @@ function prepareNativeStealthContext(combat) {
     isStealth: true,
     isNativeCombat: true,
     isNativeStarted: Boolean(combat?.started),
+    isStealthStarted: Boolean(combat?.started),
     isCombatStarted: Boolean(combat?.started),
     canControl: Boolean(game.user?.isGM),
     sceneName: combat?.name ?? "Furtividade",
@@ -1912,7 +1944,7 @@ async function removeStealthHideoutDie(actor, index) {
 }
 
 async function addManualStealthHideoutDie(actor) {
-  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  if (!actor || stealthActorIsDefeated(actor) || (!game.user?.isGM && !actor.isOwner)) return;
   await ensureStealthActorState(actor);
   const result = await foundry.applications.api.DialogV2.prompt({
     window: { title: "Adicionar dado de esconderijo" },
@@ -2015,7 +2047,7 @@ async function applyChatHideoutRoll(actor, roll) {
 }
 
 async function rollStealthHideout(actor) {
-  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  if (!actor || stealthActorIsDefeated(actor) || (!game.user?.isGM && !actor.isOwner)) return;
   await ensureStealthActorState(actor);
   const systemRoll = game.op2?.vigilia?.testeDeEsconderijo;
   if (typeof systemRoll !== "function") {
@@ -4537,20 +4569,25 @@ export function registerTracker() {
         if (manualDieButton) {
           event.preventDefault();
           event.stopPropagation();
+          event.stopImmediatePropagation?.();
           const actorUuid = manualDieButton.dataset.stealthActorUuid;
-          const actor = actorUuid ? resolveActor(actorUuid, activeStealthScene()) : null;
+          const actorDocument = actorUuid ? fromUuidSync(actorUuid) : null;
+          const actor = actorDocument?.actor ?? actorDocument ?? null;
           if (actor) await addManualStealthHideoutDie(actor);
           return;
         }
-        const advanceSegment = target?.closest(".pat-stealth-advance-segment");
-        if (advanceSegment) {
+        const advancesBar = target?.closest(".pat-stealth-advances-bar");
+        if (advancesBar) {
           event.preventDefault();
           event.stopPropagation();
-          const actorUuid = advanceSegment.dataset.stealthActorUuid;
-          const actor = actorUuid ? resolveActor(actorUuid, activeStealthScene()) : null;
+          event.stopImmediatePropagation?.();
+          const actorUuid = advancesBar.dataset.stealthActorUuid
+            ?? advancesBar.closest(".pat-stealth-bars")?.dataset.stealthActorUuid;
+          const actorDocument = actorUuid ? fromUuidSync(actorUuid) : null;
+          const actor = actorDocument?.actor ?? actorDocument ?? null;
           if (actor) await removeStealthAdvance(actor);
         }
-      });
+      }, true);
 
       root.addEventListener("pointerover", event => {
         const row = event.target instanceof Element
