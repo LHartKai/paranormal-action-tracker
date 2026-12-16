@@ -2657,45 +2657,31 @@ async function rollStealthHideoutForNpc(actor, { rapido = false } = {}) {
   return dados;
 }
 
-function markStealthHideoutCardDiceAsAlreadyAnimated(message, data, actor) {
+function markStealthHideoutCardDiceAsAlreadyAnimated(message, data) {
   const source = data && typeof data === "object" ? data : message?._source;
-  if (!source) return false;
+  if (!source) return;
 
   const flags = source.flags ?? message?.flags ?? {};
-  if (flags[SYSTEM_ID]?.tipo !== "vigilia") return false;
-
-  const speaker = source.speaker ?? message?.speaker ?? {};
-  if (speaker.actor !== actor?.id) return false;
+  if (flags[SYSTEM_ID]?.tipo !== "vigilia") return;
 
   const content = String(source.content ?? message?.content ?? "");
   const title = game.i18n.localize("OP2.Furtividade.Teste");
-  if (!content.includes("op2-card") || !content.includes(title)) return false;
+  if (!content.includes("op2-card") || !content.includes(title)) return;
 
-  // The OP2 system already animated this Roll through dice3d.showForRoll().
-  // Prevent Dice So Nice from replaying the same Roll when the follow-up
-  // Vigília card is created in chat (the system's generic card helper omits
-  // the skip flag that its normal test-message helper sets).
+  // The system animates every hideout test through dice3d.showForRoll() before
+  // publishing its Vigília card. This global pre-create hook also covers tests
+  // initiated from the Actor sheet or other system actions, not just this tracker.
+  // The card contains the same Roll, so Dice So Nice must not replay it.
+  if (!Array.isArray(source.rolls) || !source.rolls.length) return;
+
   source.flags ??= {};
   source.flags["dice-so-nice"] = {
     ...(source.flags["dice-so-nice"] ?? flags["dice-so-nice"] ?? {}),
     skip: true
   };
-  return true;
 }
 
-async function rollSystemStealthHideoutWithoutDuplicateAnimation(actor, systemRoll, rapido) {
-  const skipDuplicateAnimation = (message, data) => {
-    if (!markStealthHideoutCardDiceAsAlreadyAnimated(message, data, actor)) return;
-    Hooks.off("preCreateChatMessage", skipDuplicateAnimation);
-  };
-
-  Hooks.on("preCreateChatMessage", skipDuplicateAnimation);
-  try {
-    return await systemRoll(actor, { rapido });
-  } finally {
-    Hooks.off("preCreateChatMessage", skipDuplicateAnimation);
-  }
-}
+Hooks.on("preCreateChatMessage", markStealthHideoutCardDiceAsAlreadyAnimated);
 
 async function rollStealthHideout(actor, { rapido = false } = {}) {
   if (!actor || stealthActorIsDefeated(actor) || (!game.user?.isGM && !actor.isOwner)) return;
@@ -2738,7 +2724,7 @@ async function rollStealthHideout(actor, { rapido = false } = {}) {
 
   if (!rapido) chatRoot?.addEventListener("click", captureChatRoll, true);
   try {
-    const result = await rollSystemStealthHideoutWithoutDuplicateAnimation(actor, systemRoll, rapido);
+    const result = await systemRoll(actor, { rapido });
     if (!rapido && selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
     return result;
   } finally {
