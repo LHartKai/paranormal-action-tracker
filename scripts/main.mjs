@@ -33,7 +33,7 @@ Hooks.once("init", () => {
       name,
       hint: "Fase inicial para Tokens com esta disposição quando não há uma Cena de Ação de Furtividade ativa.",
       scope: "world",
-      config: true,
+      config: false,
       type: String,
       default: fallback,
       choices: dispositionChoices
@@ -44,7 +44,7 @@ Hooks.once("init", () => {
     name: "Ordenação dos participantes",
     hint: "Escolhe a ordem dos participantes nas fases Aliados e Inimigos.",
     scope: "world",
-    config: true,
+    config: false,
     type: String,
     default: "alphabetical",
     choices: {
@@ -58,7 +58,7 @@ Hooks.once("init", () => {
     name: "Visibilidade dos dados de esconderijo",
     hint: "Define quais dados de esconderijo ficam visíveis para os jogadores. O Mestre sempre vê todos.",
     scope: "world",
-    config: true,
+    config: false,
     type: String,
     default: "all",
     choices: {
