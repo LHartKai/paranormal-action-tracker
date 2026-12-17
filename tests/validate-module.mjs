@@ -8,6 +8,7 @@ const header = read("templates/header.hbs");
 const footer = read("templates/footer.hbs");
 const stateStore = read("scripts/participant-states.mjs");
 const main = read("scripts/main.mjs");
+const settingsUi = read("scripts/settings-ui.mjs");
 const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
@@ -49,7 +50,7 @@ const checks = [
   [tracker.includes("function refreshEffectOverflow(root)") && tracker.includes("new ResizeObserver") && tracker.includes("refreshEffectOverflow(this.element)"), "effect overflow recalculates after rendering and when the tracker width changes"],
   [css.includes("grid-template-columns: minmax(0, 1fr) auto;") && css.includes(".pat-combatant-controls {\n  display: flex;\n  width: 100%;") && css.includes(".pat-combatant-effects-area {") && css.includes("flex: 1 1 auto;\n  align-items: center;\n  justify-content: flex-end;") && css.includes("flex-direction: row-reverse;") && !css.includes("max-width: 7rem;"), "condition icons share the hide/defeat/ping row, fill right-to-left, and keep +N at the far right"],
 
-  [main.includes('game.settings.register(MODULE_ID, "actorFolderImages"') && main.includes('default: true') && main.includes('scope: "world"'), "Actor folder image preference is a world setting enabled by default"],
+  [main.includes('game.settings.register(MODULE_ID, "actorFolderImages"') && main.includes('default: true') && main.includes('scope: "world"') && main.includes('config: true'), "Actor folder image preference is a world setting enabled by default"],
   [tracker.includes("async function actorFolderImageForActor(actor)") && tracker.includes("async function actorFolderImageForCombatant(combatant)") && tracker.includes('game.settings.get(MODULE_ID, "actorFolderImages") !== false'), "the displayed image resolves from the represented world Actor and remains toggleable"],
   [tracker.includes('const ACTOR_TOKEN_PORTRAITS_ID = "actor-token-portraits"') && tracker.includes('game.modules?.get(ACTOR_TOKEN_PORTRAITS_ID)?.active === true') && tracker.includes('actorTokenPortraitSetting("useDefaultRender", false)'), "Actor Token Portraits integration is optional and respects its client-side default-render setting"],
   [tracker.includes('actorTokenPortraitSetting("wildcardTokenMode", "first")') && tracker.includes('wildcardMode === "actor"') && tracker.includes('wildcardMode === "random"') && tracker.includes('await worldActor.getTokenImages()') && tracker.includes("images[0]"), "Actor Token Portraits first, random and actor wildcard modes are mirrored"],
@@ -59,7 +60,8 @@ const checks = [
 
   [tracker.includes("async function applyActorFolderImagesToContext(context") && tracker.includes("await applyActorFolderImagesToContext(context,") && tracker.includes("await actorFolderImageForCombatant(combatant)") && tracker.includes("async function actorFolderImageForActor(actor)"), "both Paranormal native Combatants and Action Scene participants prefer the Actor directory image"],
   [tracker.includes("async _getCombatantThumbnail(combatant)") && tracker.includes("return super._getCombatantThumbnail(combatant);"), "the native Foundry Combat Tracker uses the same configurable Actor image source"],
-  [tracker.includes('Hooks.on("renderApplicationV2", addActorFolderImageSetting)') && tracker.includes('configure carousel/i') && tracker.includes('pat-actor-folder-image-setting'), "the image preference is inserted into the native Combat Tracker Settings sheet above Configure Carousel"],
+  [settingsUi.includes('application?.constructor?.name !== "SettingsConfig"') && settingsUi.includes("pat-settings-section-divider") && settingsUi.includes("stealthDispositionFriendly") && settingsUi.includes("stealthSortOrder") && settingsUi.includes("stealthHideoutVisibility") && settingsUi.includes("actorFolderImages") && settingsUi.includes('Hooks.on("renderApplicationV2", decorateSettingsConfig)'), "settings stay in Foundry SettingsConfig and receive grouped section headings"],
+  [css.includes(".pat-settings-config .pat-settings-section-divider") && !tracker.includes("addActorFolderImageSetting"), "settings presentation uses module-scoped styling and does not inject a duplicate control into CombatTrackerConfig"],
   [tracker.includes('key === `${MODULE_ID}.actorFolderImages`') && tracker.includes("scheduleTrackerRender(0)"), "changing the Actor image preference refreshes the displayed tracker"],
   [!tracker.includes("constrainContextMenuToViewport") && css.includes(".pat-tracker-mode-menu") && css.includes("max-height: calc(100dvh - 1rem);"), "dropdowns keep Foundry's first positioning pass and use CSS viewport limits without a second reposition"],
   [tracker.includes("    _syncNativeTrackerSwitch() {") && tracker.includes('root.querySelector(\'[data-action="trackerSettings"]\')') && tracker.includes("host.insertBefore(wrapper, settingsButton)") && tracker.includes("openTrackerModeMenu(this, button, event)") && !tracker.includes("_getHeaderControls() {"), "native tracker switch is rendered inline beside the native gear, not in the frame controls menu"],
