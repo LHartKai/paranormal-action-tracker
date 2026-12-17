@@ -1354,32 +1354,6 @@
 }
 
 /* The image preference occupies the unused row above Configure Carousel. */
-.pat-actor-folder-image-setting {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 0.75rem;
-  row-gap: 0.12rem;
-  margin: 0.45rem 0 0.55rem;
-  padding: 0.35rem 0.65rem;
-  border: 1px solid var(--color-border-light-2, #655456);
-  border-left: 2px solid #9b3940;
-  border-radius: 3px;
-  background: rgba(91, 29, 35, 0.12);
-}
-.pat-actor-folder-image-setting > label {
-  font-weight: 600;
-}
-.pat-actor-folder-image-setting .form-fields {
-  justify-content: flex-end;
-}
-.pat-actor-folder-image-setting .hint {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 0.72rem;
-}
-
-
 @media (max-width: 340px) {
   .pat-combatant {
     --pat-combatant-inline-padding: 0.28rem;
@@ -2354,4 +2328,38 @@
   min-height: 1.3rem;
   height: 1.3rem;
   margin-top: 0;
+}
+
+
+/* Native Foundry SettingsConfig: restrained section headings for Paranormal Tracker settings. */
+.pat-settings-config .pat-settings-section-divider {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  margin: 1.05rem 0 0.45rem;
+  padding: 0.48rem 0.65rem 0.42rem;
+  border-left: 3px solid #963840;
+  border-bottom: 1px solid rgba(180, 148, 148, 0.2);
+  background: linear-gradient(90deg, rgba(104, 29, 37, 0.17), transparent 82%);
+}
+
+.pat-settings-config .pat-settings-section-divider:first-child {
+  margin-top: 0.2rem;
+}
+
+.pat-settings-config .pat-settings-section-title {
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+}
+
+.pat-settings-config .pat-settings-section-description {
+  color: var(--color-text-light-5, #999);
+  font-size: 0.67rem;
+  line-height: 1.35;
+}
+
+.pat-settings-config .pat-settings-section-divider + .form-group {
+  margin-top: 0.35rem;
 }
