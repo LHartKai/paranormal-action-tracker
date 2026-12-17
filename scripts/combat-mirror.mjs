@@ -393,28 +393,21 @@ async function advanceOp2SceneToNextRound(scene) {
     throw new Error("A função de avanço de rodada do Ordem Paranormal 2 não está disponível.");
   }
   const startingRound = Math.max(0, Number(scene.system?.rodada) || 0);
-  // This path is entered by Foundry's native Next Round wrapper. Keep background
-  // mirror sync from advancing the Combat while OP2 phases are being completed;
-  // the original native Next Round call below will advance it exactly once.
-  NATIVE_ROUND_ADVANCE_PENDING.add(scene);
-  try {
-    // OP2 can have one, two or three phases before its round actually changes.
-    // Call its original rule engine until exactly one full OP2 round is completed.
-    for (let transitions = 0; transitions < 4; transitions += 1) {
-      if (!scene.system?.ativa) {
-        throw new Error("A Cena de Ação foi encerrada antes de concluir a rodada.");
-      }
-      await advance.call(game.op2, scene);
-      const currentRound = Math.max(0, Number(scene.system?.rodada) || 0);
-      if (currentRound > startingRound) return currentRound;
-      if (currentRound < startingRound) {
-        throw new Error("O sistema OP2 alterou a rodada para trás durante um avanço.");
-      }
+  // The caller holds NATIVE_ROUND_ADVANCE_PENDING through a sync flush and the
+  // subsequent native round call, so hooks cannot advance the mirror twice.
+  // OP2 can have one, two or three phases before its round actually changes.
+  for (let transitions = 0; transitions < 4; transitions += 1) {
+    if (!scene.system?.ativa) {
+      throw new Error("A Cena de Ação foi encerrada antes de concluir a rodada.");
     }
-    throw new Error("O sistema OP2 não concluiu uma rodada dentro do limite esperado de fases.");
-  } finally {
-    NATIVE_ROUND_ADVANCE_PENDING.delete(scene);
+    await advance.call(game.op2, scene);
+    const currentRound = Math.max(0, Number(scene.system?.rodada) || 0);
+    if (currentRound > startingRound) return currentRound;
+    if (currentRound < startingRound) {
+      throw new Error("O sistema OP2 alterou a rodada para trás durante um avanço.");
+    }
   }
+  throw new Error("O sistema OP2 não concluiu uma rodada dentro do limite esperado de fases.");
 }
 
 async function synchronizeSceneAfterNativeRewind(scene, combat) {
@@ -468,9 +461,18 @@ function installCombatRoundBridge() {
         throw new Error("Somente o Mestre pode avançar a rodada da Cena de Ação OP2.");
       }
 
-      // Run every OP2 phase and its end-of-round rules before the Foundry clock.
-      await advanceOp2SceneToNextRound(scene);
-      return runNativeMirrorRound(this, originalCombatNextRound, args);
+      NATIVE_ROUND_ADVANCE_PENDING.add(scene);
+      try {
+        // Run every OP2 phase and its end-of-round rules before the Foundry clock.
+        await advanceOp2SceneToNextRound(scene);
+        // Flush Scene-update hooks while reconciliation is suppressed. Otherwise
+        // a background sync could finish after this method and advance the mirror
+        // once here and once again in the native Next Round call.
+        await syncCombatMirror();
+        return await runNativeMirrorRound(this, originalCombatNextRound, args);
+      } finally {
+        NATIVE_ROUND_ADVANCE_PENDING.delete(scene);
+      }
     };
     Object.defineProperty(wrappedNextRound, COMBAT_NEXT_ROUND_BRIDGE, {
       value: { original: originalCombatNextRound }
