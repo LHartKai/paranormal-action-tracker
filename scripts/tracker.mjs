@@ -340,61 +340,6 @@ async function applyActorFolderImagesToContext(context, { combat = null, scene =
   await Promise.all(updates);
 }
 
-// Add the opt-in to the unused area above Configure Carousel in Foundry's own settings sheet.
-function addActorFolderImageSetting(application, html) {
-  if (application?.constructor?.name !== "CombatTrackerConfig") return;
-  const element = html instanceof HTMLElement ? html : html?.[0];
-  if (!element || element.querySelector(".pat-actor-folder-image-setting")) return;
-
-  const form = element.querySelector("form") ?? element;
-  const configureCarousel = [...form.querySelectorAll("button")]
-    .find(button => /configure carousel/i.test(button.textContent ?? ""));
-  if (!configureCarousel) return;
-
-  const setting = document.createElement("div");
-  setting.className = "form-group pat-actor-folder-image-setting";
-
-  const label = document.createElement("label");
-  label.textContent = "Usar imagem principal do Actor";
-
-  const fields = document.createElement("div");
-  fields.className = "form-fields";
-
-  const checkbox = document.createElement("input");
-  checkbox.type = "checkbox";
-  checkbox.className = "pat-actor-folder-image-checkbox";
-  checkbox.checked = useActorFolderImages();
-  checkbox.disabled = !game.user?.isGM;
-  checkbox.setAttribute("aria-label", "Usar imagem principal do Actor no Combat Tracker");
-
-  const hint = document.createElement("p");
-  hint.className = "hint";
-  hint.textContent = "Usa a imagem exibida na pasta de Atores, em vez da imagem do Token.";
-
-  fields.append(checkbox);
-  setting.append(label, fields, hint);
-  const insertionPoint = configureCarousel.closest(".form-group") ?? configureCarousel;
-  const parent = insertionPoint.parentElement ?? form;
-  parent.insertBefore(setting, insertionPoint);
-
-  checkbox.addEventListener("change", async () => {
-    if (!game.user?.isGM) {
-      checkbox.checked = useActorFolderImages();
-      return;
-    }
-    const nextValue = checkbox.checked;
-    checkbox.disabled = true;
-    try {
-      await game.settings.set(MODULE_ID, "actorFolderImages", nextValue);
-    } catch (error) {
-      checkbox.checked = !nextValue;
-      console.error(MODULE_ID + " | não foi possível salvar a preferência de imagem do Actor.", error);
-      ui.notifications.error("Paranormal Action Tracker: não foi possível salvar a preferência de imagem.");
-    } finally {
-      checkbox.disabled = !game.user?.isGM;
-    }
-  });
-}
 
 function participantReferences(scene) {
   if (!scene) return { uuids: new Set(), actorUuids: new Set(), documents: new Map() };
@@ -5991,7 +5936,6 @@ export function registerTracker() {
     refreshStealthTokenOverlays(null, { repositionOnly: true });
   });
 
-  Hooks.on("renderApplicationV2", addActorFolderImageSetting);
 
   Hooks.on("updateSetting", setting => {
     const key = setting?.key ?? setting?.id;

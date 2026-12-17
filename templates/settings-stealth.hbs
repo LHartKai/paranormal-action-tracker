@@ -1,0 +1,54 @@
+<form class="pat-settings-panel" autocomplete="off">
+  <header class="pat-settings-intro">
+    <span class="pat-settings-intro-icon"><i class="fa-solid fa-user-secret" aria-hidden="true"></i></span>
+    <div>
+      <h2>Furtividade</h2>
+      <p>Organize como os participantes são apresentados e quais informações ficam visíveis durante uma cena de Furtividade.</p>
+    </div>
+  </header>
+
+  <section class="pat-settings-section">
+    <h3>Organização</h3>
+    <label class="pat-settings-field">
+      <span>Ordenação dos participantes</span>
+      <select name="stealthSortOrder">
+        {{#each sortOptions as |option|}}
+          <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+        {{/each}}
+      </select>
+      <small>Define a ordem dos participantes dentro das fases Aliados e Inimigos.</small>
+    </label>
+  </section>
+
+  <section class="pat-settings-section">
+    <h3>Privacidade</h3>
+    <label class="pat-settings-field">
+      <span>Visibilidade dos dados de esconderijo</span>
+      <select name="stealthHideoutVisibility">
+        {{#each visibilityOptions as |option|}}
+          <option value="{{option.value}}" {{#if option.selected}}selected{{/if}}>{{option.label}}</option>
+        {{/each}}
+      </select>
+      <small>O Mestre sempre vê todos os dados, independentemente desta opção.</small>
+    </label>
+  </section>
+
+  <section class="pat-settings-section">
+    <h3>Distribuição inicial</h3>
+    <p class="pat-settings-section-description">Defina em qual fase os Tokens começam com base na disposição quando não há uma Cena de Ação de Furtividade ativa.</p>
+    <button type="button" class="pat-settings-distribution-link" data-action="open-distribution">
+      <span>
+        <strong>Configurar distribuição inicial</strong>
+        <small>Friendly, Neutral, Secret e Hostile</small>
+      </span>
+      <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+    </button>
+  </section>
+
+  <footer class="pat-settings-footer">
+    <button type="submit" class="pat-settings-save" data-action="save">
+      <i class="fa-solid fa-check" aria-hidden="true"></i>
+      Salvar alterações
+    </button>
+  </footer>
+</form>
