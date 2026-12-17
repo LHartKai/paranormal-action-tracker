@@ -1,76 +1,196 @@
 const MODULE_ID = "paranormal-action-tracker";
+const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
-const SETTINGS_SECTIONS = [
+const SORT_CHOICES = {
+  alphabetical: "Ordem alfabética",
+  advances: "Maior número de avanços",
+  hideoutSum: "Maior soma dos dados de esconderijo"
+};
+
+const VISIBILITY_CHOICES = {
+  all: "Todos os jogadores veem todos os dados",
+  own: "Cada jogador vê apenas os próprios dados",
+  playerOwned: "Jogadores veem apenas dados de personagens com jogador"
+};
+
+const DISPOSITION_SETTINGS = [
   {
     key: "stealthDispositionFriendly",
-    title: "FURTIVIDADE  /  DISTRIBUIÇÃO INICIAL",
-    description: "Escolha em qual fase cada disposição de Token começa quando não há uma Cena de Ação de Furtividade ativa."
+    label: "Friendly · Amigável",
+    hint: "Tokens amigáveis começam nesta fase."
   },
   {
-    key: "stealthSortOrder",
-    title: "FURTIVIDADE  /  ORGANIZAÇÃO",
-    description: "Defina como os participantes são ordenados nas fases Aliados e Inimigos."
+    key: "stealthDispositionNeutral",
+    label: "Neutral · Neutro",
+    hint: "Tokens neutros começam nesta fase."
   },
   {
-    key: "stealthHideoutVisibility",
-    title: "FURTIVIDADE  /  PRIVACIDADE",
-    description: "Controle quais dados de esconderijo ficam visíveis para os jogadores. O Mestre sempre vê todos."
+    key: "stealthDispositionSecret",
+    label: "Secret · Secreto",
+    hint: "Tokens secretos começam nesta fase."
   },
   {
-    key: "actorFolderImages",
-    title: "APARÊNCIA",
-    description: "Preferências visuais dos retratos exibidos nos trackers."
+    key: "stealthDispositionHostile",
+    label: "Hostile · Hostil",
+    hint: "Tokens hostis começam nesta fase."
   }
 ];
 
-function findSettingControl(element, key) {
-  const fullKey = MODULE_ID + "." + key;
-  return element.querySelector(
-    '[name="' + fullKey + '"], [name$=".' + key + '"], #' + CSS.escape(fullKey)
-  );
+function selectOptions(choices, selectedValue) {
+  return Object.entries(choices).map(([value, label]) => ({
+    value,
+    label,
+    selected: value === selectedValue
+  }));
 }
 
-function findSettingRow(control) {
-  return control?.closest(".form-group")
-    ?? control?.closest("[data-setting-id]")
-    ?? control?.closest(".form-field")
-    ?? control?.parentElement?.parentElement
-    ?? control?.parentElement
-    ?? null;
+class StealthSettingsApplication extends HandlebarsApplicationMixin(ApplicationV2) {
+  static DEFAULT_OPTIONS = {
+    id: "pat-stealth-settings",
+    classes: ["pat-settings-window", "pat-stealth-settings"],
+    window: {
+      title: "Configurações de Furtividade",
+      icon: "fa-solid fa-user-secret"
+    },
+    position: {
+      width: 560,
+      height: "auto"
+    },
+    tag: "form",
+    form: {
+      handler: this.#onSubmit,
+      closeOnSubmit: false,
+      submitOnChange: false
+    },
+    actions: {
+      "open-distribution": this.#openDistribution
+    }
+  };
+
+  static PARTS = {
+    form: {
+      template: "modules/paranormal-action-tracker/templates/settings-stealth.hbs"
+    }
+  };
+
+  async _prepareContext(options) {
+    const context = await super._prepareContext(options);
+    return {
+      ...context,
+      sortOptions: selectOptions(SORT_CHOICES, game.settings.get(MODULE_ID, "stealthSortOrder")),
+      visibilityOptions: selectOptions(
+        VISIBILITY_CHOICES,
+        game.settings.get(MODULE_ID, "stealthHideoutVisibility")
+      )
+    };
+  }
+
+  static async #openDistribution(event, target) {
+    event.preventDefault();
+    const application = new StealthDistributionApplication();
+    await application.render({ force: true });
+  }
+
+  static async #onSubmit(event, form) {
+    event.preventDefault();
+    const submitButton = form.querySelector('[data-action="save"]');
+    if (submitButton) submitButton.disabled = true;
+
+    try {
+      const sortOrder = String(form.elements.namedItem("stealthSortOrder")?.value ?? "");
+      const visibility = String(form.elements.namedItem("stealthHideoutVisibility")?.value ?? "");
+      if (!Object.hasOwn(SORT_CHOICES, sortOrder)) {
+        throw new Error("A ordenação selecionada para Furtividade é inválida.");
+      }
+      if (!Object.hasOwn(VISIBILITY_CHOICES, visibility)) {
+        throw new Error("A visibilidade selecionada para Furtividade é inválida.");
+      }
+
+      await game.settings.set(MODULE_ID, "stealthSortOrder", sortOrder);
+      await game.settings.set(MODULE_ID, "stealthHideoutVisibility", visibility);
+      ui.notifications.info("Configurações de Furtividade salvas.");
+    } catch (error) {
+      console.error(MODULE_ID + " | não foi possível salvar as configurações de Furtividade.", error);
+      ui.notifications.error("Paranormal Tracker: não foi possível salvar as configurações de Furtividade.");
+    } finally {
+      if (submitButton) submitButton.disabled = false;
+    }
+  }
 }
 
-function insertSectionHeading(row, section) {
-  if (!row?.parentElement) return;
-  if (row.previousElementSibling?.classList.contains("pat-settings-section-divider")) return;
+class StealthDistributionApplication extends HandlebarsApplicationMixin(ApplicationV2) {
+  static DEFAULT_OPTIONS = {
+    id: "pat-stealth-distribution-settings",
+    classes: ["pat-settings-window", "pat-stealth-distribution-settings"],
+    window: {
+      title: "Distribuição inicial da Furtividade",
+      icon: "fa-solid fa-people-arrows-left-right"
+    },
+    position: {
+      width: 520,
+      height: "auto"
+    },
+    tag: "form",
+    form: {
+      handler: this.#onSubmit,
+      closeOnSubmit: false,
+      submitOnChange: false
+    }
+  };
 
-  const divider = document.createElement("div");
-  divider.className = "pat-settings-section-divider";
-  divider.setAttribute("role", "separator");
+  static PARTS = {
+    form: {
+      template: "modules/paranormal-action-tracker/templates/settings-stealth-distribution.hbs"
+    }
+  };
 
-  const title = document.createElement("span");
-  title.className = "pat-settings-section-title";
-  title.textContent = section.title;
+  async _prepareContext(options) {
+    const context = await super._prepareContext(options);
+    const phaseChoices = { allies: "Aliados", enemies: "Inimigos" };
+    return {
+      ...context,
+      dispositions: DISPOSITION_SETTINGS.map(setting => ({
+        ...setting,
+        options: selectOptions(phaseChoices, game.settings.get(MODULE_ID, setting.key))
+      }))
+    };
+  }
 
-  const description = document.createElement("span");
-  description.className = "pat-settings-section-description";
-  description.textContent = section.description;
+  static async #onSubmit(event, form) {
+    event.preventDefault();
+    const submitButton = form.querySelector('[data-action="save"]');
+    if (submitButton) submitButton.disabled = true;
 
-  divider.append(title, description);
-  row.parentElement.insertBefore(divider, row);
-}
-
-function decorateSettingsConfig(application, element) {
-  if (application?.constructor?.name !== "SettingsConfig") return;
-  if (!(element instanceof HTMLElement)) return;
-
-  element.classList.add("pat-settings-config");
-  for (const section of SETTINGS_SECTIONS) {
-    const control = findSettingControl(element, section.key);
-    if (!control) continue;
-    insertSectionHeading(findSettingRow(control), section);
+    try {
+      const updates = DISPOSITION_SETTINGS.map(setting => ({
+        key: setting.key,
+        value: String(form.elements.namedItem(setting.key)?.value ?? "")
+      }));
+      for (const update of updates) {
+        if (!["allies", "enemies"].includes(update.value)) {
+          throw new Error("A fase inicial escolhida para uma disposição é inválida.");
+        }
+      }
+      for (const update of updates) {
+        await game.settings.set(MODULE_ID, update.key, update.value);
+      }
+      ui.notifications.info("Distribuição inicial da Furtividade salva.");
+    } catch (error) {
+      console.error(MODULE_ID + " | não foi possível salvar a distribuição inicial.", error);
+      ui.notifications.error("Paranormal Tracker: não foi possível salvar a distribuição inicial.");
+    } finally {
+      if (submitButton) submitButton.disabled = false;
+    }
   }
 }
 
 export function registerSettingsPresentation() {
-  Hooks.on("renderApplicationV2", decorateSettingsConfig);
+  game.settings.registerMenu(MODULE_ID, "stealthSettings", {
+    name: "Furtividade",
+    label: "Configurar",
+    hint: "Ordenação, visibilidade e distribuição inicial dos participantes no Tracker de Furtividade.",
+    icon: "fa-solid fa-user-secret",
+    type: StealthSettingsApplication,
+    restricted: true
+  });
 }
