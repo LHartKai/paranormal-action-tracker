@@ -612,7 +612,7 @@ async function synchronizeMirrorRound(scene, combat) {
   if (!game.user?.isGM || !scene?.system?.ativa || !combat) return false;
   if (NATIVE_ROUND_ADVANCE_PENDING.has(scene)) return false;
 
-  const targetRound = Math.max(1, Number(scene.system?.rodada) || 1);
+  const targetRound = Math.max(0, Number(scene.system?.rodada) || 0);
   let currentRound = Math.max(0, Number(combat.round) || 0);
   const difference = targetRound - currentRound;
   if (difference === 0) return true;
