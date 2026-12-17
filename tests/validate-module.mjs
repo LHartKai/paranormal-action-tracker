@@ -9,6 +9,8 @@ const footer = read("templates/footer.hbs");
 const stateStore = read("scripts/participant-states.mjs");
 const main = read("scripts/main.mjs");
 const settingsUi = read("scripts/settings-ui.mjs");
+const settingsStealth = read("templates/settings-stealth.hbs");
+const settingsStealthDistribution = read("templates/settings-stealth-distribution.hbs");
 const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
@@ -60,7 +62,7 @@ const checks = [
 
   [tracker.includes("async function applyActorFolderImagesToContext(context") && tracker.includes("await applyActorFolderImagesToContext(context,") && tracker.includes("await actorFolderImageForCombatant(combatant)") && tracker.includes("async function actorFolderImageForActor(actor)"), "both Paranormal native Combatants and Action Scene participants prefer the Actor directory image"],
   [tracker.includes("async _getCombatantThumbnail(combatant)") && tracker.includes("return super._getCombatantThumbnail(combatant);"), "the native Foundry Combat Tracker uses the same configurable Actor image source"],
-  [settingsUi.includes('game.settings.registerMenu(MODULE_ID, "stealthSettings"') && settingsUi.includes("class StealthSettingsApplication") && settingsUi.includes("class StealthDistributionApplication") && settingsUi.includes('data-action="open-distribution"') && settingsUi.includes('registerSettingsPresentation()'), "all Furtividade options are grouped behind one native settings submenu, with distribution in a separate window"],
+  [settingsUi.includes('game.settings.registerMenu(MODULE_ID, "stealthSettings"') && settingsUi.includes("class StealthSettingsApplication") && settingsUi.includes("class StealthDistributionApplication") && settingsStealth.includes('data-action="open-distribution"') && settingsStealthDistribution.includes('name="{{setting.key}}"') && settingsUi.includes('registerSettingsPresentation()'), "all Furtividade options are grouped behind one native settings submenu, with distribution in a separate window"],
   [css.includes(".pat-settings-window .pat-settings-section") && css.includes(".pat-settings-window .pat-settings-distribution-link") && !css.includes("pat-settings-config .pat-settings-section-divider") && !tracker.includes("addActorFolderImageSetting"), "Furtividade settings use restrained Foundry-window styling and no longer inject controls into unrelated settings sheets"],
   [tracker.includes('key === `${MODULE_ID}.actorFolderImages`') && tracker.includes("scheduleTrackerRender(0)"), "changing the Actor image preference refreshes the displayed tracker"],
   [!tracker.includes("constrainContextMenuToViewport") && css.includes(".pat-tracker-mode-menu") && css.includes("max-height: calc(100dvh - 1rem);"), "dropdowns keep Foundry's first positioning pass and use CSS viewport limits without a second reposition"],
