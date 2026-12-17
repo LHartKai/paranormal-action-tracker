@@ -111,16 +111,28 @@ const ACTOR_NAME_COLLATOR = new Intl.Collator("pt-BR", {
   numeric: true
 });
 const BOUND = new WeakSet();
+const STEALTH_BATCH_ROLLS_PENDING = new WeakSet();
 const CLEANED_LAYOUT = new WeakSet();
 const AUTO_ADVANCE_PENDING = new WeakSet();
 let combatForPartsRender = null;
 let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
+let cachedActiveStealthScene = null;
+let activeStealthSceneCacheDirty = true;
 let participantReferenceCache = null;
 let trackerRenderTimer = null;
+// Track only Tokens whose turn marker was touched by the previous pass. Once
+// the current Canvas is initialized, phase changes no longer need to invoke
+// the PIXI marker renderer for every unrelated Token on the Scene.
+let lastTurnMarkerTokens = new Set();
+let lastTurnMarkerSceneId = null;
 function hasChangePath(changes, path) {
   if (!changes || typeof changes !== "object") return false;
   if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
+  // Foundry may report an embedded duration field as a flattened dotted key
+  // (for example "duration.expired"). Treat descendants as changes to the
+  // parent field so expired-effect icons are re-evaluated after core updates.
+  if (Object.keys(changes).some(key => key.startsWith(path + "."))) return true;
   let value = changes;
   for (const part of path.split(".")) {
     if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) return false;
@@ -146,6 +158,7 @@ function scheduleTrackerRender(delay = 90) {
 
 function invalidateActiveSceneCache() {
   activeSceneCacheDirty = true;
+  activeStealthSceneCacheDirty = true;
   participantReferenceCache = null;
 }
 
@@ -420,7 +433,16 @@ function relevantParticipantActorUpdate(changes) {
   return hasAnyChange(changes, [
     "name", "img", "prototypeToken.name", "prototypeToken.texture", "prototypeToken.texture.src",
     "system.estado.furtividade.esconderijo", "system.estado.furtividade.avancos",
-    "system.estado.furtividade.esperando", "system.estado.furtividade.testou"
+    "system.estado.furtividade.esperando", "system.estado.furtividade.testou",
+    "system.estado.condicoes", "statuses",
+    "system.estado.perseguicao.derrubado"
+  ]);
+}
+
+function actorUpdateRequiresCombatMirrorSync(changes) {
+  return hasAnyChange(changes, [
+    "name", "img", "prototypeToken.texture", "prototypeToken.texture.src",
+    "system.estado.perseguicao.derrubado"
   ]);
 }
 
@@ -499,11 +521,14 @@ function isSelectableTrackerCombat(combat) {
 }
 
 function activeStealthScene() {
-  return game.actors?.find(actor =>
+  if (!activeStealthSceneCacheDirty) return cachedActiveStealthScene;
+  cachedActiveStealthScene = game.actors?.find(actor =>
     actor.type === "cena-acao" &&
     actor.system?.ativa &&
     actor.system?.tipo === "furtividade"
   ) ?? null;
+  activeStealthSceneCacheDirty = false;
+  return cachedActiveStealthScene;
 }
 
 function viewedCombatForTrackerFallback() {
@@ -538,7 +563,68 @@ function resolveActor(uuid, scene = activeScene()) {
   }
 }
 
-function participantTokenDocuments(uuid, actor = null) {
+function participantTokenDocumentIndex(scene, participantUuids = scene?.system?.participantes ?? []) {
+  const references = participantReferences(scene);
+  const actorUuids = new Set();
+  const actorIds = new Set();
+  const explicitTokens = new Map();
+  const documentsByUuid = new Map(references.documents);
+
+  for (const uuid of participantUuids) {
+    const document = documentsByUuid.get(uuid) ?? (() => {
+      try { return fromUuidSync(uuid); } catch (_) { return null; }
+    })();
+    if (document) documentsByUuid.set(uuid, document);
+    if (!document) continue;
+    if (document.documentName === "Token") {
+      explicitTokens.set(uuid, [document]);
+      continue;
+    }
+    const actor = actorForDocument(document);
+    if (!actor) continue;
+    if (actor.uuid) actorUuids.add(actor.uuid);
+    if (actor.id) actorIds.add(actor.id);
+  }
+
+  const tokensByActorUuid = new Map();
+  const tokensByActorId = new Map();
+  for (const token of canvas?.tokens?.placeables ?? []) {
+    const tokenDocument = token.document;
+    if (!tokenDocument) continue;
+    const actorUuid = token.actor?.uuid ?? tokenDocument.actor?.uuid;
+    const actorId = tokenDocument.actorId ?? token.actor?.id;
+    if (actorUuid && actorUuids.has(actorUuid)) {
+      const entries = tokensByActorUuid.get(actorUuid) ?? [];
+      entries.push(tokenDocument);
+      tokensByActorUuid.set(actorUuid, entries);
+    }
+    if (actorId && actorIds.has(actorId)) {
+      const entries = tokensByActorId.get(actorId) ?? [];
+      entries.push(tokenDocument);
+      tokensByActorId.set(actorId, entries);
+    }
+  }
+
+  const index = new Map(explicitTokens);
+  for (const uuid of participantUuids) {
+    if (index.has(uuid)) continue;
+    const document = documentsByUuid.get(uuid);
+    const actor = actorForDocument(document);
+    if (!actor) {
+      index.set(uuid, []);
+      continue;
+    }
+    const matches = tokensByActorUuid.get(actor.uuid)
+      ?? tokensByActorId.get(actor.id)
+      ?? [];
+    index.set(uuid, matches);
+  }
+  return index;
+}
+
+function participantTokenDocuments(uuid, actor = null, tokenIndex = null) {
+  if (tokenIndex?.has(uuid)) return tokenIndex.get(uuid) ?? [];
+
   let document = null;
   try { document = fromUuidSync(uuid); }
   catch (error) { console.warn(MODULE_ID + " | UUID de participante inválido ao resolver token.", error); }
@@ -563,20 +649,69 @@ function defeatedStatusId() {
   return CONFIG.specialStatusEffects?.DEFEATED ?? "dead";
 }
 
-function actorHasDefeatedStatus(actor) {
-  const statuses = actor?.statuses;
-  const statusId = defeatedStatusId();
-  return Boolean(statuses?.has?.(statusId) || statuses?.includes?.(statusId));
+function statusCollectionHasAny(statuses, ids) {
+  if (!statuses) return false;
+  for (const id of ids) {
+    if (statuses.has?.(id) || statuses.includes?.(id)) return true;
+  }
+  return false;
 }
 
-function getParticipantState(scene, uuid, actor, allStates = null) {
+function normalizedStatusLabel(value) {
+  return String(value ?? "")
+    .trim()
+    .toLocaleLowerCase()
+    .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+}
+
+function actorHasDefeatedStatus(actor) {
+  if (!actor) return false;
+
+  const statusIds = new Set([defeatedStatusId(), "dead", "morto", "defeated"]);
+  const systemConditions = actor.system?.estado?.condicoes;
+  if (statusCollectionHasAny(actor.statuses, statusIds) ||
+      statusCollectionHasAny(systemConditions, new Set(["dead", "morto"]))) {
+    return true;
+  }
+
+  const deadDefinitions = (CONFIG.statusEffects ?? []).filter(status =>
+    statusIds.has(status?.id)
+  );
+  const deadLabels = new Set(["morto", "dead"]);
+  for (const status of deadDefinitions) {
+    if (status?.name) {
+      deadLabels.add(normalizedStatusLabel(game.i18n?.localize?.(status.name) ?? status.name));
+    }
+  }
+  const localizedDead = game.i18n?.localize?.("EFFECT.StatusDead");
+  if (localizedDead) deadLabels.add(normalizedStatusLabel(localizedDead));
+
+  // Some modules create the ActiveEffect directly instead of using
+  // Actor.toggleStatusEffect. Read both ActiveEffect.statuses and core.statusId.
+  for (const effect of actor.effects ?? []) {
+    if (!effect || effect.disabled || effect.isSuppressed) continue;
+    if (statusCollectionHasAny(effect.statuses, statusIds)) return true;
+
+    const coreStatusId = effect.getFlag?.("core", "statusId")
+      ?? effect.flags?.core?.statusId;
+    if (statusIds.has(coreStatusId)) return true;
+
+    const label = normalizedStatusLabel(effect.name ?? effect.label);
+    if (deadLabels.has(label)) return true;
+  }
+  return false;
+}
+
+function getParticipantState(scene, uuid, actor, allStates = null, tokenIndex = null) {
   allStates ??= scene.getFlag(MODULE_ID, "participantStates") ?? {};
   const saved = readParticipantState(allStates, uuid);
-  const tokenDocuments = participantTokenDocuments(uuid, actor);
+  const tokenDocuments = participantTokenDocuments(uuid, actor, tokenIndex);
   const tokenHidden = tokenDocuments.some(token => token.hidden);
   return {
     hidden: saved.hidden ?? (tokenDocuments.length ? tokenHidden : Boolean(actor?.token?.hidden)),
-    defeated: saved.defeated ?? actorHasDefeatedStatus(actor)
+    // A live death status always wins over stale saved tracker state.
+    defeated: Boolean(saved.defeated || actorHasDefeatedStatus(actor))
   };
 }
 
@@ -662,7 +797,6 @@ async function pingParticipant(tracker, uuid, scene = null) {
   if (!game.user.isGM && token.document?.hidden) return;
   await canvas.ping(token.center);
 }
-
 
 async function openParticipantActorSheet(row) {
   if (!row) return;
@@ -1216,7 +1350,6 @@ function nativeCombatPhaseLayout(combat) {
   return { round, phases, combatants };
 }
 
-
 function stealthDispositionPhase(combatant) {
   const dispositions = CONST.TOKEN_DISPOSITIONS ?? {};
   const token = combatant?.token;
@@ -1354,12 +1487,11 @@ function canViewStealthHideout(actor) {
   return true;
 }
 
-
 const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
 function tokenBelongsToStealthEncounter(token) {
   const actor = token?.actor ?? null;
-  if (actor?.type !== "personagem") return false;
+  if (!["personagem", "npc"].includes(actor?.type)) return false;
   const scene = activeStealthScene();
   if (scene && (scene.system.participantes ?? []).some(uuid =>
     resolveActor(uuid, scene)?.uuid === actor.uuid
@@ -1590,7 +1722,7 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
       fontFamily: op2Style?.fontFamily ?? "Oswald, Arial Narrow, sans-serif",
       fontSize: op2Style?.fontSize ?? size * 0.52,
       fontWeight: op2Style?.fontWeight ?? "700",
-      fill: op2Style?.color ?? "#ffffff",
+      fill: "#ffffff",
       align: "center"
     };
   }
@@ -1690,9 +1822,13 @@ function renderStealthTokenOverlay(token) {
   refreshStealthTokenOverlayPosition(token);
 }
 
-function refreshStealthTokenOverlays(actor = null) {
+function refreshStealthTokenOverlays(actor = null, { repositionOnly = false } = {}) {
   for (const token of canvas?.tokens?.placeables ?? []) {
     if (actor && token.actor?.uuid !== actor.uuid) continue;
+    if (repositionOnly && token?.[STEALTH_TOKEN_OVERLAY_KEY]) {
+      refreshStealthTokenOverlayPosition(token);
+      continue;
+    }
     renderStealthTokenOverlay(token);
   }
 }
@@ -1729,8 +1865,20 @@ function refreshStealthTokenOverlayPosition(token) {
 }
 
 function stealthActorProgress(actor) {
-  const state = actor?.system?.estado?.furtividade ?? {};
-  const hideout = Array.isArray(state.esconderijo) ? state.esconderijo : [];
+  const systemState = actor?.system?.estado?.furtividade ?? {};
+  const npcHideout = actor?.type === "npc"
+    ? actor.getFlag?.(MODULE_ID, "stealthHideoutDice")
+    : null;
+  const hideout = actor?.type === "npc"
+    ? (Array.isArray(npcHideout) ? npcHideout : [])
+    : (Array.isArray(systemState.esconderijo) ? systemState.esconderijo : []);
+  const state = actor?.type === "npc"
+    ? {
+        ...systemState,
+        esconderijo: hideout,
+        testou: Boolean(actor.getFlag?.(MODULE_ID, "stealthHideoutTested"))
+      }
+    : systemState;
   const advances = Math.max(0, Math.floor(Number(state.avancos) || 0));
   const diceSum = hideout.reduce((sum, die) => sum + (Number(die.valor) || 0), 0);
   return { state, hideout, advances, diceSum };
@@ -1755,6 +1903,9 @@ function stealthParticipantRow({
 }) {
   if (!actor) return null;
   const { state, hideout, advances, diceSum } = stealthActorProgress(actor);
+  // Native Combatants and Action Scene participants use the same dead-state
+  // resolver, including Active Effects added outside this tracker.
+  isDefeated = Boolean(isDefeated || actorHasDefeatedStatus(actor));
   const canViewData = canViewStealthHideout(actor);
   const playerColor = stealthPlayerColor(actor);
   const hideoutDice = canViewData ? hideout.map((die, index) => ({
@@ -1817,6 +1968,11 @@ function stealthParticipantRow({
 
 function prepareStealthActionSceneContext(scene, combat) {
   const layout = stealthSceneLayout(scene);
+  const participantUuids = [
+    ...STEALTH_PHASES.flatMap(phase => layout.phases[phase.key] ?? []),
+    ...layout.waiting
+  ];
+  const tokenIndex = participantTokenDocumentIndex(scene, participantUuids);
   const acted = new Set((scene.system.agiram ?? []).map(entry => entry.ator));
   const mirrorCombatants = new Map();
   for (const combatant of combat?.combatants ?? []) {
@@ -1827,10 +1983,10 @@ function prepareStealthActionSceneContext(scene, combat) {
   const buildRow = (uuid, phaseKey, waiting = false, index = 0) => {
     const actor = resolveActor(uuid, scene);
     if (!actor) return null;
-    const state = getParticipantState(scene, uuid, actor, savedStates);
+    const state = getParticipantState(scene, uuid, actor, savedStates, tokenIndex);
     if (!game.user?.isGM && state.hidden) return null;
     const mirrorCombatant = mirrorCombatants.get(uuid);
-    const token = participantTokenDocuments(uuid, actor).find(document =>
+    const token = participantTokenDocuments(uuid, actor, tokenIndex).find(document =>
       document.parent?.id === canvas?.scene?.id
     );
     return stealthParticipantRow({
@@ -1963,7 +2119,6 @@ function prepareNativeStealthContext(combat) {
       : ""
   };
 }
-
 
 async function saveStealthSceneMove(scene, uuid, targetPhase, targetIndex = 0) {
   if (!game.user?.isGM || !scene || !(scene.system.participantes ?? []).includes(uuid)) return;
@@ -2164,6 +2319,31 @@ async function ensureStealthActorState(actor) {
 
 async function updateStealthActor(actor, updates) {
   if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+
+  if (actor.type === "npc") {
+    const npcUpdates = { ...updates };
+    if (Object.prototype.hasOwnProperty.call(npcUpdates, "system.estado.furtividade.esconderijo")) {
+      await actor.setFlag(
+        MODULE_ID,
+        "stealthHideoutDice",
+        foundry.utils.deepClone(npcUpdates["system.estado.furtividade.esconderijo"] ?? [])
+      );
+      delete npcUpdates["system.estado.furtividade.esconderijo"];
+    }
+    if (Object.prototype.hasOwnProperty.call(npcUpdates, "system.estado.furtividade.testou")) {
+      await actor.setFlag(
+        MODULE_ID,
+        "stealthHideoutTested",
+        Boolean(npcUpdates["system.estado.furtividade.testou"])
+      );
+      delete npcUpdates["system.estado.furtividade.testou"];
+    }
+    if (Object.keys(npcUpdates).length) await actor.update(npcUpdates);
+    refreshStealthTokenOverlays(actor);
+    scheduleTrackerRender(0);
+    return;
+  }
+
   await ensureStealthActorState(actor);
   await actor.update(updates);
 }
@@ -2444,8 +2624,44 @@ async function applyChatHideoutRoll(actor, roll) {
   return dados;
 }
 
-async function rollStealthHideout(actor) {
+async function rollStealthHideoutForNpc(actor, { rapido = false } = {}) {
+  const rollTest = game.op2?.rolarTeste;
+  if (typeof rollTest !== "function" || typeof actor?.system?.resolverChave !== "function") {
+    ui.notifications.warn("A rolagem de perícia do Ordem Paranormal 2 não está disponível para este NPC.");
+    return null;
+  }
+  if (!actor.system.resolverChave("furtividade")) {
+    ui.notifications.warn(actor.name + " não possui a perícia Furtividade e não pode rolar esconderijo.");
+    return null;
+  }
+
+  const roll = await rollTest(actor, {
+    chavePericia: "furtividade",
+    semDT: true,
+    rapido,
+    contexto: game.i18n.localize("OP2.Furtividade.Teste")
+  });
+  if (!roll) return null;
+
+  const dados = op2RollHideoutDice(roll)
+    .filter(die => die.contado && !die.pavor && !die.anulado)
+    .map(die => ({ dado: String(die.dado ?? "d4").toLowerCase(), valor: Number(die.resultado) || 0 }));
+  if (roll.resultado?.critico && dados.length) {
+    const extra = await new Roll("1" + dados[0].dado).evaluate();
+    dados.push({ dado: dados[0].dado, valor: extra.total });
+  }
+
+  await actor.setFlag(MODULE_ID, "stealthHideoutDice", dados);
+  await actor.setFlag(MODULE_ID, "stealthHideoutTested", true);
+  refreshStealthTokenOverlays(actor);
+  scheduleTrackerRender(0);
+  return dados;
+}
+
+async function rollStealthHideout(actor, { rapido = false } = {}) {
   if (!actor || stealthActorIsDefeated(actor) || (!game.user?.isGM && !actor.isOwner)) return;
+  if (actor.type === "npc") return rollStealthHideoutForNpc(actor, { rapido });
+  if (actor.type !== "personagem") return;
   await ensureStealthActorState(actor);
   const systemRoll = game.op2?.vigilia?.testeDeEsconderijo;
   if (typeof systemRoll !== "function") {
@@ -2481,13 +2697,13 @@ async function rollStealthHideout(actor) {
     }
   };
 
-  chatRoot?.addEventListener("click", captureChatRoll, true);
+  if (!rapido) chatRoot?.addEventListener("click", captureChatRoll, true);
   try {
-    const result = await systemRoll(actor);
-    if (selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
+    const result = await systemRoll(actor, { rapido });
+    if (!rapido && selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
     return result;
   } finally {
-    chatRoot?.removeEventListener("click", captureChatRoll, true);
+    if (!rapido) chatRoot?.removeEventListener("click", captureChatRoll, true);
   }
 }
 
@@ -2554,6 +2770,112 @@ async function synchronizeStealthWaitingState(actor) {
   }
 }
 
+function stealthActorsForEncounter(tracker) {
+  const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
+  const scene = combat
+    ? (isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null)
+    : activeStealthScene();
+
+  if (scene?.system?.tipo === "furtividade") {
+    const layout = stealthSceneLayout(scene);
+    const participantUuids = [
+      ...STEALTH_PHASES.flatMap(phase => layout.phases[phase.key] ?? []),
+      ...layout.waiting
+    ];
+    return [...new Set(participantUuids)]
+      .map(uuid => resolveActor(uuid, scene))
+      .filter(Boolean);
+  }
+
+  if (combat && !isMirrorCombat(combat) && trackerPresentationForCombat(combat) === "stealth") {
+    return nativeCombatantOrder(combat)
+      .map(combatant => actorForDocument(combatant.token ?? combatant.actor))
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function canRollStealthHideoutForActor(actor) {
+  return Boolean(
+    actor &&
+    ["personagem", "npc"].includes(actor.type) &&
+    typeof actor.system?.resolverChave === "function" &&
+    actor.system.resolverChave("furtividade")
+  );
+}
+
+function hasRolledStealthHideout(actor) {
+  const progress = stealthActorProgress(actor);
+  return progress.hideout.length > 0 || progress.state?.testou === true;
+}
+
+async function rollMissingStealthHideout(tracker, { npcsOnly = false } = {}) {
+  if (!game.user?.isGM || !tracker || STEALTH_BATCH_ROLLS_PENDING.has(tracker)) return;
+  STEALTH_BATCH_ROLLS_PENDING.add(tracker);
+  const rollActions = '[data-pat-action="roll-stealth-all"], [data-pat-action="roll-stealth-npcs"]';
+  tracker.element?.querySelectorAll(rollActions).forEach(button => { button.disabled = true; });
+
+  try {
+    const candidates = stealthActorsForEncounter(tracker);
+    const seen = new Set();
+    const eligible = candidates.filter(actor => {
+      if (!actor?.uuid || seen.has(actor.uuid)) return false;
+      seen.add(actor.uuid);
+      if (!canRollStealthHideoutForActor(actor)) return false;
+      if (hasRolledStealthHideout(actor)) return false;
+      if (stealthActorIsDefeated(actor)) return false;
+      if (npcsOnly && actor.hasPlayerOwner) return false;
+      return true;
+    });
+
+    if (!eligible.length) {
+      ui.notifications.info(npcsOnly
+        ? "Não há NPCs sem rolagem de esconderijo pendente."
+        : "Todos os participantes elegíveis já rolaram o esconderijo.");
+      return;
+    }
+
+    let rolled = 0;
+    let failed = 0;
+    for (const actor of eligible) {
+      // Recheck immediately before the roll: another user or action may have
+      // supplied hideout dice after the initial candidate list was built.
+      if (hasRolledStealthHideout(actor)) continue;
+      try {
+        const result = await rollStealthHideout(actor, { rapido: true });
+        if (result === null || result === undefined) {
+          failed += 1;
+          continue;
+        }
+        rolled += 1;
+      } catch (error) {
+        failed += 1;
+        console.error(MODULE_ID + " | falha ao rolar esconderijo em lote.", {
+          actorUuid: actor.uuid,
+          actorName: actor.name,
+          error
+        });
+        ui.notifications.error("Não foi possível rolar esconderijo para " + actor.name + ".");
+      }
+    }
+
+    if (rolled) {
+      ui.notifications.info(
+        "Dados de esconderijo rolados para " + rolled + " participante(s). " +
+        "Resultados anteriores foram preservados."
+      );
+    }
+    if (failed) {
+      ui.notifications.warn("Não foi possível concluir " + failed + " rolagem(ns) de esconderijo.");
+    }
+  } catch (error) {
+    console.error(MODULE_ID + " | falha na execução de Roll All/Roll NPCs da Furtividade.", error);
+    ui.notifications.error("Não foi possível concluir a rolagem em massa de esconderijo. Consulte o console.");
+  } finally {
+    STEALTH_BATCH_ROLLS_PENDING.delete(tracker);
+    tracker.element?.querySelectorAll(rollActions).forEach(button => { button.disabled = false; });
+  }
+}
 async function configureStealthWaitingThreshold(tracker) {
   if (!game.user?.isGM) return;
   const combat = tracker?._patDisplayedCombat ?? viewedCombatForTrackerFallback();
@@ -3021,6 +3343,22 @@ async function nextActionScenePhase(scene) {
 
 async function setActionSceneRound(scene, direction) {
   if (!game.user?.isGM || !scene?.system?.ativa || ![-1, 1].includes(direction)) return;
+
+  // Rewinding an Action Scene must also rewind its native Combat clock through
+  // Foundry's API. The Combat bridge updates the OP2 Scene after the native
+  // round transition, avoiding a direct system.rodada/Combat.round assignment.
+  if (direction < 0) {
+    const linkedMirror = [...(game.combats ?? [])].find(entry =>
+      isMirrorCombat(entry) && entry.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+    );
+    if (linkedMirror?.previousRound) {
+      await linkedMirror.previousRound();
+      refreshActivePhaseTurnMarkers(linkedMirror);
+      scheduleTrackerRender(0);
+      return;
+    }
+  }
+
   if (scene.system.tipo === "furtividade") {
     if (direction < 0) {
       const currentRound = Math.max(1, Number(scene.system.rodada) || 1);
@@ -3150,6 +3488,83 @@ async function endSelectedEncounter(tracker, combat, scene) {
   scheduleTrackerRender(0);
 }
 
+async function clearParanormalCombat(combat) {
+  if (!game.user?.isGM || !combat) return false;
+
+  const presentation = trackerPresentationForCombat(combat);
+  if (presentation === "op2") {
+    if (isMirrorCombat(combat)) {
+      const scene = actionSceneForCombat(combat, true);
+      if (scene?.system?.tipo !== "combate") return false;
+
+      const participants = [...new Set(scene.system.participantes ?? [])];
+      const participantSet = new Set(participants);
+      const layout = phaseLayout(scene);
+      const phases = blankPhases();
+      phases.geral = participants;
+
+      // Match the per-participant Clear action: reopen actions and return
+      // everyone in this Action Scene to Geral without advancing the phase.
+      await scene.update({
+        "system.agiram": (scene.system.agiram ?? []).filter(entry => !participantSet.has(entry.ator))
+      });
+      await scene.setFlag(MODULE_ID, "phaseLayout", {
+        round: layout.round,
+        phases
+      });
+    } else {
+      const layout = nativeCombatPhaseLayout(combat);
+      const phases = blankPhases();
+      phases.geral = layout.combatants.map(combatant => combatant.id);
+
+      // Native Combat in the Paranormal Combat presentation stores phase and
+      // acted state in module flags, not in Foundry initiative values.
+      await combat.setFlag(MODULE_ID, "improvisedPhaseLayout", {
+        round: layout.round,
+        phases
+      });
+      await combat.setFlag(MODULE_ID, "improvisedActed", {
+        round: layout.round,
+        ids: [],
+        phases: {}
+      });
+    }
+
+    ui.notifications.info("Todos os participantes foram movidos para a fase Geral.");
+  } else if (presentation === "stealth") {
+    let actors = [];
+    if (isMirrorCombat(combat)) {
+      const scene = actionSceneForCombat(combat, true);
+      if (scene?.system?.tipo !== "furtividade") return false;
+      actors = (scene.system.participantes ?? []).map(uuid => resolveActor(uuid, scene));
+    } else {
+      actors = [...(combat.combatants ?? [])].map(combatant => combatant.actor);
+    }
+
+    // Apply exactly the individual Stealth Clear behavior to every distinct
+    // Actor in this Combat. Preserve advances and other Stealth state.
+    const uniqueActors = new Map(
+      actors
+        .filter(actor => ["personagem", "npc"].includes(actor?.type))
+        .map(actor => [actor.uuid ?? actor.id, actor])
+    );
+    await Promise.all([...uniqueActors.values()].map(actor => updateStealthActor(actor, {
+      "system.estado.furtividade.esconderijo": [],
+      "system.estado.furtividade.testou": false
+    })));
+
+    refreshStealthTokenOverlays();
+    ui.notifications.info("Dados de esconderijo de todos os participantes foram removidos.");
+  } else {
+    // Never replace Reset Initiative for the Foundry-native presentation.
+    return false;
+  }
+
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+  return true;
+}
+
 function prepareNativeCombatContext(combat) {
   const turns = nativeCombatantOrder(combat);
   const layout = nativeCombatPhaseLayout(combat);
@@ -3171,6 +3586,7 @@ function prepareNativeCombatContext(combat) {
       if (!game.user?.isGM && hidden) return null;
 
       const hasActed = acted.has(combatant.id);
+      const defeated = Boolean(combatant.defeated || actorHasDefeatedStatus(actor));
 
       return {
         // For native encounters the row identity is the Combatant ID, not the
@@ -3186,7 +3602,7 @@ function prepareNativeCombatContext(combat) {
         isActed: hasActed,
         isCurrent: false,
         isHidden: hidden,
-        isDefeated: Boolean(combatant.defeated),
+        isDefeated: defeated,
         ...effectDisplay(actor),
         canDrag: Boolean(game.user?.isGM),
         canControl: Boolean(game.user?.isGM),
@@ -3194,7 +3610,7 @@ function prepareNativeCombatContext(combat) {
         hiddenTitle: hidden
           ? "Mostrar no Combat Tracker para os jogadores"
           : "Ocultar no Combat Tracker para os jogadores",
-        defeatedTitle: combatant.defeated
+        defeatedTitle: defeated
           ? "Desmarcar como derrotado"
           : "Marcar como derrotado",
         order: index
@@ -3251,6 +3667,25 @@ async function persistActionSceneStateFromCombatant(combatant, key, value) {
   await scene.setFlag(MODULE_ID, "participantStates", states);
 }
 
+function initialPursuitBreath(actor) {
+  const vigorDie = actor?.system?.pericias?.vigor?.dadoEfetivo;
+  const faces = Number(String(vigorDie ?? "").match(/\d+/)?.[0]);
+  if (Number.isFinite(faces) && faces > 0) return Math.floor(faces / 2);
+  return Math.max(0, Math.floor(Number(actor?.system?.estado?.perseguicao?.folego) || 0));
+}
+
+function combatantIsDefeated(combatant, scene = null) {
+  if (!combatant) return false;
+  if (Boolean(combatant.defeated) || actorHasDefeatedStatus(combatant.actor)) return true;
+
+  const participantUuid = scene
+    ? combatant.getFlag?.(MODULE_ID, "participantUuid")
+    : null;
+  if (!participantUuid) return false;
+  const actor = combatant.actor ?? resolveActor(participantUuid, scene);
+  return getParticipantState(scene, participantUuid, actor).defeated;
+}
+
 function activePhaseCombatantIds(combat) {
   if (!combat) return new Set();
 
@@ -3266,7 +3701,9 @@ function activePhaseCombatantIds(combat) {
         [...(combat.combatants ?? [])]
           .filter(combatant => {
             const uuid = combatant.getFlag?.(MODULE_ID, "participantUuid");
-            return participantUuids.has(uuid) && !acted.has(uuid);
+            return participantUuids.has(uuid) &&
+              !acted.has(uuid) &&
+              !combatantIsDefeated(combatant, scene);
           })
           .map(combatant => combatant.id)
       );
@@ -3279,7 +3716,14 @@ function activePhaseCombatantIds(combat) {
     const acted = new Set(
       record.round === round && Array.isArray(record.ids) ? record.ids : []
     );
-    return new Set((layout.phases[phaseKey] ?? []).filter(id => !acted.has(id)));
+    const combatantsById = new Map(
+      [...(combat.combatants ?? [])].map(combatant => [combatant.id, combatant])
+    );
+    return new Set(
+      (layout.phases[phaseKey] ?? []).filter(id =>
+        !acted.has(id) && !combatantIsDefeated(combatantsById.get(id))
+      )
+    );
   }
 
   if (isMirrorCombat(combat)) {
@@ -3295,7 +3739,9 @@ function activePhaseCombatantIds(combat) {
       [...(combat.combatants ?? [])]
         .filter(combatant => {
           const uuid = combatant.getFlag(MODULE_ID, "participantUuid");
-          return participantUuids.has(uuid) && !actedThisRound.has(uuid);
+          return participantUuids.has(uuid) &&
+            !actedThisRound.has(uuid) &&
+            !combatantIsDefeated(combatant, scene);
         })
         .map(combatant => combatant.id)
     );
@@ -3309,8 +3755,11 @@ function activePhaseCombatantIds(combat) {
       ? actedRecord.ids
       : []
   );
+  const combatantsById = new Map(layout.combatants.map(combatant => [combatant.id, combatant]));
   return new Set(
-    (layout.phases[currentPhase] ?? []).filter(id => !actedThisRound.has(id))
+    (layout.phases[currentPhase] ?? []).filter(id =>
+      !actedThisRound.has(id) && !combatantIsDefeated(combatantsById.get(id))
+    )
   );
 }
 
@@ -3453,11 +3902,6 @@ function refreshActivePhaseTurnMarkers(combat = null) {
     canvasVisualReconciliationSceneId === canvas.scene.id
   ) return;
 
-  // In v14, game.combat is a shortcut for game.combats.viewed. The native
-  // token marker reads game.combat.combatant, so temporarily expose the
-  // encounter being rendered and refresh every token against its own
-  // Combatant. The original collection and Combat accessors are restored
-  // synchronously after each core marker refresh.
   const encounters = game?.combats;
   if (!encounters) return;
   const priorViewed = Object.getOwnPropertyDescriptor(encounters, "viewed");
@@ -3474,6 +3918,10 @@ function refreshActivePhaseTurnMarkers(combat = null) {
     }
   }
 
+  const sceneId = canvas.scene.id;
+  const fullRefresh = lastTurnMarkerSceneId !== sceneId;
+  const previouslyMarkedTokens = lastTurnMarkerTokens;
+  const currentMarkerTokens = new Set();
   const phaseCombatantIds = activePhaseCombatantIds(combat);
   const allCombatants = [...(combat.combatants ?? [])];
   const combatantsByTokenId = new Map(
@@ -3482,9 +3930,8 @@ function refreshActivePhaseTurnMarkers(combat = null) {
       .map(combatant => [combatant.tokenId, combatant])
   );
   // Action Scene participants are often Actor UUIDs rather than Token UUIDs.
-  // Their mirror Combatants therefore have actorId but no tokenId. Keep those
-  // entries available as a fallback so every rendered token for that Actor
-  // receives the same phase marker as a token-backed/native Combatant.
+  // Their mirror Combatants therefore need an Actor fallback for each placed
+  // Token belonging to that Actor.
   const combatantsByActorId = new Map();
   const combatantsByActorUuid = new Map();
   for (const combatant of allCombatants) {
@@ -3505,10 +3952,7 @@ function refreshActivePhaseTurnMarkers(combat = null) {
 
   try {
     for (const token of canvas.tokens?.placeables ?? []) {
-      // A placeable can briefly remain in the layer while its PIXI mesh is
-      // being drawn or destroyed during Scene transitions. Do not invoke
-      // protected Token rendering methods until its visual object is valid.
-      if (!isReadyCanvasTokenForMarker(token)) continue;
+      if (!isReadyCanvasTokenForMarker(token, sceneId)) continue;
       const tokenDocument = token.document;
       const directCombatant = combatantsByTokenId.get(tokenDocument.id);
       const actorUuid = token.actor?.uuid ?? tokenDocument?.actor?.uuid;
@@ -3518,11 +3962,15 @@ function refreshActivePhaseTurnMarkers(combat = null) {
         ?? null;
       const combatant = directCombatant ?? actorCombatant;
       const isActivePhaseCombatant = Boolean(combatant && phaseCombatantIds.has(combatant.id));
+
+      if (isActivePhaseCombatant) currentMarkerTokens.add(token);
+      // On the first pass of each Canvas, retain the complete cleanup behavior.
+      // Later passes only refresh active Tokens and those touched by the prior
+      // phase/combat, which is enough to set new markers and clear old ones.
+      if (!fullRefresh && !isActivePhaseCombatant && !previouslyMarkedTokens.has(token)) continue;
+
       const priorCombatant = Object.getOwnPropertyDescriptor(combat, "combatant");
       try {
-        // The native marker renderer identifies a token through Combatant.tokenId.
-        // For Actor-backed participants, provide the matching canvas Token ID
-        // through a read-only proxy instead of mutating the Combatant document.
         const markerCombatant = isActivePhaseCombatant
           ? directCombatant
             ? directCombatant
@@ -3549,10 +3997,27 @@ function refreshActivePhaseTurnMarkers(combat = null) {
         else delete combat.combatant;
       }
     }
+    lastTurnMarkerTokens = currentMarkerTokens;
+    lastTurnMarkerSceneId = sceneId;
   } finally {
     if (priorViewed) Object.defineProperty(encounters, "viewed", priorViewed);
     else delete encounters.viewed;
   }
+}
+
+function tokenMatchesNativeCombatant(token, combatant) {
+  if (!token || !combatant) return false;
+  if (combatant.tokenId) return token.document?.id === combatant.tokenId;
+  const actor = combatant.actor ?? null;
+  const actorUuid = actor?.uuid;
+  const actorId = combatant.actorId ?? actor?.id;
+  return Boolean(
+    (actorUuid && token.actor?.uuid === actorUuid) ||
+    (actorId && (
+      token.document?.actorId === actorId ||
+      token.actor?.id === actorId
+    ))
+  );
 }
 
 function refreshFoundryNativeTurnMarkers(combat = null) {
@@ -3571,10 +4036,23 @@ function refreshFoundryNativeTurnMarkers(combat = null) {
       enumerable: false,
       value: combat
     });
+
+    const sceneId = canvas.scene.id;
+    const fullRefresh = lastTurnMarkerSceneId !== sceneId;
+    const previouslyMarkedTokens = lastTurnMarkerTokens;
+    const currentCombatant = combat.combatant ?? null;
+    const currentMarkerTokens = new Set();
+
     for (const token of canvas.tokens?.placeables ?? []) {
-      if (!isReadyCanvasTokenForMarker(token)) continue;
+      if (!isReadyCanvasTokenForMarker(token, sceneId)) continue;
+      const isCurrentCombatantToken = tokenMatchesNativeCombatant(token, currentCombatant);
+      if (isCurrentCombatantToken) currentMarkerTokens.add(token);
+      if (!fullRefresh && !isCurrentCombatantToken && !previouslyMarkedTokens.has(token)) continue;
       token._refreshTurnMarker();
     }
+
+    lastTurnMarkerTokens = currentMarkerTokens;
+    lastTurnMarkerSceneId = sceneId;
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível restaurar o marcador nativo do Foundry.", error);
   } finally {
@@ -3729,7 +4207,6 @@ function prepareContext(scene, combat) {
   };
 }
 
-
 async function saveMove(scene, payload, targetPhase, targetIndex) {
   if (scene?.system?.tipo === "furtividade") {
     return saveStealthSceneMove(scene, payload.uuid, targetPhase, targetIndex);
@@ -3850,7 +4327,6 @@ export function registerTracker() {
       }
     }
   }
-
 
   async function setCombatTrackerMode(_combat, mode, sourceTracker = null, event = null) {
     if (!game.user?.isGM || !["op2", "stealth", "native"].includes(mode)) return;
@@ -4265,6 +4741,48 @@ export function registerTracker() {
         ?? nativeCombatForTracker(this);
       const viewed = currentCombat();
       const viewingIndependentCombat = Boolean(viewed && !isMirrorCombat(viewed));
+      const viewedPresentation = viewed ? trackerPresentationForCombat(viewed) : "native";
+      const usesParanormalTracker = ["op2", "stealth"].includes(viewedPresentation);
+
+      if (usesParanormalTracker) {
+        const normalize = value => String(value ?? "")
+          .replace(/<[^>]*>/g, "")
+          .trim()
+          .toLocaleLowerCase()
+          .normalize("NFD")
+          .replace(/[\\u0300-\\u036f]/g, "")
+          .replace(/[^a-z0-9]/g, "");
+        const isResetInitiative = entry => {
+          const values = [entry?.label, entry?.name, entry?.id, entry?.action, entry?.key];
+          return values.some(value => {
+            const label = normalize(value);
+            return label.endsWith("resetinitiative") ||
+              label.endsWith("resetcombatinitiative");
+          });
+        };
+
+        // Replace only the native header-menu action while this Combat is
+        // displayed through a Paranormal Tracker presentation.
+        entries = entries.filter(entry => !isResetInitiative(entry));
+        entries.push({
+          label: game.i18n.localize("COMBAT.ResetInitiative"),
+          icon: "fa-solid fa-rotate",
+          group: "paranormal-action-tracker",
+          visible: () => {
+            const selected = currentCombat();
+            return Boolean(
+              game.user?.isGM &&
+              selected?.id === viewed.id &&
+              ["op2", "stealth"].includes(trackerPresentationForCombat(selected))
+            );
+          },
+          onClick: async () => {
+            const selected = currentCombat();
+            if (selected?.id !== viewed.id) return;
+            await clearParanormalCombat(selected);
+          }
+        });
+      }
       const scene = viewingIndependentCombat
         ? null
         : isMirrorCombat(viewed)
@@ -4310,21 +4828,146 @@ export function registerTracker() {
     _getEntryContextOptions() {
       const entries = super._getEntryContextOptions?.() ?? [];
       const tracker = this;
+      const selectedCombatForRow = () =>
+        viewedCombatFor(tracker) ??
+        tracker._patDisplayedCombat ??
+        tracker._patCombatForPartsRender ??
+        nativeCombatForTracker(tracker);
       const currentScene = () => {
-        const viewed = tracker._patDisplayedCombat ?? viewedCombatFor(tracker);
-        return viewed
-          ? isMirrorCombat(viewed) ? actionSceneForCombat(viewed, true) : null
-          : activeScene();
+        const viewed = selectedCombatForRow();
+        if (viewed) return isMirrorCombat(viewed) ? actionSceneForCombat(viewed, true) : null;
+        return game.actors?.find(actor =>
+          actor?.type === "cena-acao" &&
+          actor.system?.ativa &&
+          hasActionSceneLifecycle(actor.system?.tipo)
+        ) ?? null;
       };
-      const currentUuid = target => participantUuid(target);
+      const currentUuid = target =>
+        participantUuid(target) ??
+        contextCombatantForRow(target)?.getFlag?.(MODULE_ID, "participantUuid") ??
+        null;
       const isActionSceneRow = target => contextRow(target)?.dataset.patSource !== "native-combat";
       const isNativeCombatRow = target => contextRow(target)?.dataset.patSource === "native-combat";
       const nativeCombatForRow = () => {
-        const displayed = tracker._patDisplayedCombat;
+        const displayed = selectedCombatForRow();
         return displayed && !isMirrorCombat(displayed) ? displayed : nativeCombatForTracker(tracker);
       };
       const nativeCombatantId = target => contextRow(target)?.dataset.combatantId ?? null;
       const isGM = () => Boolean(game.user?.isGM);
+      const contextElement = target => {
+        if (target instanceof HTMLElement) return target;
+        if (target?.[0] instanceof HTMLElement) return target[0];
+        return null;
+      };
+      const contextRowElement = target =>
+        contextRow(target) ?? contextElement(target)?.closest(".combatant") ?? null;
+      const contextCombatantId = target =>
+        contextRowElement(target)?.dataset?.combatantId ??
+        contextElement(target)?.dataset?.combatantId ??
+        null;
+      const contextCombatantForRow = target => {
+        const combat = selectedCombatForRow();
+        const id = contextCombatantId(target);
+        if (!combat || !id) return null;
+        return combat.combatants?.get?.(id) ??
+          [...(combat.combatants ?? [])].find(combatant => combatant.id === id) ??
+          null;
+      };
+      const actorForContextRow = target => {
+        const scene = currentScene();
+        const combatant = contextCombatantForRow(target);
+        const uuid = currentUuid(target);
+        return (uuid && scene ? resolveActor(uuid, scene) : null) ??
+          actorForDocument(combatant?.token ?? combatant?.actor) ??
+          combatant?.actor ??
+          null;
+      };
+      const trackerModeForRow = target => {
+        const scene = currentScene();
+        if (["combate", "perseguicao", "furtividade"].includes(scene?.system?.tipo)) {
+          return scene.system.tipo;
+        }
+        const combat = selectedCombatForRow();
+        const presentation = combat ? trackerPresentationForCombat(combat) : trackerViewMode();
+        if (presentation === "op2") return "combate";
+        if (presentation === "stealth") return "furtividade";
+        return null;
+      };
+      const clearPursuitProgress = async actor => {
+        if (!actor?.system?.estado?.perseguicao) return;
+        await actor.update({
+          "system.estado.perseguicao.avanco": 0,
+          "system.estado.perseguicao.folego": initialPursuitBreath(actor)
+        });
+        scheduleTrackerRender(0);
+        ui.notifications.info("Avanço e fôlego de " + actor.name + " foram restaurados.");
+      };
+      const moveCombatantToGeneral = async target => {
+        const scene = currentScene();
+        const uuid = currentUuid(target);
+        if (scene?.system?.tipo === "combate" && uuid) {
+          if (!(scene.system.participantes ?? []).includes(uuid)) return;
+          const layout = phaseLayout(scene);
+          for (const phase of PHASES) {
+            layout.phases[phase.key] = layout.phases[phase.key].filter(id => id !== uuid);
+          }
+          layout.phases.geral.push(uuid);
+
+          // Clear reopens the participant's action without advancing the phase.
+          // Remove the acted record directly instead of using toggleActed(),
+          // whose completion check may advance the encounter.
+          await scene.update({
+            "system.agiram": (scene.system.agiram ?? []).filter(entry => entry.ator !== uuid)
+          });
+          await scene.setFlag(MODULE_ID, "phaseLayout", {
+            round: Number(scene.system.rodada) || 0,
+            phases: layout.phases
+          });
+
+          const mirror = [...(game.combats ?? [])].find(candidate =>
+            isMirrorCombat(candidate) &&
+            candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+          );
+          refreshActivePhaseTurnMarkers(mirror);
+          scheduleTrackerRender(0);
+          return;
+        }
+
+        const combat = nativeCombatForRow();
+        const combatantId = contextCombatantId(target) ?? nativeCombatantId(target);
+        if (!combat || isMirrorCombat(combat) || !combatantId) return;
+        const layout = nativeCombatPhaseLayout(combat);
+        if (!layout.combatants.some(combatant => combatant.id === combatantId)) return;
+
+        for (const phase of PHASES) {
+          layout.phases[phase.key] = layout.phases[phase.key].filter(id => id !== combatantId);
+        }
+        layout.phases.geral.push(combatantId);
+
+        const round = layout.round;
+        const stored = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
+        const acted = new Set(
+          stored.round === round && Array.isArray(stored.ids) ? stored.ids : []
+        );
+        const phases = stored.round === round && stored.phases && typeof stored.phases === "object"
+          ? { ...stored.phases }
+          : {};
+        acted.delete(combatantId);
+        delete phases[combatantId];
+
+        // Persist both changes without running phase/round auto-advance.
+        await combat.setFlag(MODULE_ID, "improvisedPhaseLayout", {
+          round,
+          phases: layout.phases
+        });
+        await combat.setFlag(MODULE_ID, "improvisedActed", {
+          round,
+          ids: [...acted],
+          phases
+        });
+        refreshActivePhaseTurnMarkers(combat);
+        scheduleTrackerRender(0);
+      };
       const moveTo = (target, phaseKey) => {
         const row = contextRow(target);
         const uuid = currentUuid(target);
@@ -4336,8 +4979,74 @@ export function registerTracker() {
         void saveMove(scene, { uuid, sourcePhase, copy: false }, phaseKey, destination.length);
       };
 
+      const contextActionVisible = (action, target) => {
+        const mode = trackerModeForRow(target);
+        if (!mode) return false;
+        const actor = actorForContextRow(target);
+        if (action === "reroll") {
+          return mode === "furtividade" &&
+            ["personagem", "npc"].includes(actor?.type) &&
+            Boolean(isGM() || actor.isOwner);
+        }
+        if (mode === "combate") {
+          return Boolean(isGM() && (currentUuid(target) || contextCombatantId(target) || nativeCombatantId(target)));
+        }
+        if (mode === "perseguicao") {
+          return Boolean(actor?.system?.estado?.perseguicao && (isGM() || actor.isOwner));
+        }
+        return mode === "furtividade" &&
+          ["personagem", "npc"].includes(actor?.type) &&
+          Boolean(isGM() || actor.isOwner);
+      };
+      const runContextAction = async (action, event, target) => {
+        const mode = trackerModeForRow(target);
+        if (!mode) return;
+        const actor = actorForContextRow(target);
+        if (action === "reroll") {
+          if (mode !== "furtividade" ||
+              !["personagem", "npc"].includes(actor?.type) ||
+              (!isGM() && !actor.isOwner)) return;
+          return rollStealthHideout(actor);
+        }
+
+        if (mode === "combate") {
+          if (!isGM()) return;
+          return moveCombatantToGeneral(target);
+        }
+        if (mode === "perseguicao") {
+          if (!actor?.system?.estado?.perseguicao || (!isGM() && !actor.isOwner)) return;
+          return clearPursuitProgress(actor);
+        }
+        if (mode === "furtividade") {
+          if (!["personagem", "npc"].includes(actor?.type) ||
+              (!isGM() && !actor.isOwner)) return;
+          await updateStealthActor(actor, {
+            "system.estado.furtividade.esconderijo": [],
+            "system.estado.furtividade.testou": false
+          });
+          ui.notifications.info("Dados de esconderijo de " + actor.name + " removidos.");
+        }
+      };
+      const nativeEntries = [
+        {
+          label: "Limpar (Paranormal Tracker)",
+          icon: "fa-solid fa-eraser",
+          group: "paranormal-action-tracker",
+          classes: "pat-context-action-clear",
+          visible: target => contextActionVisible("clear", target),
+          onClick: (event, target) => runContextAction("clear", event, target)
+        },
+        {
+          label: "Refazer teste de Furtividade",
+          icon: "fa-solid fa-dice",
+          group: "paranormal-action-tracker",
+          classes: "pat-context-action-reroll",
+          visible: target => contextActionVisible("reroll", target),
+          onClick: (event, target) => runContextAction("reroll", event, target)
+        }
+      ];
       return [
-        ...entries,
+        ...nativeEntries,
         {
           label: "Marcar / desmarcar como já agiu",
           icon: "fa-solid fa-check",
@@ -4455,7 +5164,29 @@ export function registerTracker() {
     _getPATCombatantContextOptions() {
       const entries = this._getEntryContextOptions();
       Hooks.callAll("getPATCombatantContextOptions", this.element, entries);
-      return entries;
+
+      // The Paranormal tracker has its own Clear/Re-roll semantics. Remove
+      // Foundry's initiative commands after all menu hooks have contributed,
+      // so neither the core entries nor another hook can reintroduce duplicates.
+      const normalize = value => String(value ?? "")
+        .replace(/<[^>]*>/g, "")
+        .trim()
+        .toLocaleLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]/g, "");
+      const isNativeInitiativeAction = entry => {
+        if (["pat-context-action-clear", "pat-context-action-reroll"].includes(entry?.classes)) return false;
+        const labels = [entry?.label, entry?.name, entry?.id, entry?.action, entry?.key];
+        return labels.some(value => {
+          const label = normalize(value);
+          return label.endsWith("clearinitiative") ||
+            label.endsWith("limpariniciativa") ||
+            label.endsWith("rerollinitiative") ||
+            label.endsWith("rolarnovamenteainiciativa");
+        });
+      };
+      return entries.filter(entry => !isNativeInitiativeAction(entry));
     }
 
     _syncNativeTrackerSwitch() {
@@ -4679,8 +5410,12 @@ export function registerTracker() {
         const uuid = button.dataset.participantUuid;
 
         if (action === "configure-waiting") {
-          if (event.target instanceof Element && event.target.closest(".pat-stealth-waiting-item")) return;
           await configureStealthWaitingThreshold(this);
+          return;
+        }
+
+        if (action === "roll-stealth-all" || action === "roll-stealth-npcs") {
+          await rollMissingStealthHideout(this, { npcsOnly: action === "roll-stealth-npcs" });
           return;
         }
 
@@ -5128,6 +5863,10 @@ export function registerTracker() {
       return;
     }
 
+    // Actor hooks are global. Reject unrelated changes before resolving the
+    // active Scene, walking participant UUIDs or inspecting Combatants.
+    if (!relevantParticipantActorUpdate(changes)) return;
+
     const scene = activeScene() ?? activeStealthScene();
     const sceneParticipant = Boolean(scene && isParticipantDocument(actor, scene));
     const tracker = ui?.combat;
@@ -5143,16 +5882,26 @@ export function registerTracker() {
       )
     );
     if (!sceneParticipant && !nativeStealthParticipant) return;
-    if (!relevantParticipantActorUpdate(changes)) return;
     refreshStealthTokenOverlays(actor);
     scheduleTrackerRender();
+    const markerCombat = displayedCombat ?? (sceneParticipant
+      ? [...(game.combats ?? [])].find(candidate =>
+          isMirrorCombat(candidate) &&
+          candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
+        )
+      : null);
+    if (markerCombat) {
+      if (isOP2TrackerView(markerCombat)) refreshActivePhaseTurnMarkers(markerCombat);
+    }
     if (hasAnyChange(changes, ["system.estado.furtividade.avancos"])) {
       void moveStealthActorToWaiting(actor);
     }
     if (hasAnyChange(changes, ["system.estado.furtividade.esperando"])) {
       void synchronizeStealthWaitingState(actor);
     }
-    if (sceneParticipant) void syncCombatMirror();
+    if (sceneParticipant && actorUpdateRequiresCombatMirrorSync(changes)) {
+      void syncCombatMirror();
+    }
   });
 
   const refreshParticipantEffect = effect => {
@@ -5230,11 +5979,16 @@ export function registerTracker() {
     if (token?.[STEALTH_TOKEN_OVERLAY_KEY]) refreshStealthTokenOverlayPosition(token);
     else renderStealthTokenOverlay(token);
   });
-  Hooks.on("destroyToken", token => removeStealthTokenOverlay(token));
+  Hooks.on("destroyToken", token => {
+    lastTurnMarkerTokens.delete(token);
+    removeStealthTokenOverlay(token);
+  });
 
   Hooks.on("canvasReady", () => {
     queueCanvasTokenVisualReconciliation(canvas?.scene?.id);
-    refreshStealthTokenOverlays();
+    // drawToken already created overlays for the new Canvas. Reuse those
+    // objects and only correct their positions after the layer is ready.
+    refreshStealthTokenOverlays(null, { repositionOnly: true });
   });
 
   Hooks.on("renderApplicationV2", addActorFolderImageSetting);

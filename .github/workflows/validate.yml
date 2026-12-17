@@ -7,6 +7,10 @@ on:
       - new-trackers
       - nao-aguento-mais
       - furtividade-tracker
+      - furtividade-tracker-copy
+      - active-effects
+      - fix/mirror-round-drift
+      - performance-optimizations
       - "fix-*"
   pull_request:
     branches:

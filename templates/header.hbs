@@ -77,6 +77,30 @@
         <span>FASE ATUAL</span>
         <strong>{{currentPhaseLabel}}</strong>
       </div>
+      {{#if isStealth}}
+        {{#unless isStealthStarted}}
+          {{#if canControl}}
+            <div class="pat-stealth-roll-controls" aria-label="Rolar dados de esconderijo">
+              <button
+                type="button"
+                class="pat-header-control pat-stealth-roll-control"
+                data-pat-action="roll-stealth-all"
+                title="Rolar esconderijo de todos que ainda não possuem dados"
+                aria-label="Rolar esconderijo de todos">
+                <i class="fa-solid fa-users"></i>
+              </button>
+              <button
+                type="button"
+                class="pat-header-control pat-stealth-roll-control"
+                data-pat-action="roll-stealth-npcs"
+                title="Rolar esconderijo dos NPCs sem dados e sem proprietário jogador"
+                aria-label="Rolar esconderijo dos NPCs">
+                <i class="fa-solid fa-users-gear"></i>
+              </button>
+            </div>
+          {{/if}}
+        {{/unless}}
+      {{/if}}
     </div>
   {{else}}
     <div class="pat-empty-state">Aguardando uma Cena de Ação ou um combate do Foundry</div>

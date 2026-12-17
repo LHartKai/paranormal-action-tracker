@@ -150,6 +150,7 @@
 }
 .pat-phase + .pat-phase { margin-top: 0.4rem; }
 .pat-combatant {
+  --pat-combatant-inline-padding: 0.42rem;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -1381,6 +1382,7 @@
 
 @media (max-width: 340px) {
   .pat-combatant {
+    --pat-combatant-inline-padding: 0.28rem;
     column-gap: 0.24rem;
     padding-inline: 0.28rem;
   }
@@ -1645,14 +1647,6 @@
   color: #e2b84d;
   font-size: 0.72rem;
 }
-.pat-combatant.is-stealth-no-hideout {
-  border-color: rgba(220, 177, 72, 0.78);
-  background: rgba(144, 107, 30, 0.2);
-  opacity: 1;
-}
-.pat-combatant.is-stealth-no-hideout .pat-combatant-name {
-  color: #e8c76c;
-}
 .pat-combatant.is-stealth-ready {
   border-color: rgba(101, 184, 133, 0.8);
   background: rgba(43, 116, 74, 0.2);
@@ -1660,10 +1654,6 @@
 }
 .pat-combatant.is-stealth-ready .pat-combatant-name {
   color: #91d5a8;
-}
-.pat-combatant.is-stealth-no-hideout.is-stealth-ready {
-  border-color: rgba(220, 177, 72, 0.78);
-  background: rgba(144, 107, 30, 0.2);
 }
 
 
@@ -1703,30 +1693,11 @@
   --pat-phase-wash: rgba(163, 74, 67, 0.12);
   --pat-phase-border: rgba(194, 83, 75, 0.82);
 }
-.pat-phase--aliados,
-.pat-phase--inimigos {
-  border-color: var(--pat-phase-border);
-  box-shadow: inset 3px 0 var(--pat-phase-accent);
-}
 .pat-phase--aliados .pat-phase-heading,
 .pat-phase--inimigos .pat-phase-heading {
   border-left: 2px solid var(--pat-phase-accent);
-  background: var(--pat-phase-wash);
 }
-.pat-phase--aliados.is-current,
-.pat-phase--inimigos.is-current {
-  border-color: var(--pat-phase-border);
-  box-shadow: inset 4px 0 var(--pat-phase-accent);
-}
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout,
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout:hover,
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even):not(.is-defeated):not(.is-hidden),
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout:nth-of-type(even):not(.is-defeated):not(.is-hidden):hover {
-  border-color: rgba(220, 177, 72, 0.78);
-  background: rgba(144, 107, 30, 0.2);
-  opacity: 1;
-}
-.pat-phase-list > .pat-combatant.is-stealth-no-hideout .pat-combatant-name { color: #e8c76c; }
+
 .pat-combatant.is-stealth .pat-stealth-bars {
   padding-left: 3.23rem;
   box-sizing: border-box;
@@ -2007,7 +1978,7 @@
 }
 .pat-combatant.is-stealth .pat-combatant-image {
   position: absolute;
-  left: 0.42rem;
+  left: 0;
   top: 50%;
   width: 2.75rem;
   height: 2.75rem;
@@ -2214,7 +2185,7 @@
    vertically against the full stealth card (including the lower data bars). */
 .pat-combatant.is-stealth .pat-combatant-image {
   position: absolute;
-  left: 0.42rem;
+  left: 0;
   top: 50%;
   grid-column: 1;
   grid-row: 1 / span 2;
@@ -2306,4 +2277,81 @@
 .pat-combatant.is-stealth .pat-stealth-prep-die .pat-stealth-prep-die-icon {
   width: 1.9rem;
   height: 1.9rem;
+}
+
+
+/* The Waiting strip is a drop target, not a click target. Its own gear button
+   is the only control that opens the advance-threshold configuration. */
+.pat-stealth-waiting {
+  cursor: default;
+}
+.pat-stealth-waiting-configure {
+  display: inline-grid;
+  width: 1.48rem;
+  height: 1.48rem;
+  min-width: 1.48rem;
+  min-height: 1.48rem;
+  flex: 0 0 1.48rem;
+  place-items: center;
+  align-self: center;
+  margin: 0 0.12rem 0 auto;
+  padding: 0;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--color-text-light-2, #ddd);
+  cursor: pointer;
+}
+.pat-stealth-waiting-configure:hover,
+.pat-stealth-waiting-configure:focus-visible {
+  border-color: var(--color-border-highlight, #b8a6a0);
+  color: var(--color-text-light-1, #fff);
+}
+.pat-stealth-roll-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 0.28rem;
+  margin-left: auto;
+}
+.pat-round-panel .pat-stealth-roll-control {
+  display: inline-grid;
+  width: 1.75rem;
+  min-width: 1.75rem;
+  max-width: 1.75rem;
+  height: 1.75rem;
+  min-height: 1.75rem;
+  max-height: 1.75rem;
+  flex: 0 0 1.75rem;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--color-text-light-2, #ddd);
+  cursor: pointer;
+}
+.pat-round-panel .pat-stealth-roll-control:hover,
+.pat-round-panel .pat-stealth-roll-control:focus-visible {
+  border-color: var(--color-border-highlight, #b8a6a0);
+  color: var(--color-text-light-1, #fff);
+}
+
+
+/* Defeated stealth participants no longer need a hideout row. Their advances
+   occupy that row, so the card collapses back to the regular combat-card height. */
+.pat-combatant.is-stealth.is-defeated {
+  min-height: 4.15rem;
+  row-gap: 0;
+}
+.pat-combatant.is-stealth.is-defeated .pat-stealth-bars {
+  margin-top: -0.25rem;
+  padding-bottom: 0;
+}
+.pat-combatant.is-stealth.is-defeated .pat-stealth-advances-bar {
+  min-height: 1.3rem;
+  height: 1.3rem;
+  margin-top: 0;
 }

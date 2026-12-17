@@ -4,6 +4,20 @@ import {
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 const ACTIVE_SCENE_TYPES = new Set();
+const MIRROR_ROUND_BRIDGE_BYPASS = new WeakSet();
+// A native Next Round advances OP2 first; suppress sync-pass reconciliation until
+// Foundry's own round method has completed, or the mirror would advance twice.
+const NATIVE_ROUND_ADVANCE_PENDING = new WeakSet();
+const MAX_MIRROR_ROUND_RECONCILIATION_STEPS = 20;
+const OP2_ADVANCE_BRIDGE = Symbol.for("paranormal-action-tracker.op2-advance-bridge");
+const OP2_START_BRIDGE = Symbol.for("paranormal-action-tracker.op2-start-bridge");
+const COMBAT_NEXT_ROUND_BRIDGE = Symbol.for("paranormal-action-tracker.combat-next-round-bridge");
+const COMBAT_PREVIOUS_ROUND_BRIDGE = Symbol.for("paranormal-action-tracker.combat-previous-round-bridge");
+
+let originalOp2Advance = null;
+let originalOp2Start = null;
+let originalCombatNextRound = null;
+let originalCombatPreviousRound = null;
 
 export function registerActionSceneLifecycle(type, adapter = {}) {
   if (typeof type !== "string" || !type.trim()) {
@@ -30,6 +44,8 @@ let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
 
 const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
+const MIRROR_END_TURN_GUARD = Symbol.for("paranormal-action-tracker.mirror-end-turn-guard");
+const MIRROR_START_TURN_GUARD = Symbol.for("paranormal-action-tracker.mirror-start-turn-guard");
 
 function installMirrorTurnEventGuard() {
   const prototype = globalThis.Combat?.prototype;
@@ -38,18 +54,43 @@ function installMirrorTurnEventGuard() {
     console.warn(MODULE_ID + " | Combat._manageTurnEvents indisponível; não foi possível isolar o ciclo de eventos do espelho OP2.");
     return false;
   }
+
+  // Foundry's lifecycle manager also invokes turn hooks during round changes.
+  // Explicitly suppress those two hooks on mirrors while retaining round hooks.
+  for (const [method, marker] of [
+    ["_onEndTurn", MIRROR_END_TURN_GUARD],
+    ["_onStartTurn", MIRROR_START_TURN_GUARD]
+  ]) {
+    const originalTurnMethod = prototype[method];
+    if (typeof originalTurnMethod !== "function" || originalTurnMethod[marker]) continue;
+    const guardedTurnMethod = function (...args) {
+      const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
+      if (source === "action-scene-mirror") return Promise.resolve();
+      return originalTurnMethod.apply(this, args);
+    };
+    Object.defineProperty(guardedTurnMethod, marker, { value: true });
+    Object.defineProperty(guardedTurnMethod, "original", { value: originalTurnMethod });
+    prototype[method] = guardedTurnMethod;
+  }
+
   if (original[MIRROR_TURN_EVENT_GUARD]) return true;
   const guarded = function (...args) {
     const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
     // OP2 resolves actions simultaneously by phase, not by native Combat turns.
-    // Skip lifecycle events only for the compatibility mirror, never for real combats.
-    if (source === "action-scene-mirror") return Promise.resolve();
+    // Let Foundry process round events only when the native round actually
+    // changed. The dedicated wrappers above suppress individual turn events.
+    const previousRound = Number(this.previous?.round);
+    const currentRound = Number(this.round);
+    const roundChanged = Number.isFinite(previousRound)
+      && Number.isFinite(currentRound)
+      && previousRound !== currentRound;
+    if (source === "action-scene-mirror" && !roundChanged) return Promise.resolve();
     return original.apply(this, args);
   };
   Object.defineProperty(guarded, MIRROR_TURN_EVENT_GUARD, { value: true });
   Object.defineProperty(guarded, "original", { value: original });
   prototype._manageTurnEvents = guarded;
-  console.info(MODULE_ID + " | eventos de turno nativos isolados para o Combat espelhado OP2.");
+  console.info(MODULE_ID + " | eventos de rodada nativos preservados e eventos de turno isolados no Combat espelhado OP2.");
   return true;
 }
 
@@ -74,7 +115,7 @@ function resolveParticipant(uuid) {
   }
 }
 
-function combatantDataFor(scene, uuid, actor, round) {
+function combatantDataFor(scene, uuid, actor, round, placedTokenByActor = new Map()) {
   let participantDocument = null;
   try {
     participantDocument = fromUuidSync(uuid);
@@ -89,10 +130,9 @@ function combatantDataFor(scene, uuid, actor, round) {
     : actor?.isToken ? actor.token : null;
   const placedTokenDocument = token
     ? null
-    : canvas?.tokens?.placeables?.find(candidate =>
-        candidate.actor?.uuid === actor?.uuid ||
-        candidate.document?.actorId === actor?.id
-      )?.document ?? null;
+    : placedTokenByActor.get(actor?.uuid)
+      ?? placedTokenByActor.get(actor?.id)
+      ?? null;
   const tokenDocument = token ?? placedTokenDocument;
   const tokenScene = tokenDocument?.parent ?? null;
   const tokenTexture = tokenDocument?.texture?.src
@@ -313,6 +353,232 @@ async function findMirror(scene) {
   ) ?? null;
 }
 
+function actionSceneForMirror(combat) {
+  if (combat?.getFlag?.(MODULE_ID, "source") !== "action-scene-mirror") return null;
+  const sceneUuid = combat.getFlag(MODULE_ID, "sourceSceneUuid");
+  if (!sceneUuid) return null;
+  try {
+    const scene = fromUuidSync(sceneUuid);
+    return scene?.type === "cena-acao" && hasActionSceneLifecycle(scene.system?.tipo)
+      ? scene
+      : null;
+  } catch (error) {
+    console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação do Combat espelhado.", error);
+    return null;
+  }
+}
+
+async function runNativeMirrorRound(combat, method, args = []) {
+  if (!combat || typeof method !== "function") {
+    throw new Error("A API nativa de rodada do Foundry não está disponível.");
+  }
+  MIRROR_ROUND_BRIDGE_BYPASS.add(combat);
+  try {
+    return await method.apply(combat, args);
+  } finally {
+    MIRROR_ROUND_BRIDGE_BYPASS.delete(combat);
+  }
+}
+
+function currentOp2AdvanceFunction() {
+  return originalOp2Advance
+    ?? game.op2?.avancarCena?.[OP2_ADVANCE_BRIDGE]?.original
+    ?? game.op2?.avancarCena
+    ?? null;
+}
+
+async function advanceOp2SceneToNextRound(scene) {
+  const advance = currentOp2AdvanceFunction();
+  if (typeof advance !== "function") {
+    throw new Error("A função de avanço de rodada do Ordem Paranormal 2 não está disponível.");
+  }
+  const startingRound = Math.max(0, Number(scene.system?.rodada) || 0);
+  // The caller holds NATIVE_ROUND_ADVANCE_PENDING through a sync flush and the
+  // subsequent native round call, so hooks cannot advance the mirror twice.
+  // OP2 can have one, two or three phases before its round actually changes.
+  for (let transitions = 0; transitions < 4; transitions += 1) {
+    if (!scene.system?.ativa) {
+      throw new Error("A Cena de Ação foi encerrada antes de concluir a rodada.");
+    }
+    await advance.call(game.op2, scene);
+    const currentRound = Math.max(0, Number(scene.system?.rodada) || 0);
+    if (currentRound > startingRound) return currentRound;
+    if (currentRound < startingRound) {
+      throw new Error("O sistema OP2 alterou a rodada para trás durante um avanço.");
+    }
+  }
+  throw new Error("O sistema OP2 não concluiu uma rodada dentro do limite esperado de fases.");
+}
+
+async function synchronizeSceneAfterNativeRewind(scene, combat) {
+  if (!scene || !combat || !game.user?.isGM) return;
+  const round = Math.max(0, Number(combat.round) || 0);
+  if (round <= 0) {
+    await scene.setFlag(MODULE_ID, "preparedForRestart", true);
+    await scene.update({
+      "system.ativa": false,
+      "system.rodada": 0,
+      "system.fase": "",
+      "system.agiram": []
+    });
+    return;
+  }
+
+  const phase = scene.system?.tipo === "combate"
+    ? "corpo"
+    : scene.system?.tipo === "furtividade"
+      ? "criaturas"
+      : "";
+  await scene.update({
+    "system.rodada": round,
+    "system.fase": phase,
+    "system.agiram": []
+  });
+}
+
+function installCombatRoundBridge() {
+  const prototype = globalThis.Combat?.prototype;
+  if (!prototype) return false;
+
+  const nextRound = prototype.nextRound;
+  const previousRound = prototype.previousRound;
+  if (typeof nextRound !== "function" || typeof previousRound !== "function") {
+    console.warn(MODULE_ID + " | API nativa de avanço/recuo de rodada indisponível; integração de Active Effects limitada.");
+    return false;
+  }
+  originalCombatNextRound = nextRound[COMBAT_NEXT_ROUND_BRIDGE]?.original ?? nextRound;
+  originalCombatPreviousRound = previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]?.original ?? previousRound;
+  if (nextRound[COMBAT_NEXT_ROUND_BRIDGE] && previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]) return true;
+
+  if (!nextRound[COMBAT_NEXT_ROUND_BRIDGE]) {
+    const wrappedNextRound = async function (...args) {
+      if (MIRROR_ROUND_BRIDGE_BYPASS.has(this)) {
+        return originalCombatNextRound.apply(this, args);
+      }
+      const scene = actionSceneForMirror(this);
+      if (!scene?.system?.ativa) return originalCombatNextRound.apply(this, args);
+      if (!game.user?.isGM) {
+        throw new Error("Somente o Mestre pode avançar a rodada da Cena de Ação OP2.");
+      }
+
+      NATIVE_ROUND_ADVANCE_PENDING.add(scene);
+      try {
+        // Run every OP2 phase and its end-of-round rules before the Foundry clock.
+        await advanceOp2SceneToNextRound(scene);
+        // Flush Scene-update hooks while reconciliation is suppressed. Otherwise
+        // a background sync could finish after this method and advance the mirror
+        // once here and once again in the native Next Round call.
+        await syncCombatMirror();
+        return await runNativeMirrorRound(this, originalCombatNextRound, args);
+      } finally {
+        NATIVE_ROUND_ADVANCE_PENDING.delete(scene);
+      }
+    };
+    Object.defineProperty(wrappedNextRound, COMBAT_NEXT_ROUND_BRIDGE, {
+      value: { original: originalCombatNextRound }
+    });
+    Object.defineProperty(wrappedNextRound, "original", { value: originalCombatNextRound });
+    prototype.nextRound = wrappedNextRound;
+  }
+
+  if (!previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]) {
+    const wrappedPreviousRound = async function (...args) {
+      if (MIRROR_ROUND_BRIDGE_BYPASS.has(this)) {
+        return originalCombatPreviousRound.apply(this, args);
+      }
+      const scene = actionSceneForMirror(this);
+      if (!scene?.system?.ativa) return originalCombatPreviousRound.apply(this, args);
+      if (!game.user?.isGM) {
+        throw new Error("Somente o Mestre pode recuar a rodada da Cena de Ação OP2.");
+      }
+
+      const result = await runNativeMirrorRound(this, originalCombatPreviousRound, args);
+      await synchronizeSceneAfterNativeRewind(scene, this);
+      return result;
+    };
+    Object.defineProperty(wrappedPreviousRound, COMBAT_PREVIOUS_ROUND_BRIDGE, {
+      value: { original: originalCombatPreviousRound }
+    });
+    Object.defineProperty(wrappedPreviousRound, "original", { value: originalCombatPreviousRound });
+    prototype.previousRound = wrappedPreviousRound;
+  }
+  return true;
+}
+
+function installOP2RoundBridge() {
+  if (typeof game.op2?.avancarCena === "function") {
+    const current = game.op2.avancarCena;
+    if (current[OP2_ADVANCE_BRIDGE]) {
+      originalOp2Advance = current[OP2_ADVANCE_BRIDGE].original;
+    } else {
+      originalOp2Advance = current;
+      const wrappedAdvance = async function (scene, ...args) {
+        const before = Math.max(0, Number(scene?.system?.rodada) || 0);
+        const result = await originalOp2Advance.apply(this, [scene, ...args]);
+        const after = Math.max(0, Number(scene?.system?.rodada) || 0);
+        if (
+          game.user?.isGM &&
+          scene?.type === "cena-acao" &&
+          scene.system?.ativa &&
+          after > before
+        ) {
+          await syncCombatMirror();
+          const mirror = await findMirror(scene);
+          if (mirror) {
+            const nativeRound = Math.max(0, Number(mirror.round) || 0);
+            if (nativeRound !== after) {
+              throw new Error(
+                "Não foi possível sincronizar as rodadas do espelho após o avanço OP2 " +
+                "(OP2: " + after + "; Foundry: " + nativeRound + ")."
+              );
+            }
+          }
+        }
+        return result;
+      };
+      Object.defineProperty(wrappedAdvance, OP2_ADVANCE_BRIDGE, {
+        value: { original: originalOp2Advance }
+      });
+      Object.defineProperty(wrappedAdvance, "original", { value: originalOp2Advance });
+      game.op2.avancarCena = wrappedAdvance;
+    }
+  } else {
+    console.warn(MODULE_ID + " | game.op2.avancarCena indisponível; o ciclo OP2 continuará sem sincronização automática do relógio nativo.");
+  }
+
+  if (typeof game.op2?.iniciarCena === "function") {
+    const current = game.op2.iniciarCena;
+    if (current[OP2_START_BRIDGE]) {
+      originalOp2Start = current[OP2_START_BRIDGE].original;
+    } else {
+      originalOp2Start = current;
+      const wrappedStart = async function (scene, ...args) {
+        const result = await originalOp2Start.apply(this, [scene, ...args]);
+        if (game.user?.isGM && scene?.type === "cena-acao" && scene.system?.ativa) {
+          await syncCombatMirror();
+          const mirror = await findMirror(scene);
+          if (mirror) {
+            const sceneRound = Math.max(1, Number(scene.system.rodada) || 1);
+            const nativeRound = Math.max(0, Number(mirror.round) || 0);
+            if (nativeRound !== sceneRound) {
+              throw new Error(
+                "Não foi possível sincronizar as rodadas do espelho ao iniciar a Cena " +
+                "(OP2: " + sceneRound + "; Foundry: " + nativeRound + ")."
+              );
+            }
+          }
+        }
+        return result;
+      };
+      Object.defineProperty(wrappedStart, OP2_START_BRIDGE, {
+        value: { original: originalOp2Start }
+      });
+      Object.defineProperty(wrappedStart, "original", { value: originalOp2Start });
+      game.op2.iniciarCena = wrappedStart;
+    }
+  }
+}
+
 /**
  * End an Action Scene through its mirrored Combat. Keep Foundry's native
  * confirmation dialog, then close the Action Scene after the encounter was
@@ -338,6 +604,65 @@ export async function endActionSceneCombat(scene) {
 }
 
 /**
+ * Reconcile a mirror's native round with the authoritative OP2 Action Scene by
+ * calling Foundry's own round APIs. Never assign Combat.round directly: those
+ * APIs are what drive round hooks, timed effects and world-clock integrations.
+ */
+async function synchronizeMirrorRound(scene, combat) {
+  if (!game.user?.isGM || !scene?.system?.ativa || !combat) return false;
+  if (NATIVE_ROUND_ADVANCE_PENDING.has(scene)) return false;
+
+  const targetRound = Math.max(0, Number(scene.system?.rodada) || 0);
+  let currentRound = Math.max(0, Number(combat.round) || 0);
+  const difference = targetRound - currentRound;
+  if (difference === 0) return true;
+
+  const steps = Math.abs(difference);
+  if (steps > MAX_MIRROR_ROUND_RECONCILIATION_STEPS) {
+    throw new Error(
+      "A rodada do Combat espelhado está muito distante da Cena OP2 para uma correção automática segura " +
+      "(OP2: " + targetRound + "; Foundry: " + currentRound + "; diferença: " + difference + ")."
+    );
+  }
+
+  const direction = Math.sign(difference);
+  const method = direction > 0 ? originalCombatNextRound : originalCombatPreviousRound;
+  if (typeof method !== "function") {
+    throw new Error("A API nativa de avanço/recuo de rodada do Foundry não está disponível para sincronizar o espelho.");
+  }
+
+  for (let step = 0; step < steps; step += 1) {
+    const before = Math.max(0, Number(combat.round) || 0);
+    await runNativeMirrorRound(combat, method);
+    const after = Math.max(0, Number(combat.round) || 0);
+    if (after !== before + direction) {
+      throw new Error(
+        "O Foundry não avançou a rodada do Combat espelhado como esperado " +
+        "(antes: " + before + "; depois: " + after + "; destino OP2: " + targetRound + ")."
+      );
+    }
+    currentRound = after;
+  }
+
+  if (currentRound !== targetRound) {
+    throw new Error(
+      "A rodada do Combat espelhado continuou divergente após a sincronização " +
+      "(OP2: " + targetRound + "; Foundry: " + currentRound + ")."
+    );
+  }
+
+  if (steps > 1) {
+    console.warn(MODULE_ID + " | divergência de rodada recuperada pelo ciclo nativo do Foundry.", {
+      sceneUuid: scene.uuid,
+      combatId: combat.id,
+      targetRound,
+      steps
+    });
+  }
+  return true;
+}
+
+/**
  * Keep a native Combat/Combatant representation of the active OP2 Action Scene.
  * The Action Scene remains authoritative; this is a compatibility mirror only.
  * Only the GM writes world-level Combat documents.
@@ -360,10 +685,25 @@ async function syncCombatMirrorPass() {
     const participants = participantUuids
       .map(uuid => ({ uuid, actor: resolveParticipant(uuid) }))
       .filter(entry => entry.actor);
+    // Index placed token documents once for the whole sync pass. The previous
+    // implementation scanned every Canvas token separately for every Actor.
+    const placedTokenByActor = new Map();
+    for (const placeable of canvas?.tokens?.placeables ?? []) {
+      const tokenDocument = placeable.document;
+      if (!tokenDocument) continue;
+      const actorUuid = placeable.actor?.uuid ?? tokenDocument.actor?.uuid;
+      const actorId = tokenDocument.actorId ?? placeable.actor?.id;
+      if (actorUuid && !placedTokenByActor.has(actorUuid)) {
+        placedTokenByActor.set(actorUuid, tokenDocument);
+      }
+      if (actorId && !placedTokenByActor.has(actorId)) {
+        placedTokenByActor.set(actorId, tokenDocument);
+      }
+    }
     const participantData = participants.map(({ uuid, actor }) => ({
       uuid,
       actor,
-      data: combatantDataFor(scene, uuid, actor, round)
+      data: combatantDataFor(scene, uuid, actor, round, placedTokenByActor)
     }));
 
     // Every participant is a real native Combatant and receives an individual
@@ -448,13 +788,20 @@ async function syncCombatMirrorPass() {
     if (update.length) await combat.updateEmbeddedDocuments("Combatant", update);
 
     const combatUpdate = {};
-    // OP2 owns the phase; the mirror does not select a native Combat turn.
-    if (combat.round !== round) combatUpdate.round = round;
+    // The native Combat round now advances only through Foundry's own API.
+    // OP2 phase navigation is bridged separately; never assign Combat.round here.
     if (combat.turn !== 0) combatUpdate.turn = 0;
     if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
 
-    // Keep background synchronization passive. The explicit native-mode
-    // switch activates this returned Combat after selecting native mode.
+    // Scene round edits made through OP2 controls also reach the native mirror.
+    // The native Next Round wrapper temporarily suppresses this path while it
+    // advances OP2 internally, preventing a duplicate Combat round transition.
+    if (!NATIVE_ROUND_ADVANCE_PENDING.has(scene)) {
+      await synchronizeMirrorRound(scene, combat);
+    }
+
+    // Keep background synchronization passive except for the mirrored round
+    // clock, which must follow the Action Scene through Foundry's native API.
     return combat;
   } catch (error) {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
@@ -519,7 +866,12 @@ export function registerCombatMirror() {
   // which tracker view is selected for that Combat. Native CombatTracker then
   // lists OP2 mirrors beside ordinary native encounters.
   // The Action Scene changes frequently; only represented fields schedule a sync.
-  Hooks.once("ready", () => void syncCombatMirror());
+  Hooks.once("ready", async () => {
+    // Do not wrap OP2 methods unless Foundry exposes both native round APIs.
+    // A partial bridge would let the Scene advance while its native clock stays behind.
+    if (installCombatRoundBridge()) installOP2RoundBridge();
+    await syncCombatMirror();
+  });
   // The Canvas Scene may not be ready during the initial ready hook. Re-sync
   // once its TokenDocuments are available so Actor-UUID participants inherit
   // the same placed-token texture and tokenId as native Combatants.
