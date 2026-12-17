@@ -42,6 +42,7 @@ jobs:
       - name: Validate JavaScript syntax and smoke tests
         run: |
           node --check scripts/main.mjs
+          node --check scripts/settings-ui.mjs
           node --check scripts/tracker.mjs
           node --check scripts/combat-mirror.mjs
           node --check scripts/participant-states.mjs
