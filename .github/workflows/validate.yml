@@ -11,6 +11,7 @@ on:
       - active-effects
       - fix/mirror-round-drift
       - performance-optimizations
+      - settings-ui
       - "fix-*"
   pull_request:
     branches:
