@@ -2331,35 +2331,172 @@
 }
 
 
-/* Native Foundry SettingsConfig: restrained section headings for Paranormal Tracker settings. */
-.pat-settings-config .pat-settings-section-divider {
+
+
+/* Settings submenus use the standard Foundry ApplicationV2 window. */
+.pat-settings-window .window-content {
+  padding: 0.75rem;
+}
+
+.pat-settings-window .pat-settings-panel {
   display: flex;
   flex-direction: column;
-  gap: 0.16rem;
-  margin: 1.05rem 0 0.45rem;
-  padding: 0.48rem 0.65rem 0.42rem;
-  border-left: 3px solid #963840;
-  border-bottom: 1px solid rgba(180, 148, 148, 0.2);
-  background: linear-gradient(90deg, rgba(104, 29, 37, 0.17), transparent 82%);
+  gap: 0.8rem;
 }
 
-.pat-settings-config .pat-settings-section-divider:first-child {
-  margin-top: 0.2rem;
+.pat-settings-window .pat-settings-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.15rem 0 0.7rem;
+  border-bottom: 1px solid var(--color-border-light-2, #655456);
 }
 
-.pat-settings-config .pat-settings-section-title {
-  color: var(--color-text-light-1, #eee);
+.pat-settings-window .pat-settings-intro-icon {
+  display: grid;
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: 0 0 2.1rem;
+  place-items: center;
+  border: 1px solid #8e343b;
+  border-radius: 3px;
+  background: rgba(104, 29, 37, 0.22);
+  color: #e4b6b5;
+}
+
+.pat-settings-window .pat-settings-intro h2 {
+  margin: 0;
+  border: 0;
+  font-size: 1rem;
+}
+
+.pat-settings-window .pat-settings-intro p {
+  margin: 0.18rem 0 0;
+  color: var(--color-text-light-5, #aaa);
   font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.09em;
+  line-height: 1.4;
 }
 
-.pat-settings-config .pat-settings-section-description {
+.pat-settings-window .pat-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.1);
+}
+
+.pat-settings-window .pat-settings-section h3 {
+  margin: 0;
+  padding: 0 0 0.35rem;
+  border-bottom: 1px solid rgba(180, 148, 148, 0.2);
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pat-settings-window .pat-settings-section-description {
+  margin: -0.25rem 0 0;
   color: var(--color-text-light-5, #999);
-  font-size: 0.67rem;
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
+.pat-settings-window .pat-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.pat-settings-window .pat-settings-field > span {
+  color: var(--color-text-light-2, #ddd);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.pat-settings-window .pat-settings-field > small {
+  color: var(--color-text-light-5, #999);
+  font-size: 0.66rem;
   line-height: 1.35;
 }
 
-.pat-settings-config .pat-settings-section-divider + .form-group {
-  margin-top: 0.35rem;
+.pat-settings-window .pat-settings-field select {
+  width: 100%;
+}
+
+.pat-settings-window .pat-settings-distribution-link {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.6rem 0.65rem;
+  border: 1px solid rgba(155, 57, 64, 0.65);
+  border-left: 3px solid #963840;
+  border-radius: 3px;
+  background: rgba(104, 29, 37, 0.14);
+  color: var(--color-text-light-1, #eee);
+  text-align: left;
+}
+
+.pat-settings-window .pat-settings-distribution-link:hover {
+  border-color: #b04a4f;
+  background: rgba(117, 26, 33, 0.25);
+}
+
+.pat-settings-window .pat-settings-distribution-link span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.pat-settings-window .pat-settings-distribution-link small {
+  color: var(--color-text-light-5, #999);
+  font-size: 0.66rem;
+  line-height: 1.35;
+}
+
+.pat-settings-window .pat-settings-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.2rem;
+}
+
+.pat-settings-window .pat-settings-save {
+  display: inline-flex;
+  min-height: 2rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid #8b343b;
+  border-radius: 3px;
+  background: linear-gradient(100deg, #64232a, #451b21);
+  color: #f5e4e2;
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.pat-settings-window .pat-settings-save:hover:not(:disabled) {
+  border-color: #c05b60;
+  background: linear-gradient(100deg, #7a2a33, #562027);
+}
+
+.pat-settings-window .pat-settings-save:disabled {
+  opacity: 0.5;
+}
+
+.pat-settings-window .pat-settings-disposition-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@media (max-width: 480px) {
+  .pat-settings-window .pat-settings-disposition-grid {
+    grid-template-columns: 1fr;
+  }
 }
