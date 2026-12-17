@@ -1,5 +1,6 @@
 import { registerTracker } from "./tracker.mjs";
 import { registerCombatMirror } from "./combat-mirror.mjs";
+import { registerSettingsPresentation } from "./settings-ui.mjs";
 
 const MODULE_ID = "paranormal-action-tracker";
 
@@ -22,15 +23,15 @@ Hooks.once("init", () => {
 
   const dispositionChoices = { allies: "Aliados", enemies: "Inimigos" };
   const stealthDispositionSettings = [
-    ["stealthDispositionFriendly", "Furtividade — Token Friendly", "allies"],
-    ["stealthDispositionNeutral", "Furtividade — Token Neutral", "allies"],
-    ["stealthDispositionSecret", "Furtividade — Token Secret", "allies"],
-    ["stealthDispositionHostile", "Furtividade — Token Hostile", "enemies"]
+    ["stealthDispositionFriendly", "Friendly", "allies"],
+    ["stealthDispositionNeutral", "Neutral", "allies"],
+    ["stealthDispositionSecret", "Secret", "allies"],
+    ["stealthDispositionHostile", "Hostile", "enemies"]
   ];
   for (const [key, name, fallback] of stealthDispositionSettings) {
     game.settings.register(MODULE_ID, key, {
       name,
-      hint: "Define em qual fase o Token começa quando não existe uma Cena de Furtividade ativa.",
+      hint: "Fase inicial para Tokens com esta disposição quando não há uma Cena de Ação de Furtividade ativa.",
       scope: "world",
       config: true,
       type: String,
@@ -40,8 +41,8 @@ Hooks.once("init", () => {
   }
 
   game.settings.register(MODULE_ID, "stealthSortOrder", {
-    name: "Furtividade — Ordenação dos participantes",
-    hint: "Define como os participantes são ordenados dentro das fases Aliados e Inimigos.",
+    name: "Ordenação dos participantes",
+    hint: "Escolhe a ordem dos participantes nas fases Aliados e Inimigos.",
     scope: "world",
     config: true,
     type: String,
@@ -54,8 +55,8 @@ Hooks.once("init", () => {
   });
 
   game.settings.register(MODULE_ID, "stealthHideoutVisibility", {
-    name: "Furtividade — Visibilidade dos dados de esconderijo",
-    hint: "Define quais dados de esconderijo os jogadores podem ver. O Mestre sempre vê todos.",
+    name: "Visibilidade dos dados de esconderijo",
+    hint: "Define quais dados de esconderijo ficam visíveis para os jogadores. O Mestre sempre vê todos.",
     scope: "world",
     config: true,
     type: String,
@@ -68,14 +69,15 @@ Hooks.once("init", () => {
   });
 
   game.settings.register(MODULE_ID, "actorFolderImages", {
-    name: "Usar imagem principal do Actor no Combat Tracker",
-    hint: "Mostra a imagem da ficha do Actor em vez da imagem do Token nos trackers.",
+    name: "Usar imagem principal do Actor",
+    hint: "Usa a imagem principal exibida na pasta de Atores em vez da imagem do Token nos trackers.",
     scope: "world",
-    config: false,
+    config: true,
     type: Boolean,
     default: true
   });
 
+  registerSettingsPresentation();
   registerTracker();
   registerCombatMirror();
   console.log(`${MODULE_ID} | inicializado`);
