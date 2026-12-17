@@ -5,6 +5,10 @@ const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 const ACTIVE_SCENE_TYPES = new Set();
 const MIRROR_ROUND_BRIDGE_BYPASS = new WeakSet();
+// A native Next Round advances OP2 first; suppress sync-pass reconciliation until
+// Foundry's own round method has completed, or the mirror would advance twice.
+const NATIVE_ROUND_ADVANCE_PENDING = new WeakSet();
+const MAX_MIRROR_ROUND_RECONCILIATION_STEPS = 20;
 const OP2_ADVANCE_BRIDGE = Symbol.for("paranormal-action-tracker.op2-advance-bridge");
 const OP2_START_BRIDGE = Symbol.for("paranormal-action-tracker.op2-start-bridge");
 const COMBAT_NEXT_ROUND_BRIDGE = Symbol.for("paranormal-action-tracker.combat-next-round-bridge");
@@ -389,20 +393,28 @@ async function advanceOp2SceneToNextRound(scene) {
     throw new Error("A função de avanço de rodada do Ordem Paranormal 2 não está disponível.");
   }
   const startingRound = Math.max(0, Number(scene.system?.rodada) || 0);
-  // OP2 can have one, two or three phases before its round actually changes.
-  // Call its original rule engine until exactly one full OP2 round is completed.
-  for (let transitions = 0; transitions < 4; transitions += 1) {
-    if (!scene.system?.ativa) {
-      throw new Error("A Cena de Ação foi encerrada antes de concluir a rodada.");
+  // This path is entered by Foundry's native Next Round wrapper. Keep background
+  // mirror sync from advancing the Combat while OP2 phases are being completed;
+  // the original native Next Round call below will advance it exactly once.
+  NATIVE_ROUND_ADVANCE_PENDING.add(scene);
+  try {
+    // OP2 can have one, two or three phases before its round actually changes.
+    // Call its original rule engine until exactly one full OP2 round is completed.
+    for (let transitions = 0; transitions < 4; transitions += 1) {
+      if (!scene.system?.ativa) {
+        throw new Error("A Cena de Ação foi encerrada antes de concluir a rodada.");
+      }
+      await advance.call(game.op2, scene);
+      const currentRound = Math.max(0, Number(scene.system?.rodada) || 0);
+      if (currentRound > startingRound) return currentRound;
+      if (currentRound < startingRound) {
+        throw new Error("O sistema OP2 alterou a rodada para trás durante um avanço.");
+      }
     }
-    await advance.call(game.op2, scene);
-    const currentRound = Math.max(0, Number(scene.system?.rodada) || 0);
-    if (currentRound > startingRound) return currentRound;
-    if (currentRound < startingRound) {
-      throw new Error("O sistema OP2 alterou a rodada para trás durante um avanço.");
-    }
+    throw new Error("O sistema OP2 não concluiu uma rodada dentro do limite esperado de fases.");
+  } finally {
+    NATIVE_ROUND_ADVANCE_PENDING.delete(scene);
   }
-  throw new Error("O sistema OP2 não concluiu uma rodada dentro do limite esperado de fases.");
 }
 
 async function synchronizeSceneAfterNativeRewind(scene, combat) {
@@ -511,12 +523,12 @@ function installOP2RoundBridge() {
           await syncCombatMirror();
           const mirror = await findMirror(scene);
           if (mirror) {
-            const difference = after - Math.max(0, Number(mirror.round) || 0);
-            if (difference > 4) {
-              throw new Error("A diferença entre a rodada OP2 e a rodada nativa excedeu o limite seguro.");
-            }
-            for (let step = 0; step < difference; step += 1) {
-              await runNativeMirrorRound(mirror, originalCombatNextRound);
+            const nativeRound = Math.max(0, Number(mirror.round) || 0);
+            if (nativeRound !== after) {
+              throw new Error(
+                "Não foi possível sincronizar as rodadas do espelho após o avanço OP2 " +
+                "(OP2: " + after + "; Foundry: " + nativeRound + ")."
+              );
             }
           }
         }
@@ -544,13 +556,13 @@ function installOP2RoundBridge() {
           await syncCombatMirror();
           const mirror = await findMirror(scene);
           if (mirror) {
-            const difference = Math.max(0, Number(scene.system.rodada) || 0) - Math.max(0, Number(mirror.round) || 0);
-            if (Math.abs(difference) > 4) {
-              throw new Error("A diferença entre a rodada OP2 e a rodada nativa excedeu o limite seguro.");
-            }
-            const method = difference >= 0 ? originalCombatNextRound : originalCombatPreviousRound;
-            for (let step = 0; step < Math.abs(difference); step += 1) {
-              await runNativeMirrorRound(mirror, method);
+            const sceneRound = Math.max(1, Number(scene.system.rodada) || 1);
+            const nativeRound = Math.max(0, Number(mirror.round) || 0);
+            if (nativeRound !== sceneRound) {
+              throw new Error(
+                "Não foi possível sincronizar as rodadas do espelho ao iniciar a Cena " +
+                "(OP2: " + sceneRound + "; Foundry: " + nativeRound + ")."
+              );
             }
           }
         }
@@ -587,6 +599,65 @@ export async function endActionSceneCombat(scene) {
   }
 
   await closeLinkedActionScene(scene);
+}
+
+/**
+ * Reconcile a mirror's native round with the authoritative OP2 Action Scene by
+ * calling Foundry's own round APIs. Never assign Combat.round directly: those
+ * APIs are what drive round hooks, timed effects and world-clock integrations.
+ */
+async function synchronizeMirrorRound(scene, combat) {
+  if (!game.user?.isGM || !scene?.system?.ativa || !combat) return false;
+  if (NATIVE_ROUND_ADVANCE_PENDING.has(scene)) return false;
+
+  const targetRound = Math.max(1, Number(scene.system?.rodada) || 1);
+  let currentRound = Math.max(0, Number(combat.round) || 0);
+  const difference = targetRound - currentRound;
+  if (difference === 0) return true;
+
+  const steps = Math.abs(difference);
+  if (steps > MAX_MIRROR_ROUND_RECONCILIATION_STEPS) {
+    throw new Error(
+      "A rodada do Combat espelhado está muito distante da Cena OP2 para uma correção automática segura " +
+      "(OP2: " + targetRound + "; Foundry: " + currentRound + "; diferença: " + difference + ")."
+    );
+  }
+
+  const direction = Math.sign(difference);
+  const method = direction > 0 ? originalCombatNextRound : originalCombatPreviousRound;
+  if (typeof method !== "function") {
+    throw new Error("A API nativa de avanço/recuo de rodada do Foundry não está disponível para sincronizar o espelho.");
+  }
+
+  for (let step = 0; step < steps; step += 1) {
+    const before = Math.max(0, Number(combat.round) || 0);
+    await runNativeMirrorRound(combat, method);
+    const after = Math.max(0, Number(combat.round) || 0);
+    if (after !== before + direction) {
+      throw new Error(
+        "O Foundry não avançou a rodada do Combat espelhado como esperado " +
+        "(antes: " + before + "; depois: " + after + "; destino OP2: " + targetRound + ")."
+      );
+    }
+    currentRound = after;
+  }
+
+  if (currentRound !== targetRound) {
+    throw new Error(
+      "A rodada do Combat espelhado continuou divergente após a sincronização " +
+      "(OP2: " + targetRound + "; Foundry: " + currentRound + ")."
+    );
+  }
+
+  if (steps > 1) {
+    console.warn(MODULE_ID + " | divergência de rodada recuperada pelo ciclo nativo do Foundry.", {
+      sceneUuid: scene.uuid,
+      combatId: combat.id,
+      targetRound,
+      steps
+    });
+  }
+  return true;
 }
 
 /**
@@ -720,8 +791,15 @@ async function syncCombatMirrorPass() {
     if (combat.turn !== 0) combatUpdate.turn = 0;
     if (Object.keys(combatUpdate).length) await combat.update(combatUpdate);
 
-    // Keep background synchronization passive. The explicit native-mode
-    // switch activates this returned Combat after selecting native mode.
+    // Scene round edits made through OP2 controls also reach the native mirror.
+    // The native Next Round wrapper temporarily suppresses this path while it
+    // advances OP2 internally, preventing a duplicate Combat round transition.
+    if (!NATIVE_ROUND_ADVANCE_PENDING.has(scene)) {
+      await synchronizeMirrorRound(scene, combat);
+    }
+
+    // Keep background synchronization passive except for the mirrored round
+    // clock, which must follow the Action Scene through Foundry's native API.
     return combat;
   } catch (error) {
     console.error(MODULE_ID + " | falha ao sincronizar Combat/Combatants", error);
