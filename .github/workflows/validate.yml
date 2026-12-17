@@ -9,6 +9,7 @@ on:
       - furtividade-tracker
       - furtividade-tracker-copy
       - active-effects
+      - fix/mirror-round-drift
       - performance-optimizations
       - "fix-*"
   pull_request:
