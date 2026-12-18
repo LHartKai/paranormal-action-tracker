@@ -4077,6 +4077,16 @@ async function restorePursuitInitiatives(combat, { includeUnstartedMirror = fals
   for (const combatant of originals) await combatant.unsetFlag(MODULE_ID, "pursuitOriginalInitiative");
 }
 
+async function applyPursuitInitiativeOrder(combat) {
+  if (!game.user?.isGM || !combat || isMirrorCombat(combat) || !combat.started) return;
+  const rows = sortPursuitRows(pursuitCombatantRows(combat), "initiative");
+  await savePursuitOrder(combat, rows, {
+    round: Math.max(0, Number(combat.round) || 0),
+    applyInitiative: true,
+    mode: "initiative"
+  });
+}
+
 async function savePursuitDropOrder(combat, combatantId, targetIndex) {
   if (!game.user?.isGM || !combat || !combatantId) return;
   const mode = pursuitOrderMode();
@@ -7137,6 +7147,13 @@ export function registerTracker() {
     void (async () => {
       PURSUIT_SORT_CHANGES_PENDING.add(combat);
       try {
+        const mode = pursuitOrderMode();
+        // Advancements order is recalculated from progress every round. Discard
+        // the prior manual/narrative order before building this mode's list.
+        if (mode === "advances") {
+          await combat.unsetFlag(MODULE_ID, "pursuitOrder");
+          await combat.unsetFlag(MODULE_ID, "pursuitOrderRound");
+        }
         // Keep the original initiative snapshot while moving between Pursuit
         // layouts. Restoring it here and immediately writing synthetic values
         // again used to rebuild the native turn list twice per mode change.
