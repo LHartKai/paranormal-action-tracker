@@ -3035,12 +3035,21 @@ async function createActionSceneFromCombat(combat) {
     ? fallbackName
     : (isPursuit ? "Cena de Perseguição" : "Cena de Combate"));
   const pursuitSettings = isPursuit ? pursuitEncounterSettings(combat) : null;
+  const pursuitCuts = isPursuit
+    ? Object.entries(pursuitSettings.roundRequirements)
+        .map(([rodada, minimo]) => ({ rodada: Number(rodada), minimo: Number(minimo) || 0 }))
+        .filter(corte => Number.isInteger(corte.rodada) && corte.rodada > 0)
+    : [];
+  if (isPursuit) {
+    const finalCut = pursuitCuts.find(corte => corte.rodada === pursuitSettings.duration);
+    if (finalCut) finalCut.minimo = Math.max(finalCut.minimo, pursuitSettings.totalAdvances);
+    else pursuitCuts.push({ rodada: pursuitSettings.duration, minimo: pursuitSettings.totalAdvances });
+    pursuitCuts.sort((a, b) => a.rodada - b.rodada);
+  }
   const pursuitParams = isPursuit ? {
     rodadas: pursuitSettings.duration,
-    cortes: Object.entries(pursuitSettings.roundRequirements).map(([rodada, minimo]) => ({
-      rodada: Number(rodada),
-      minimo: Number(minimo) || 0
-    }))
+    cortes: pursuitCuts,
+    dt: 10
   } : undefined;
 
   // This conversion is reachable only through the GM's explicit "Abrir ficha de Cena" menu.
@@ -6272,7 +6281,12 @@ export function registerTracker() {
             return;
           }
           if (action === "toggle-pursuit-acted") {
-            await togglePursuitActed(pursuitCombat, button.dataset.combatantId);
+            const combatantId = button.dataset.combatantId;
+            const combatant = pursuitCombat.combatants?.get?.(combatantId)
+              ?? [...(pursuitCombat.combatants ?? [])].find(entry => entry.id === combatantId);
+            const participantActor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+            if (game.user?.isGM) await togglePursuitActed(pursuitCombat, combatantId);
+            else await submitPlayerPursuitActedRequest(pursuitCombat, combatantId, participantActor, button);
             return;
           }
         }
@@ -6754,6 +6768,28 @@ export function registerTracker() {
     })().catch(error => console.error(MODULE_ID + " | falha ao aplicar a nova ordenação da Perseguição.", error));
   });
 
+async function submitPlayerPursuitActedRequest(combat, combatantId, actor, button) {
+  if (!actor || actor.type !== "personagem" || !actor.isOwner || !combatantId) return;
+  const request = {
+    requestId: foundry.utils.randomID(),
+    kind: "pursuit-toggle-acted",
+    source: "combat",
+    combatId: combat.id,
+    combatantId,
+    round: Math.max(0, Number(combat.round) || 0)
+  };
+  button.disabled = true;
+  try {
+    await actor.update({
+      ["flags." + MODULE_ID + "." + PLAYER_FINISH_TURN_REQUEST_FLAG]: request
+    });
+  } catch (error) {
+    button.disabled = false;
+    console.error(MODULE_ID + " | não foi possível enviar a alteração Já agiu da Perseguição.", { request, error });
+    ui.notifications.error("Não foi possível atualizar Já agiu.");
+  }
+}
+
 async function submitPlayerPursuitTurnRequest(combat, action, button) {
   const actor = game.user?.character;
   if (!actor || actor.type !== "personagem" || !actor.isOwner) {
@@ -6801,6 +6837,40 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
         typeof actor.testUserPermission !== "function" ||
         !actor.testUserPermission(requester, ownerPermission)
       ) return;
+
+      if (request.kind === "pursuit-toggle-acted") {
+        const combat = game.combats?.get?.(request.combatId);
+        if (
+          !combat ||
+          isMirrorCombat(combat) ||
+          trackerPresentationForCombat(combat) !== "pursuit" ||
+          !combat.started ||
+          Number(request.round) !== Math.max(0, Number(combat.round) || 0)
+        ) return;
+
+        const combatantId = request.combatantId;
+        const combatant = combat.combatants?.get?.(combatantId)
+          ?? [...(combat.combatants ?? [])].find(entry => entry.id === combatantId);
+        const combatantActor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+        if (
+          !combatant ||
+          combatantActor?.uuid !== actor.uuid ||
+          combatant.hidden ||
+          combatant.defeated ||
+          actorHasDefeatedStatus(actor)
+        ) return;
+
+        const acted = pursuitActedState(combat);
+        if (acted.has(combatantId)) acted.delete(combatantId);
+        else acted.add(combatantId);
+        await combat.setFlag(MODULE_ID, "pursuitActed", {
+          round: Math.max(0, Number(combat.round) || 0),
+          ids: [...acted]
+        });
+        refreshActivePhaseTurnMarkers(combat);
+        scheduleTrackerRender(0);
+        return;
+      }
 
       if (request.kind === "pursuit-navigation") {
         const combat = game.combats?.get?.(request.combatId);
