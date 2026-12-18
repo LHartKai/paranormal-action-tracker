@@ -187,8 +187,10 @@ class StealthDistributionApplication extends HandlebarsApplicationMixin(Applicat
 function installPursuitOrderControl() {
   Hooks.on("renderCombatTrackerConfig", (_application, html) => {
     const root = html instanceof HTMLElement ? html : html?.[0];
-    const form = root?.querySelector?.("form");
-    if (!form || form.querySelector("[data-pat-pursuit-order-setting]")) return;
+    const form = root?.matches?.("form")
+      ? root
+      : (root?.querySelector?.("form") ?? root?.querySelector?.(".window-content") ?? root);
+    if (!form?.append || form.querySelector?.("[data-pat-pursuit-order-setting]")) return;
 
     const fieldset = document.createElement("fieldset");
     fieldset.className = "form-group";
