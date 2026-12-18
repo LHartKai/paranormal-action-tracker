@@ -4402,26 +4402,50 @@ async function togglePursuitActed(combat, combatantId) {
 }
 
 async function navigatePursuitTurn(combat, direction = "next") {
-  if (!combat?.started || !["next", "previous"].includes(direction)) return;
+  if (!game.user?.isGM || !combat?.started || !["next", "previous"].includes(direction)) return;
+
+  const startingRound = Math.max(0, Number(combat.round) || 0);
+  const previousCurrentId = combat.combatant?.id ?? null;
+  const acted = pursuitActedState(combat);
+
   if (direction === "previous") {
     await combat.previousTurn();
-    const currentId = combat.combatant?.id;
-    const acted = pursuitActedState(combat);
-    if (currentId) acted.delete(currentId);
-    await combat.setFlag(MODULE_ID, "pursuitActed", {
-      round: Math.max(0, Number(combat.round) || 0),
-      ids: [...acted]
-    });
   } else {
-    const currentId = combat.combatant?.id;
-    const acted = pursuitActedState(combat);
-    if (currentId) acted.add(currentId);
+    if (previousCurrentId) acted.add(previousCurrentId);
     await combat.setFlag(MODULE_ID, "pursuitActed", {
-      round: Math.max(0, Number(combat.round) || 0),
+      round: startingRound,
       ids: [...acted]
     });
     await combat.nextTurn();
   }
+
+  const currentRound = Math.max(0, Number(combat.round) || 0);
+  const currentId = combat.combatant?.id ?? null;
+  if (currentRound !== startingRound) {
+    await combat.setFlag(MODULE_ID, "pursuitActed", { round: currentRound, ids: [] });
+  } else {
+    const currentActed = pursuitActedState(combat);
+    if (direction === "previous" && currentId) currentActed.delete(currentId);
+    await combat.setFlag(MODULE_ID, "pursuitActed", {
+      round: currentRound,
+      ids: [...currentActed]
+    });
+  }
+
+  await combat.setFlag(MODULE_ID, "pursuitCurrentTurn", currentId);
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function navigatePursuitRound(combat, direction = "next") {
+  if (!game.user?.isGM || !combat?.started || !["next", "previous"].includes(direction)) return;
+  const startingRound = Math.max(0, Number(combat.round) || 0);
+  if (direction === "previous") await combat.previousRound();
+  else await combat.nextRound();
+
+  const currentRound = Math.max(0, Number(combat.round) || 0);
+  if (currentRound === startingRound) return;
+  await combat.setFlag(MODULE_ID, "pursuitActed", { round: currentRound, ids: [] });
   await combat.setFlag(MODULE_ID, "pursuitCurrentTurn", combat.combatant?.id ?? null);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
@@ -6332,6 +6356,14 @@ export function registerTracker() {
             await rollPursuitInitiativeBatch(pursuitCombat, { npcsOnly: true });
             return;
           }
+          if (action === "pursuit-previous-round") {
+            await navigatePursuitRound(pursuitCombat, "previous");
+            return;
+          }
+          if (action === "pursuit-next-round") {
+            await navigatePursuitRound(pursuitCombat, "next");
+            return;
+          }
           if (action === "pursuit-previous-turn") {
             if (game.user?.isGM) await navigatePursuitTurn(pursuitCombat, "previous");
             else await submitPlayerPursuitTurnRequest(pursuitCombat, "previous", button);
@@ -6340,6 +6372,10 @@ export function registerTracker() {
           if (action === "pursuit-next-turn" || action === "pursuit-end-turn") {
             if (game.user?.isGM) await navigatePursuitTurn(pursuitCombat, "next");
             else await submitPlayerPursuitTurnRequest(pursuitCombat, "next", button);
+            return;
+          }
+          if (action === "pursuit-end-combat") {
+            if (game.user?.isGM) await endSelectedEncounter(this, pursuitCombat, null);
             return;
           }
 
@@ -6970,31 +7006,8 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
           request.combatantId !== (combat.combatant?.id ?? "")
         ) return;
 
-        const acted = pursuitActedState(combat);
-        if (request.action === "next") {
-          const activeId = combat.combatant?.id;
-          if (activeId) acted.add(activeId);
-          await combat.setFlag(MODULE_ID, "pursuitActed", {
-            round: Math.max(0, Number(combat.round) || 0),
-            ids: [...acted]
-          });
-          await combat.nextTurn();
-        } else if (request.action === "previous") {
-          await combat.previousTurn();
-          const newCurrent = combat.combatant?.id;
-          if (newCurrent) {
-            const nextActed = pursuitActedState(combat);
-            nextActed.delete(newCurrent);
-            await combat.setFlag(MODULE_ID, "pursuitActed", {
-              round: Math.max(0, Number(combat.round) || 0),
-              ids: [...nextActed]
-            });
-          }
-        } else return;
-
-        await combat.setFlag(MODULE_ID, "pursuitCurrentTurn", combat.combatant?.id ?? null);
-        refreshActivePhaseTurnMarkers(combat);
-        scheduleTrackerRender(0);
+        if (!["next", "previous"].includes(request.action)) return;
+        await navigatePursuitTurn(combat, request.action);
         return;
       }
 
