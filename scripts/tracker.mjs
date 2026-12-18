@@ -2798,7 +2798,7 @@ function renderStealthSkillRollAction(message, html) {
   actions.append(button);
 }
 
-async function applyChatHideoutRoll(actor, roll) {
+async function applyChatHideoutRoll(actor, roll, existingHideout = null) {
   const dice = op2RollHideoutDice(roll);
   const dados = dice
     .filter(die => die.contado && !die.pavor && !die.anulado)
@@ -2808,13 +2808,17 @@ async function applyChatHideoutRoll(actor, roll) {
     dados.push({ dado: dados[0].dado, valor: extra.total });
   }
   await ensureStealthActorState(actor);
-  const existing = stealthActorProgress(actor).hideout;
+  const existing = Array.isArray(existingHideout)
+    ? existingHideout
+    : stealthActorProgress(actor).hideout;
   const combined = [...existing, ...dados];
   await actor.update({
     "system.estado.furtividade.esconderijo": combined,
     "system.estado.furtividade.testou": true
   });
   await markTrackerPreparedStealthHideout(actor);
+  refreshStealthTokenOverlays(actor);
+  scheduleTrackerRender(0);
   ui.notifications.info("Resultado do chat usado como dado(s) de esconderijo de " + actor.name + ".");
   return combined;
 }
@@ -2861,6 +2865,12 @@ async function rollStealthHideout(actor, { rapido = false } = {}) {
   if (actor.type === "npc") return rollStealthHideoutForNpc(actor, { rapido });
   if (actor.type !== "personagem") return;
   await ensureStealthActorState(actor);
+
+  // The OP2 system's testeDeEsconderijo writes its result directly to the Actor,
+  // replacing the previous array. Keep a snapshot so tracker-triggered rerolls
+  // can append the new result without losing any hideout dice already stored.
+  const previousHideout = foundry.utils.deepClone(stealthActorProgress(actor).hideout);
+
   const systemRoll = game.op2?.vigilia?.testeDeEsconderijo;
   if (typeof systemRoll !== "function") {
     ui.notifications.warn("O teste de esconderijo do sistema Ordem Paranormal 2 não está disponível.");
@@ -2898,14 +2908,45 @@ async function rollStealthHideout(actor, { rapido = false } = {}) {
   if (!rapido) chatRoot?.addEventListener("click", captureChatRoll, true);
   try {
     const result = await systemRoll(actor, { rapido });
-    if (!rapido && selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
-    if (result !== null && result !== undefined) await markTrackerPreparedStealthHideout(actor);
+    if (result !== null && result !== undefined) {
+      // Current OP2 returns the newly rolled hideout dice (including its
+      // critical bonus) after having written them as a replacement on the Actor.
+      let added = Array.isArray(result) ? foundry.utils.deepClone(result) : null;
+
+      // Compatibility fallback for system versions that don't return the dice
+      // array but still expose the clicked OP2 chat roll.
+      if (!added && !rapido && selectedChatRoll) {
+        return await applyChatHideoutRoll(actor, selectedChatRoll, previousHideout);
+      }
+
+      // If a compatible system version returns another value, recover the
+      // replacement array only when it actually changed during this roll.
+      if (!added) {
+        const currentHideout = stealthActorProgress(actor).hideout;
+        if (JSON.stringify(currentHideout) !== JSON.stringify(previousHideout)) {
+          added = foundry.utils.deepClone(currentHideout);
+        }
+      }
+
+      if (added) {
+        const combined = [...previousHideout, ...added];
+        await actor.update({
+          "system.estado.furtividade.esconderijo": combined,
+          "system.estado.furtividade.testou": true
+        });
+        await markTrackerPreparedStealthHideout(actor);
+        refreshStealthTokenOverlays(actor);
+        scheduleTrackerRender(0);
+        return combined;
+      }
+
+      await markTrackerPreparedStealthHideout(actor);
+    }
     return result;
   } finally {
     if (!rapido) chatRoot?.removeEventListener("click", captureChatRoll, true);
   }
 }
-
 async function moveStealthActorToWaiting(actor) {
   if (!game.user?.isGM || actor?.type !== "personagem") return;
   const tracker = ui?.combat;
