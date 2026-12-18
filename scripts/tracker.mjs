@@ -116,6 +116,7 @@ const BOUND = new WeakSet();
 const STEALTH_BATCH_ROLLS_PENDING = new WeakSet();
 const CLEANED_LAYOUT = new WeakSet();
 const AUTO_ADVANCE_PENDING = new WeakSet();
+const PURSUIT_SORT_CHANGES_PENDING = new WeakSet();
 let combatForPartsRender = null;
 let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
@@ -7119,8 +7120,10 @@ export function registerTracker() {
       ?? game?.combat;
     if (!combat || trackerPresentationForCombat(combat) !== "pursuit") return;
     void (async () => {
-      const mode = pursuitOrderMode();
-      if (mode === "initiative") {
+      PURSUIT_SORT_CHANGES_PENDING.add(combat);
+      try {
+        const mode = pursuitOrderMode();
+        if (mode === "initiative") {
         // Older releases could have written synthetic initiative ranks while
         // the Combat was still being prepared. Restore those native values
         // before rendering the custom Tracker initiative order.
@@ -7128,13 +7131,16 @@ export function registerTracker() {
           await restorePursuitInitiatives(combat, { includeUnstartedMirror: true });
         }
         await applyPursuitRoundOrder(combat, { force: true });
-      } else {
-        await restorePursuitInitiatives(combat);
-        if (mode === "advances") {
-          await combat.unsetFlag(MODULE_ID, "pursuitOrder");
-          await combat.unsetFlag(MODULE_ID, "pursuitOrderRound");
+        } else {
+          await restorePursuitInitiatives(combat);
+          if (mode === "advances") {
+            await combat.unsetFlag(MODULE_ID, "pursuitOrder");
+            await combat.unsetFlag(MODULE_ID, "pursuitOrderRound");
+          }
+          await applyPursuitRoundOrder(combat, { force: true });
         }
-        await applyPursuitRoundOrder(combat, { force: true });
+      } finally {
+        PURSUIT_SORT_CHANGES_PENDING.delete(combat);
       }
       suppressNextPursuitMarkerRefresh(ui?.combat, combat);
       scheduleTrackerRender(0);
@@ -7653,7 +7659,9 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
     }
 
     refreshIfDisplayedCombat(combat);
-    refreshActivePhaseTurnMarkers(combat);
+    if (!PURSUIT_SORT_CHANGES_PENDING.has(combat)) {
+      refreshActivePhaseTurnMarkers(combat);
+    }
     if (isDisplayed) refreshStealthTokenOverlays();
   });
   Hooks.on("deleteCombat", combat => {
@@ -7682,7 +7690,7 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
     const pursuitInitiativeOnly = trackerPresentationForCombat(parent) === "pursuit"
       && changedKeys.length > 0
       && changedKeys.every(key => key === "initiative" || key.startsWith("initiative."));
-    if (pursuitInitiativeOnly) {
+    if (PURSUIT_SORT_CHANGES_PENDING.has(parent) || pursuitInitiativeOnly) {
       suppressNextPursuitMarkerRefresh(ui?.combat, parent);
     } else {
       refreshActivePhaseTurnMarkers(parent);
