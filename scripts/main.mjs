@@ -52,7 +52,8 @@ Hooks.once("init", () => {
       advances: "Maior número de Avanços",
       alphabetical: "Ordem alfabética",
       narrative: "Narrativa"
-    }
+    },
+    onChange: value => Hooks.callAll(MODULE_ID + ".pursuitSortOrderChanged", value)
   });
 
   game.settings.register(MODULE_ID, "stealthSortOrder", {
