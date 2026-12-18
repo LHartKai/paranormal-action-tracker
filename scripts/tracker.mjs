@@ -1815,6 +1815,34 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
   return badge;
 }
 
+function stealthActorPhaseInEncounter(actor, combat, scene) {
+  if (!actor?.uuid) return null;
+  if (scene?.system?.tipo === "furtividade") {
+    const uuid = (scene.system.participantes ?? []).find(candidate =>
+      resolveActor(candidate, scene)?.uuid === actor.uuid
+    );
+    if (!uuid) return null;
+    const layout = stealthSceneLayout(scene);
+    if (layout.waiting.includes(uuid)) return "esperando";
+    for (const phase of STEALTH_PHASES) {
+      if (layout.phases[phase.key].includes(uuid)) return phase.key;
+    }
+    return null;
+  }
+  if (combat && !isMirrorCombat(combat) && trackerPresentationForCombat(combat) === "stealth") {
+    const combatant = [...(combat.combatants ?? [])].find(entry =>
+      (actorForDocument(entry.token ?? entry.actor) ?? entry.actor)?.uuid === actor.uuid
+    );
+    if (!combatant) return null;
+    const layout = stealthNativeLayout(combat);
+    if (layout.waiting.includes(combatant.id)) return "esperando";
+    for (const phase of STEALTH_PHASES) {
+      if (layout.phases[phase.key].includes(combatant.id)) return phase.key;
+    }
+  }
+  return null;
+}
+
 function renderStealthTokenOverlay(token) {
   removeStealthTokenOverlay(token);
   const actor = token?.actor ?? null;
@@ -1826,6 +1854,10 @@ function renderStealthTokenOverlay(token) {
     return;
   }
   if (encounter.mode !== "stealth" || !canViewStealthHideout(actor)) return;
+  // Only player characters assigned to Allies need a hideout warning. Enemies
+  // and the Waiting band are not expected to roll these dice.
+  if (actor.type !== "personagem" ||
+      stealthActorPhaseInEncounter(actor, encounter.combat, encounter.scene) !== "aliados") return;
   const { hideout } = stealthActorProgress(actor);
   if (!hideout.length && stealthActorIsDefeated(actor)) return;
   const canEdit = Boolean(game.user?.isGM || actor.isOwner);
@@ -3872,9 +3904,11 @@ async function clearParanormalCombat(combat) {
 
     ui.notifications.info("Todos os participantes foram movidos para a fase Geral.");
   } else if (presentation === "pursuit") {
-    const actors = [...(combat.combatants ?? [])]
+    const combatants = [...(combat.combatants ?? [])];
+    const actors = [...new Map(combatants
       .map(combatant => combatant.actor)
-      .filter(actor => actor?.type === "personagem");
+      .filter(actor => actor?.type === "personagem")
+      .map(actor => [actor.uuid ?? actor.id, actor])).values()];
     await Promise.all(actors.map(actor => actor.update({
       "system.estado.perseguicao.avanco": 0,
       "system.estado.perseguicao.folego": initialPursuitBreath(actor),
@@ -3884,11 +3918,25 @@ async function clearParanormalCombat(combat) {
       "system.estado.perseguicao.obstaculo": false,
       "system.estado.perseguicao.avisado": false
     })));
+
+    // Reset restores any initiative values replaced by the Tracker, then removes
+    // the custom roll data so every participant can roll again.
+    if (!isMirrorCombat(combat)) await restorePursuitInitiatives(combat);
+    for (const combatant of combatants) {
+      await combatant.unsetFlag(MODULE_ID, "pursuitInitiative");
+      await combatant.unsetFlag(MODULE_ID, "pursuitLastAdvanceRoll");
+      if (isMirrorCombat(combat)) {
+        await combatant.unsetFlag(MODULE_ID, "pursuitOriginalInitiative");
+      }
+    }
+    for (const key of ["pursuitOrder", "pursuitOrderRound", "pursuitCurrentTurn"]) {
+      if (combat.getFlag?.(MODULE_ID, key) !== undefined) await combat.unsetFlag(MODULE_ID, key);
+    }
     await combat.setFlag(MODULE_ID, "pursuitActed", {
       round: Math.max(0, Number(combat.round) || 0),
       ids: []
     });
-    ui.notifications.info("Progresso da Perseguição foi reiniciado.");
+    ui.notifications.info("Progresso e iniciativas da Perseguição foram reiniciados.");
   } else if (presentation === "stealth") {
     let actors = [];
     if (isMirrorCombat(combat)) {
@@ -4074,6 +4122,21 @@ async function restorePursuitInitiatives(combat, { includeUnstartedMirror = fals
   }
   if (updates.length) await combat.updateEmbeddedDocuments("Combatant", updates);
   for (const combatant of originals) await combatant.unsetFlag(MODULE_ID, "pursuitOriginalInitiative");
+}
+
+async function clearPursuitCombatantInitiative(combat, combatant) {
+  if (!combatant) return false;
+  const original = combatant.getFlag?.(MODULE_ID, "pursuitOriginalInitiative");
+  if (!isMirrorCombat(combat) && original !== undefined) {
+    await combat.updateEmbeddedDocuments("Combatant", [{
+      _id: combatant.id,
+      initiative: original?.value ?? null
+    }]);
+  }
+  await combatant.unsetFlag(MODULE_ID, "pursuitInitiative");
+  await combatant.unsetFlag(MODULE_ID, "pursuitLastAdvanceRoll");
+  if (original !== undefined) await combatant.unsetFlag(MODULE_ID, "pursuitOriginalInitiative");
+  return true;
 }
 
 async function applyPursuitInitiativeOrder(combat) {
@@ -6050,14 +6113,26 @@ export function registerTracker() {
         if (presentation === "pursuit") return "perseguicao";
         return null;
       };
-      const clearPursuitProgress = async actor => {
+      const clearPursuitProgress = async (actor, combat) => {
         if (!actor?.system?.estado?.perseguicao) return;
         await actor.update({
           "system.estado.perseguicao.avanco": 0,
           "system.estado.perseguicao.folego": initialPursuitBreath(actor)
         });
+        const combatant = [...(combat?.combatants ?? [])].find(entry =>
+          (actorForDocument(entry.token ?? entry.actor) ?? entry.actor)?.uuid === actor.uuid
+        );
+        if (combatant) {
+          await clearPursuitCombatantInitiative(combat, combatant);
+          const acted = pursuitActedState(combat);
+          acted.delete(combatant.id);
+          await combat.setFlag(MODULE_ID, "pursuitActed", {
+            round: Math.max(0, Number(combat.round) || 0),
+            ids: [...acted]
+          });
+        }
         scheduleTrackerRender(0);
-        ui.notifications.info("Avanço e fôlego de " + actor.name + " foram restaurados.");
+        ui.notifications.info("Avanço, fôlego e iniciativa de " + actor.name + " foram restaurados.");
       };
       const moveCombatantToGeneral = async target => {
         const scene = currentScene();
@@ -6135,6 +6210,20 @@ export function registerTracker() {
         const destination = phaseLayout(scene).phases[phaseKey];
         void saveMove(scene, { uuid, sourcePhase, copy: false }, phaseKey, destination.length);
       };
+      const moveStealthTo = (target, phaseKey) => {
+        if (!isGM() || !STEALTH_PHASE_LABELS[phaseKey]) return;
+        const uuid = currentUuid(target);
+        const scene = currentScene();
+        if (scene?.system?.tipo === "furtividade" && uuid) {
+          const destination = stealthSceneLayout(scene).phases[phaseKey];
+          return saveStealthSceneMove(scene, uuid, phaseKey, destination.length);
+        }
+        const combat = nativeCombatForRow();
+        const combatantId = contextCombatantId(target) ?? nativeCombatantId(target);
+        if (!combat || trackerPresentationForCombat(combat) !== "stealth" || !combatantId) return;
+        const destination = stealthNativeLayout(combat).phases[phaseKey];
+        return saveStealthNativeMove(combat, combatantId, phaseKey, destination.length);
+      };
 
       const contextActionVisible = (action, target) => {
         const mode = trackerModeForRow(target);
@@ -6172,7 +6261,7 @@ export function registerTracker() {
         }
         if (mode === "perseguicao") {
           if (!actor?.system?.estado?.perseguicao || (!isGM() && !actor.isOwner)) return;
-          return clearPursuitProgress(actor);
+          return clearPursuitProgress(actor, selectedCombatForRow());
         }
         if (mode === "furtividade") {
           if (!["personagem", "npc"].includes(actor?.type) ||
@@ -6218,7 +6307,8 @@ export function registerTracker() {
           label: "Mover para " + phase.label,
           icon: "fa-solid fa-arrows-up-down",
           group: "pat-improvised",
-          visible: target => isNativeCombatRow(target) && isGM() &&
+          visible: target => trackerModeForRow(target) === "combate" &&
+            isNativeCombatRow(target) && isGM() &&
             Boolean(nativeCombatantId(target)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== phase.key,
           onClick: async (_event, target) => {
@@ -6273,7 +6363,8 @@ export function registerTracker() {
           label: "Mover para Geral",
           icon: "fa-solid fa-list",
           group: "op2-phases",
-          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
+          visible: target => trackerModeForRow(target) === "combate" && isActionSceneRow(target) &&
+            isGM() && Boolean(currentUuid(target)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "geral",
           onClick: (_event, target) => moveTo(target, "geral")
         },
@@ -6281,7 +6372,8 @@ export function registerTracker() {
           label: "Mover para Ataques à Distância",
           icon: "fa-solid fa-crosshairs",
           group: "op2-phases",
-          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
+          visible: target => trackerModeForRow(target) === "combate" && isActionSceneRow(target) &&
+            isGM() && Boolean(currentUuid(target)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "distancia",
           onClick: (_event, target) => moveTo(target, "distancia")
         },
@@ -6289,10 +6381,20 @@ export function registerTracker() {
           label: "Mover para Corpo a Corpo",
           icon: "fa-solid fa-hand-fist",
           group: "op2-phases",
-          visible: target => isActionSceneRow(target) && isGM() && Boolean(currentUuid(target)) && isOP2TrackerView() &&
+          visible: target => trackerModeForRow(target) === "combate" && isActionSceneRow(target) &&
+            isGM() && Boolean(currentUuid(target)) &&
             contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== "corpo",
           onClick: (_event, target) => moveTo(target, "corpo")
         },
+        ...STEALTH_PHASES.map(phase => ({
+          label: "Mover para " + phase.label,
+          icon: phase.key === "aliados" ? "fa-solid fa-user-group" : "fa-solid fa-user-ninja",
+          group: "pat-stealth-phases",
+          visible: target => trackerModeForRow(target) === "furtividade" && isGM() &&
+            Boolean(currentUuid(target) || contextCombatantId(target)) &&
+            contextRow(target)?.closest("[data-pat-phase]")?.dataset.patPhase !== phase.key,
+          onClick: (_event, target) => moveStealthTo(target, phase.key)
+        })),
         {
           label: "Remover da Cena de Ação",
           icon: "fa-solid fa-user-minus",
@@ -6608,7 +6710,8 @@ export function registerTracker() {
         if (action.startsWith("pursuit-") ||
             ["configure-pursuit-duration", "configure-pursuit-advances", "roll-pursuit-players",
              "roll-pursuit-npcs", "remove-pursuit-breath", "add-pursuit-breath",
-             "edit-pursuit-advance", "roll-pursuit-advance", "roll-pursuit-initiative"].includes(action)) {
+             "edit-pursuit-advance", "edit-pursuit-initiative",
+             "roll-pursuit-advance", "roll-pursuit-initiative"].includes(action)) {
           const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
           if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
           if (action === "configure-pursuit-duration") {
@@ -7113,6 +7216,10 @@ export function registerTracker() {
         const rows = [...zone.querySelectorAll("[data-pat-participant]")];
         const targetRow = event.target instanceof Element ? event.target.closest("[data-pat-participant]") : null;
         let index = targetRow ? rows.indexOf(targetRow) : rows.length;
+        if (targetRow && index >= 0) {
+          const bounds = targetRow.getBoundingClientRect();
+          if (event.clientY >= bounds.top + bounds.height / 2) index += 1;
+        }
         if (targetRow && payload.sourcePhase === targetPhase) {
           const sourceIndex = rows.findIndex(row => row.dataset.participantUuid === payload.uuid);
           if (!payload.copy && sourceIndex >= 0 && sourceIndex < index) index -= 1;
