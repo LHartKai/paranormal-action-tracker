@@ -3176,11 +3176,14 @@ async function createActionSceneFromCombat(combat) {
   const existing = actionSceneDocumentForCombat(combat);
   if (existing) return existing;
 
-  const isPursuit = trackerPresentationForCombat(combat) === "pursuit";
+  const presentation = trackerPresentationForCombat(combat);
+  const isPursuit = presentation === "pursuit";
+  const isStealth = presentation === "stealth";
   const combatants = isPursuit
     ? pursuitCombatantRows(combat).map(row => row.combatant)
     : nativeCombatantOrder(combat);
-  const phaseLayout = isPursuit ? null : nativeCombatPhaseLayout(combat);
+  const phaseLayout = !isPursuit && !isStealth ? nativeCombatPhaseLayout(combat) : null;
+  const stealthLayout = isStealth ? stealthNativeLayout(combat) : null;
   const participantUuidsByCombatant = new Map();
   const combatantByParticipant = new Map();
 
@@ -3198,7 +3201,7 @@ async function createActionSceneFromCombat(combat) {
   const participants = [...new Set(participantUuidsByCombatant.values())];
   const phases = blankPhases();
   const placed = new Set();
-  if (!isPursuit) {
+  if (!isPursuit && !isStealth) {
     for (const phase of PHASES) {
       phases[phase.key] = (phaseLayout.phases[phase.key] ?? [])
         .map(id => participantUuidsByCombatant.get(id))
@@ -3210,17 +3213,34 @@ async function createActionSceneFromCombat(combat) {
     }
   }
   for (const uuid of participants) {
-    if (!placed.has(uuid)) {
+    if (placed.has(uuid)) continue;
+    if (isStealth) {
+      const actor = fromUuidSync(uuid);
+      const phase = actor?.type === "personagem" ? "aliados" : "inimigos";
+      stealthLayout.phases[phase].push(
+        [...participantUuidsByCombatant.entries()].find(([, participantUuid]) => participantUuid === uuid)?.[0]
+      );
+      placed.add(uuid);
+    } else if (!isPursuit) {
       phases.geral.push(uuid);
       placed.add(uuid);
     }
   }
 
+  const toStealthParticipantUuids = ids => [...new Set((ids ?? [])
+    .map(id => participantUuidsByCombatant.get(id))
+    .filter(uuid => participants.includes(uuid)))];
+  const stealthTrackerLayout = isStealth ? {
+    aliados: toStealthParticipantUuids(stealthLayout.phases.aliados),
+    inimigos: toStealthParticipantUuids(stealthLayout.phases.inimigos),
+    waiting: toStealthParticipantUuids(stealthLayout.waiting)
+  } : null;
+
   const combatName = typeof combat.name === "string" ? combat.name.trim() : "";
   const fallbackName = game.i18n.localize("OP2.CenaAcao.NovaCenaPadrao");
   const sceneName = combatName || (fallbackName && fallbackName !== "OP2.CenaAcao.NovaCenaPadrao"
     ? fallbackName
-    : (isPursuit ? "Cena de Perseguição" : "Cena de Combate"));
+    : (isPursuit ? "Cena de Perseguição" : isStealth ? "Cena de Furtividade" : "Cena de Combate"));
   const pursuitSettings = isPursuit ? pursuitEncounterSettings(combat) : null;
   const pursuitCuts = isPursuit
     ? Object.entries(pursuitSettings.roundRequirements)
@@ -3239,19 +3259,28 @@ async function createActionSceneFromCombat(combat) {
     dt: 10
   } : undefined;
 
+  const configuredFolderId = game.settings.get(MODULE_ID, "actionSceneFolder") ?? "";
+  const configuredFolder = configuredFolderId ? game.folders?.get(configuredFolderId) : null;
+  const folder = configuredFolder?.type === "Actor" ? configuredFolder.id : null;
+
   // This conversion is reachable only through the GM's explicit "Abrir ficha de Cena" menu.
   const scene = await Actor.create({
     name: sceneName,
     type: "cena-acao",
+    folder,
     system: {
-      tipo: isPursuit ? "perseguicao" : "combate",
+      tipo: isPursuit ? "perseguicao" : isStealth ? "furtividade" : "combate",
       participantes: participants,
       ...(isPursuit ? { perseguicao: pursuitParams } : {})
     },
     flags: {
       [MODULE_ID]: {
         sourceCombatUuid: combat.uuid,
-        ...(isPursuit ? {} : { phaseLayout: { round: 1, phases } })
+        ...(isStealth
+          ? { stealthTrackerLayout }
+          : isPursuit
+            ? {}
+            : { phaseLayout: { round: 1, phases } })
       }
     }
   });
@@ -3270,7 +3299,6 @@ async function createActionSceneFromCombat(combat) {
   await combat.setFlag(MODULE_ID, "actionSceneUuid", scene.uuid);
   return scene;
 }
-
 async function openActionSceneForCombat(combat = null) {
   if (!game.user?.isGM) return;
   try {
@@ -3295,6 +3323,33 @@ async function openActionSceneForCombat(combat = null) {
   }
 }
 
+
+async function editTrackerCombatName(combat) {
+  if (!game.user?.isGM || !combat) return;
+  const linkedScene = isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null;
+  const target = linkedScene ?? combat;
+  const currentName = String(target.name ?? combat.name ?? "");
+  const escapedName = currentName.replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[character]);
+  const name = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Editar nome" },
+    content: '<div class="form-group"><label>Nome<input name="name" type="text" value="' + escapedName + '"></label></div>',
+    ok: {
+      callback: (_event, button) => String(button.form.elements.name.value ?? "").trim()
+    },
+    rejectClose: false
+  });
+  if (typeof name !== "string" || !name || name === currentName) return;
+
+  await target.update({ name });
+  if (linkedScene && combat.name !== name) await combat.update({ name });
+  scheduleTrackerRender(0);
+}
 async function saveNativeCombatMove(combat, combatantId, targetPhase, targetIndex) {
   if (trackerPresentationForCombat(combat) === "pursuit") {
     return savePursuitDropOrder(combat, combatantId, targetIndex);
@@ -6012,39 +6067,58 @@ export function registerTracker() {
           .trim()
           .toLocaleLowerCase()
           .normalize("NFD")
-          .replace(/[\\u0300-\\u036f]/g, "")
+          .replace(/[\u0300-\u036f]/g, "")
           .replace(/[^a-z0-9]/g, "");
-        const isResetInitiative = entry => {
-          const values = [entry?.label, entry?.name, entry?.id, entry?.action, entry?.key];
-          return values.some(value => {
-            const label = normalize(value);
-            return label.endsWith("resetinitiative") ||
-              label.endsWith("resetcombatinitiative");
-          });
-        };
+        const valuesFor = entry => [
+          entry?.label, entry?.name, entry?.id, entry?.action, entry?.key
+        ].map(normalize);
+        const isResetAction = entry => valuesFor(entry).some(label =>
+          label.endsWith("reset") ||
+          label.endsWith("resetinitiative") ||
+          label.endsWith("resetcombatinitiative")
+        );
+        const isEditNameAction = entry => valuesFor(entry).some(label =>
+          label.includes("editname") || label.endsWith("editcombat")
+        );
 
-        // Replace only the native header-menu action while this Combat is
-        // displayed through a Paranormal Tracker presentation.
-        entries = entries.filter(entry => !isResetInitiative(entry));
+        const editNameEntry = entries.find(isEditNameAction);
+        if (editNameEntry) {
+          editNameEntry.label = "Edit Name";
+          editNameEntry.onClick = () => editTrackerCombatName(currentCombat());
+        } else {
+          entries.push({
+            label: "Edit Name",
+            icon: "fa-solid fa-pen",
+            group: "paranormal-action-tracker",
+            visible: () => Boolean(game.user?.isGM && currentCombat()),
+            onClick: () => editTrackerCombatName(currentCombat())
+          });
+        }
+
+        // Reuse one tracker-specific Reset Initiative action in all custom
+        // presentations. Core may name its entry COMBAT.Reset rather than
+        // COMBAT.ResetInitiative, so match both the localized label and key.
+        entries = entries.filter(entry => !isResetAction(entry));
         entries.push({
-          label: game.i18n.localize("COMBAT.ResetInitiative"),
+          label: "Reset Initiative",
           icon: "fa-solid fa-rotate",
           group: "paranormal-action-tracker",
           visible: () => {
             const selected = currentCombat();
             return Boolean(
               game.user?.isGM &&
-              selected?.id === viewed.id &&
+              selected?.id === viewed?.id &&
               ["op2", "stealth", "pursuit"].includes(trackerPresentationForCombat(selected))
             );
           },
           onClick: async () => {
             const selected = currentCombat();
-            if (selected?.id !== viewed.id) return;
+            if (selected?.id !== viewed?.id) return;
             await clearParanormalCombat(selected);
           }
         });
       }
+
       const scene = viewingIndependentCombat
         ? null
         : isMirrorCombat(viewed)
@@ -6053,20 +6127,22 @@ export function registerTracker() {
       const endLinkedScene = Boolean(scene && !viewingIndependentCombat && isMirrorCombat(viewed));
 
       if (endLinkedScene) {
-        const endLabel = game.i18n.localize("COMBAT.EndCombat");
-        const normalizedEndLabel = String(endLabel).trim().toLocaleLowerCase();
-        entries = entries.filter(entry => {
-          const label = String(entry?.label ?? "").replace(/<[^>]*>/g, "").trim().toLocaleLowerCase();
-          return ![
-            normalizedEndLabel,
-            "combat.endcombat",
-            "end combat",
-            "encerrar combate",
-            "finalizar combate"
-          ].includes(label);
-        });
+        const isEndCombatAction = entry => {
+          const values = [entry?.label, entry?.name, entry?.id, entry?.action, entry?.key];
+          return values.some(value => {
+            const label = String(value ?? "")
+              .replace(/<[^>]*>/g, "")
+              .trim()
+              .toLocaleLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+              .replace(/[^a-z0-9]/g, "");
+            return label.endsWith("end") || label.endsWith("endcombat");
+          });
+        };
+        entries = entries.filter(entry => !isEndCombatAction(entry));
         entries.push({
-          label: endLabel,
+          label: "End Combat",
           icon: "fa-solid fa-skull",
           group: "paranormal-action-tracker",
           visible: () => Boolean(game.user?.isGM && actionSceneForCombat(viewed)?.uuid === scene.uuid),
@@ -6086,7 +6162,6 @@ export function registerTracker() {
 
       return entries;
     }
-
     _getEntryContextOptions() {
       const entries = super._getEntryContextOptions?.() ?? [];
       const tracker = this;
