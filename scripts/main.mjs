@@ -1,8 +1,62 @@
 import { registerTracker } from "./tracker.mjs";
 import { registerCombatMirror } from "./combat-mirror.mjs";
-import { registerSettingsPresentation } from "./settings-ui.mjs";
+import {
+  registerSettingsPresentation,
+  openPursuitSettings,
+  openStealthSettings
+} from "./settings-ui.mjs";
 
 const MODULE_ID = "paranormal-action-tracker";
+
+function addCombatTrackerSettingsShortcuts(application, element) {
+  const CombatTrackerConfig = foundry.applications.apps?.CombatTrackerConfig;
+  const isCombatTrackerConfig = application?.constructor?.name === "CombatTrackerConfig" ||
+    (typeof CombatTrackerConfig === "function" && application instanceof CombatTrackerConfig);
+  if (!isCombatTrackerConfig || !game.user?.isGM) return;
+
+  const content = element instanceof HTMLElement
+    ? element
+    : application?.element?.querySelector(".window-content");
+  if (!content || content.querySelector(".pat-combat-tracker-settings-shortcuts")) return;
+
+  const section = document.createElement("section");
+  section.className = "pat-combat-tracker-settings-shortcuts";
+
+  const heading = document.createElement("h3");
+  heading.textContent = "PARANORMAL ACTION TRACKER";
+  const description = document.createElement("p");
+  description.textContent = "Acessos rápidos às configurações específicas dos trackers.";
+  const actions = document.createElement("div");
+  actions.className = "pat-combat-tracker-settings-shortcuts__actions";
+
+  const createButton = (label, icon, callback) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pat-combat-tracker-settings-shortcut";
+    button.innerHTML = '<i class="' + icon + '" aria-hidden="true"></i><span>' + label + "</span>";
+    button.addEventListener("click", event => {
+      event.preventDefault();
+      event.stopPropagation();
+      void Promise.resolve(callback()).catch(error => {
+        console.error(MODULE_ID + " | não foi possível abrir as configurações do tracker.", error);
+        ui.notifications.error("Paranormal Action Tracker: não foi possível abrir as configurações.");
+      });
+    });
+    return button;
+  };
+
+  actions.append(
+    createButton("Configurações de Perseguição", "fa-solid fa-route", openPursuitSettings),
+    createButton("Configurações de Furtividade", "fa-solid fa-user-secret", openStealthSettings)
+  );
+  section.append(heading, description, actions);
+
+  const footer = content.querySelector(".form-footer, footer.form-footer");
+  if (footer?.parentElement) footer.parentElement.insertBefore(section, footer);
+  else content.append(section);
+}
+
+Hooks.on("renderApplicationV2", addCombatTrackerSettingsShortcuts);
 
 Hooks.once("init", () => {
   // The GM selects one tracker view for the whole world. This is deliberately
