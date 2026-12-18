@@ -4029,8 +4029,12 @@ async function savePursuitOrder(combat, rows, {
   }
 }
 
-async function restorePursuitInitiatives(combat) {
-  if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
+async function restorePursuitInitiatives(combat, { includeUnstartedMirror = false } = {}) {
+  if (
+    !game.user?.isGM ||
+    !combat ||
+    (isMirrorCombat(combat) && !(includeUnstartedMirror && !combat.started))
+  ) return;
   const updates = [];
   const originals = [];
   for (const combatant of combat.combatants ?? []) {
@@ -7092,7 +7096,9 @@ export function registerTracker() {
         // Older releases could have written synthetic initiative ranks while
         // the Combat was still being prepared. Restore those native values
         // before rendering the custom Tracker initiative order.
-        if (!combat.started) await restorePursuitInitiatives(combat);
+        if (!combat.started) {
+          await restorePursuitInitiatives(combat, { includeUnstartedMirror: true });
+        }
         await applyPursuitRoundOrder(combat, { force: true });
       } else {
         await restorePursuitInitiatives(combat);
