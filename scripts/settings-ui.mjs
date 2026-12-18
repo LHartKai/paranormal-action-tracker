@@ -44,6 +44,85 @@ function selectOptions(choices, selectedValue) {
   }));
 }
 
+function actorFolderOptions() {
+  const folders = Array.from(game.folders?.contents ?? [])
+    .filter(folder => folder?.type === "Actor")
+    .map(folder => {
+      const parents = typeof folder.getParentFolders === "function"
+        ? folder.getParentFolders().reverse()
+        : [];
+      const path = [...parents.map(parent => parent.name), folder.name].filter(Boolean).join(" / ");
+      return { value: folder.id, label: path || folder.name };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+
+  const savedFolder = game.settings.get(MODULE_ID, "actionSceneFolder") ?? "";
+  const savedFolderExists = folders.some(folder => folder.value === savedFolder);
+  return [
+    { value: "", label: "Raiz da aba Atores", selected: !savedFolderExists },
+    ...folders.map(folder => ({
+      ...folder,
+      selected: savedFolderExists && folder.value === savedFolder
+    }))
+  ];
+}
+
+class ActionSceneSettingsApplication extends HandlebarsApplicationMixin(ApplicationV2) {
+  static DEFAULT_OPTIONS = {
+    id: "pat-action-scene-settings",
+    classes: ["pat-settings-window", "pat-action-scene-settings"],
+    window: {
+      title: "Configurações de Cenas de Ação",
+      icon: "fa-solid fa-folder-open"
+    },
+    position: {
+      width: 560,
+      height: "auto"
+    },
+    tag: "form",
+    form: {
+      handler: this.#onSubmit,
+      closeOnSubmit: false,
+      submitOnChange: false
+    }
+  };
+
+  static PARTS = {
+    form: {
+      template: "modules/paranormal-action-tracker/templates/settings-action-scenes.hbs"
+    }
+  };
+
+  async _prepareContext(options) {
+    const context = await super._prepareContext(options);
+    return {
+      ...context,
+      folderOptions: actorFolderOptions()
+    };
+  }
+
+  static async #onSubmit(event, form) {
+    event.preventDefault();
+    const submitButton = form.querySelector('[data-action="save"]');
+    if (submitButton) submitButton.disabled = true;
+
+    try {
+      const folderId = String(form.elements.namedItem("actionSceneFolder")?.value ?? "");
+      const folder = folderId ? game.folders?.get(folderId) : null;
+      if (folderId && folder?.type !== "Actor") {
+        throw new Error("A pasta selecionada não existe mais ou não pertence à aba Atores.");
+      }
+      await game.settings.set(MODULE_ID, "actionSceneFolder", folderId);
+      ui.notifications.info("Configurações de Cenas de Ação salvas.");
+    } catch (error) {
+      console.error(MODULE_ID + " | não foi possível salvar as configurações de Cenas de Ação.", error);
+      ui.notifications.error("Paranormal Tracker: não foi possível salvar as configurações de Cenas de Ação.");
+    } finally {
+      if (submitButton) submitButton.disabled = false;
+    }
+  }
+}
+
 class StealthSettingsApplication extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: "pat-stealth-settings",
@@ -252,6 +331,16 @@ class PursuitSettingsApplication extends HandlebarsApplicationMixin(ApplicationV
 
 let pursuitSettingsApplication = null;
 let stealthSettingsApplication = null;
+let actionSceneSettingsApplication = null;
+
+export function openActionSceneSettings() {
+  const registered = game.settings.menus.get(MODULE_ID + ".actionSceneSettings");
+  if (registered && typeof registered.render === "function") {
+    return registered.render({ force: true });
+  }
+  actionSceneSettingsApplication ??= new ActionSceneSettingsApplication();
+  return actionSceneSettingsApplication.render({ force: true });
+}
 
 export function openPursuitSettings() {
   const registered = game.settings.menus.get(MODULE_ID + ".pursuitSettings");
@@ -272,6 +361,15 @@ export function openStealthSettings() {
 }
 
 export function registerSettingsPresentation() {
+  game.settings.registerMenu(MODULE_ID, "actionSceneSettings", {
+    name: "Cenas de Ação",
+    label: "Configurar",
+    hint: "Escolha a pasta da aba Atores onde novas fichas de Cena de Ação serão criadas.",
+    icon: "fa-solid fa-folder-open",
+    type: ActionSceneSettingsApplication,
+    restricted: true
+  });
+
   game.settings.registerMenu(MODULE_ID, "pursuitSettings", {
     name: "Perseguição",
     label: "Configurar",
