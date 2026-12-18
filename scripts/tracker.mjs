@@ -2994,6 +2994,9 @@ async function openActionSceneForCombat(combat = null) {
 }
 
 async function saveNativeCombatMove(combat, combatantId, targetPhase, targetIndex) {
+  if (trackerPresentationForCombat(combat) === "pursuit") {
+    return savePursuitDropOrder(combat, combatantId, targetIndex);
+  }
   if (trackerPresentationForCombat(combat) === "stealth") {
     return saveStealthNativeMove(combat, combatantId, targetPhase, targetIndex);
   }
@@ -3697,13 +3700,18 @@ function pursuitCombatantRows(combat) {
 function pursuitRowsForMode(combat, mode = pursuitOrderMode()) {
   const rows = pursuitCombatantRows(combat);
   if (mode === "initiative") return sortPursuitRows(rows, "initiative");
-  if (mode === "narrative") {
+
+  if (mode === "narrative" || mode === "advances") {
     const saved = combat.getFlag?.(MODULE_ID, "pursuitOrder");
-    if (!Array.isArray(saved)) return rows;
-    const byId = new Map(rows.map(row => [row.combatantId, row]));
-    const ordered = saved.map(id => byId.get(id)).filter(Boolean);
-    const placed = new Set(ordered.map(row => row.combatantId));
-    return [...ordered, ...rows.filter(row => !placed.has(row.combatantId))];
+    const savedRound = Number(combat.getFlag?.(MODULE_ID, "pursuitOrderRound"));
+    const currentRound = Math.max(0, Number(combat?.round) || 0);
+    if (Array.isArray(saved) && (mode === "narrative" || savedRound === currentRound)) {
+      const byId = new Map(rows.map(row => [row.combatantId, row]));
+      const ordered = saved.map(id => byId.get(id)).filter(Boolean);
+      const placed = new Set(ordered.map(row => row.combatantId));
+      return [...ordered, ...rows.filter(row => !placed.has(row.combatantId))];
+    }
+    return mode === "advances" ? sortPursuitRows(rows, "advances") : rows;
   }
   return sortPursuitRows(rows, mode);
 }
@@ -3730,16 +3738,88 @@ async function savePursuitOrder(combat, rows, { round = combat?.round, applyInit
   }
 }
 
+async function restorePursuitInitiatives(combat) {
+  if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
+  const updates = [];
+  const originals = [];
+  for (const combatant of combat.combatants ?? []) {
+    const saved = combatant.getFlag?.(MODULE_ID, "pursuitOriginalInitiative");
+    if (saved === undefined) continue;
+    updates.push({ _id: combatant.id, initiative: saved?.value ?? null });
+    originals.push(combatant);
+  }
+  if (updates.length) await combat.updateEmbeddedDocuments("Combatant", updates);
+  for (const combatant of originals) await combatant.unsetFlag(MODULE_ID, "pursuitOriginalInitiative");
+}
+
+async function applyPursuitInitiativeOrder(combat) {
+  if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
+  const rows = sortPursuitRows(pursuitCombatantRows(combat), "initiative");
+  for (let index = 0; index < rows.length; index += 1) {
+    const combatant = rows[index].combatant;
+    if (!combatant) continue;
+    const saved = combatant.getFlag?.(MODULE_ID, "pursuitOriginalInitiative");
+    if (saved === undefined) {
+      await combatant.setFlag(MODULE_ID, "pursuitOriginalInitiative", { value: combatant.initiative ?? null });
+    }
+    const score = Number(rows[index].initiativeData?.score ?? 0);
+    const nativeValue = score * 1000 + (rows.length - index);
+    if (combatant.initiative !== nativeValue) await combat.setInitiative(combatant.id, nativeValue);
+  }
+}
+
+async function savePursuitDropOrder(combat, combatantId, targetIndex) {
+  if (!game.user?.isGM || !combat || !combatantId) return;
+  const mode = pursuitOrderMode();
+  if (!["initiative", "narrative"].includes(mode)) return;
+  const rows = pursuitRowsForMode(combat, mode);
+  const sourceIndex = rows.findIndex(row => row.combatantId === combatantId);
+  if (sourceIndex < 0) return;
+  const [moved] = rows.splice(sourceIndex, 1);
+  const index = Math.max(0, Math.min(Math.floor(Number(targetIndex) || 0), rows.length));
+  rows.splice(index, 0, moved);
+
+  if (mode === "initiative") {
+    const above = rows[index - 1];
+    const below = rows[index + 1];
+    const aboveScore = Number(above?.initiativeData?.score);
+    const belowScore = Number(below?.initiativeData?.score);
+    let score;
+    if (above && Number.isFinite(aboveScore) && (!below || !Number.isFinite(belowScore) || aboveScore - 1 > belowScore)) {
+      score = aboveScore - 1;
+    } else if (below && Number.isFinite(belowScore) && (!above || !Number.isFinite(aboveScore) || belowScore + 1 < aboveScore)) {
+      score = belowScore + 1;
+    } else if (above && Number.isFinite(aboveScore)) {
+      score = aboveScore - 0.5;
+    } else if (below && Number.isFinite(belowScore)) {
+      score = belowScore + 1;
+    } else {
+      score = Number(moved.initiativeData?.score) || 0;
+    }
+    const previous = moved.combatant.getFlag?.(MODULE_ID, "pursuitInitiative") ?? {};
+    const updated = { ...previous, score };
+    await moved.combatant.setFlag(MODULE_ID, "pursuitInitiative", updated);
+    moved.initiativeData = updated;
+  }
+
+  await savePursuitOrder(combat, rows, {
+    round: Math.max(0, Number(combat.round) || 0),
+    applyInitiative: true
+  });
+  if (mode === "initiative") await applyPursuitInitiativeOrder(combat);
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
 async function applyPursuitRoundOrder(combat, { force = false } = {}) {
   if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
   const round = Math.max(0, Number(combat.round) || 0);
   const mode = pursuitOrderMode();
   const storedRound = Number(combat.getFlag?.(MODULE_ID, "pursuitOrderRound"));
   if (!force && storedRound === round && mode === "advances") return;
-  await savePursuitOrder(combat, pursuitRowsForMode(combat, mode), {
-    round,
-    applyInitiative: mode !== "initiative"
-  });
+  const rows = pursuitRowsForMode(combat, mode);
+  await savePursuitOrder(combat, rows, { round, applyInitiative: true });
+  if (mode === "initiative") await applyPursuitInitiativeOrder(combat);
 }
 
 async function markAsPursuitCombat(combat) {
@@ -3752,10 +3832,7 @@ async function markAsPursuitCombat(combat) {
     round: Math.max(0, Number(combat.round) || 0),
     ids: []
   });
-  await savePursuitOrder(combat, pursuitCombatantRows(combat), {
-    round: Math.max(0, Number(combat.round) || 0),
-    applyInitiative: false
-  });
+  await applyPursuitRoundOrder(combat, { force: true });
 }
 
 function prepareNativePursuitContext(combat) {
@@ -3783,7 +3860,12 @@ function prepareNativePursuitContext(combat) {
       advances: row.advances,
       breathDice,
       breathCount: row.breath,
-      initiativeValue: Number.isFinite(Number(row.initiative)) ? row.initiative : "—",
+      initiativeValue: row.initiativeData && Number.isFinite(Number(row.initiativeData.score))
+        ? row.initiativeData.score
+        : "—",
+      canRollPursuitInitiative: mode === "initiative" &&
+        (row.initiativeData?.score === undefined || row.initiativeData?.score === null) &&
+        Boolean(game.user?.isGM || row.actor.isOwner),
       isBelowRoundRequirement: roundRequirement > 0 && row.advances < roundRequirement,
       canEditPursuit: Boolean(row.canEdit && row.actor.type === "personagem"),
       canDrag: Boolean(game.user?.isGM && ["initiative", "narrative"].includes(mode)),
@@ -4585,7 +4667,8 @@ function parsePayload(event) {
     return value?.uuid && (
       PHASE_LABELS[value.sourcePhase] ||
       STEALTH_PHASE_LABELS[value.sourcePhase] ||
-      value.sourcePhase === "esperando"
+      value.sourcePhase === "esperando" ||
+      value.sourcePhase === "perseguicao"
     ) ? value : null;
   } catch (_) { return null; }
 }
@@ -4748,7 +4831,10 @@ export function registerTracker() {
         await selectCombatThroughNativeCycle(tracker, cycleEvent, op2Tab, targetCombat);
       }
 
-      if (!isMirrorCombat(targetCombat)) await restorePhaseClockCombatants(targetCombat);
+      if (!isMirrorCombat(targetCombat)) {
+        await restorePhaseClockCombatants(targetCombat);
+        await restorePursuitInitiatives(targetCombat);
+      }
       await targetCombat.setFlag(MODULE_ID, "trackerPresentation", "native");
       tracker._patDisplayedCombat = targetCombat;
       tracker._patCombatForPartsRender = targetCombat;
@@ -4758,6 +4844,10 @@ export function registerTracker() {
       return;
     }
 
+    if (trackerPresentationForCombat(targetCombat) === "pursuit" &&
+        mode !== "pursuit" && !isMirrorCombat(targetCombat)) {
+      await restorePursuitInitiatives(targetCombat);
+    }
     if (mode === "op2" && !isMirrorCombat(targetCombat)) {
       await markAsImprovisedCombat(targetCombat);
     } else if (mode === "stealth" && !isMirrorCombat(targetCombat)) {
@@ -5243,6 +5333,7 @@ export function registerTracker() {
         const presentation = combat ? trackerPresentationForCombat(combat) : trackerViewMode();
         if (presentation === "op2") return "combate";
         if (presentation === "stealth") return "furtividade";
+        if (presentation === "pursuit") return "perseguicao";
         return null;
       };
       const clearPursuitProgress = async actor => {
@@ -6217,6 +6308,25 @@ export function registerTracker() {
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
 
+  Hooks.on("updateSetting", setting => {
+    if ((setting?.key ?? "") !== MODULE_ID + ".pursuitSortOrder") return;
+    const combat = ui?.combat?._patDisplayedCombat
+      ?? ui?.combat?._patCombatForPartsRender
+      ?? ui?.combat?.viewed
+      ?? game?.combat;
+    if (!combat || trackerPresentationForCombat(combat) !== "pursuit") return;
+    void (async () => {
+      if (pursuitOrderMode() === "initiative") {
+        await applyPursuitRoundOrder(combat, { force: true });
+      } else {
+        await restorePursuitInitiatives(combat);
+        await applyPursuitRoundOrder(combat, { force: true });
+      }
+      refreshActivePhaseTurnMarkers(combat);
+      scheduleTrackerRender(0);
+    })().catch(error => console.error(MODULE_ID + " | falha ao aplicar a nova ordenação da Perseguição.", error));
+  });
+
   const pendingPlayerTurnRequests = new Set();
 
   async function processPlayerFinishTurnRequest(actor, request, userId) {
@@ -6578,16 +6688,16 @@ export function registerTracker() {
     if (isOP2TrackerView()) scheduleTrackerRender(0);
   });
   Hooks.on("updateCombat", (combat, changes) => {
-    if (
-      trackerPresentationForCombat(combat) === "pursuit" &&
-      Object.prototype.hasOwnProperty.call(changes ?? {}, "round") &&
-      Number(changes.round) !== Number(combat.previous?.round)
-    ) {
-      const round = Math.max(0, Number(combat.round) || 0);
-      void combat.setFlag(MODULE_ID, "pursuitActed", { round, ids: [] })
-        .then(() => applyPursuitRoundOrder(combat, { force: true }))
-        .then(() => scheduleTrackerRender(0))
-        .catch(error => console.error(MODULE_ID + " | falha ao preparar a ordem da nova rodada de Perseguição.", error));
+    if (trackerPresentationForCombat(combat) === "pursuit" &&
+        Object.prototype.hasOwnProperty.call(changes ?? {}, "round")) {
+      const round = Math.max(0, Number(changes.round) || 0);
+      const storedRound = Number(combat.getFlag?.(MODULE_ID, "pursuitOrderRound"));
+      if (Number.isFinite(storedRound) && storedRound !== round) {
+        void combat.setFlag(MODULE_ID, "pursuitActed", { round, ids: [] })
+          .then(() => applyPursuitRoundOrder(combat, { force: true }))
+          .then(() => scheduleTrackerRender(0))
+          .catch(error => console.error(MODULE_ID + " | falha ao preparar a ordem da nova rodada de Perseguição.", error));
+      }
     }
     if (isEndedCombat(combat) && changes?.active === true) {
       void combat.unsetFlag(MODULE_ID, "ended").catch(error => {

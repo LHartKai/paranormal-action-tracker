@@ -36,7 +36,9 @@ function baseAthleticsDice(actor) {
 }
 
 function initiativeData(row) {
-  return row?.initiative ?? row?.combatant?.getFlag?.("paranormal-action-tracker", "pursuitInitiative") ?? {};
+  return row?.initiativeData
+    ?? row?.combatant?.getFlag?.("paranormal-action-tracker", "pursuitInitiative")
+    ?? (typeof row?.initiative === "number" ? { score: row.initiative } : {});
 }
 
 function advanceRollData(row) {

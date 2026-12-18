@@ -184,6 +184,38 @@ class StealthDistributionApplication extends HandlebarsApplicationMixin(Applicat
   }
 }
 
+function installPursuitOrderControl() {
+  Hooks.on("renderCombatTrackerConfig", (_application, html) => {
+    const root = html instanceof HTMLElement ? html : html?.[0];
+    const form = root?.querySelector?.("form");
+    if (!form || form.querySelector("[data-pat-pursuit-order-setting]")) return;
+
+    const fieldset = document.createElement("fieldset");
+    fieldset.className = "form-group";
+    fieldset.dataset.patPursuitOrderSetting = "true";
+    fieldset.innerHTML = `
+      <legend>Paranormal Tracker — Perseguição</legend>
+      <div class="form-group">
+        <label for="pat-pursuit-sort-order">Ordenação dos participantes</label>
+        <select id="pat-pursuit-sort-order">
+          <option value="initiative">Rolagem de Iniciativa</option>
+          <option value="advances">Maior número de Avanços</option>
+          <option value="alphabetical">Ordem alfabética</option>
+          <option value="narrative">Narrativa</option>
+        </select>
+        <p class="hint">A ordem por Avanços é recalculada no início de cada rodada. Os demais modos são aplicados imediatamente.</p>
+      </div>`;
+    const select = fieldset.querySelector("select");
+    select.value = game.settings.get(MODULE_ID, "pursuitSortOrder") ?? "advances";
+    select.addEventListener("change", () => {
+      const value = select.value;
+      if (!["initiative", "advances", "alphabetical", "narrative"].includes(value)) return;
+      void game.settings.set(MODULE_ID, "pursuitSortOrder", value);
+    });
+    form.append(fieldset);
+  });
+}
+
 export function registerSettingsPresentation() {
   installPursuitOrderControl();
   game.settings.registerMenu(MODULE_ID, "stealthSettings", {
