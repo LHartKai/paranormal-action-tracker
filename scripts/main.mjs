@@ -15,10 +15,54 @@ function addCombatTrackerSettingsShortcuts(application, element) {
     (typeof CombatTrackerConfig === "function" && application instanceof CombatTrackerConfig);
   if (!isCombatTrackerConfig || !game.user?.isGM) return;
 
-  const content = element instanceof HTMLElement
-    ? element
-    : application?.element?.querySelector(".window-content");
-  if (!content || content.querySelector(".pat-combat-tracker-settings-shortcuts")) return;
+  const root = application?.element instanceof HTMLElement
+    ? application.element
+    : element instanceof HTMLElement
+      ? element
+      : null;
+  if (!root || root.querySelector(".pat-combat-tracker-settings-shortcuts")) return;
+
+  // CombatTrackerConfig is an ApplicationV2 with a scrollable body part and
+  // a separate footer. Insert the module links into the body's declared
+  // scrollable target, not beside the fixed "Save Tracker Settings" footer.
+  const parts = application?.constructor?.PARTS ?? {};
+  const scrollablePart = Object.entries(parts).find(([, config]) =>
+    Array.isArray(config?.scrollable) && config.scrollable.length
+  );
+  const partId = scrollablePart?.[0] ?? "body";
+  const part = root.querySelector('[data-application-part="' + partId + '"]');
+  const selectors = scrollablePart?.[1]?.scrollable ?? [];
+  let scrollContainer = null;
+
+  for (const selector of selectors) {
+    if (typeof selector !== "string") continue;
+    if (!selector.trim()) {
+      scrollContainer = part;
+    } else if (part) {
+      try {
+        scrollContainer = part.matches(selector) ? part : part.querySelector(selector);
+      } catch (error) {
+        console.warn(MODULE_ID + " | seletor de rolagem inválido nas partes do CombatTrackerConfig.", {
+          selector,
+          error
+        });
+      }
+    }
+    if (scrollContainer) break;
+  }
+
+  if (!scrollContainer && part) {
+    scrollContainer = part.querySelector(".scrollable, [data-scrollable]") ?? part;
+  }
+  if (!scrollContainer) {
+    const form = application?.form ?? root.querySelector("form");
+    scrollContainer = form?.querySelector(".scrollable, .form-fields, .form-body") ??
+      root.querySelector(".window-content .scrollable");
+  }
+  if (!scrollContainer) {
+    console.warn(MODULE_ID + " | não foi encontrado o corpo rolável do CombatTrackerConfig; os atalhos não foram inseridos.");
+    return;
+  }
 
   const section = document.createElement("section");
   section.className = "pat-combat-tracker-settings-shortcuts";
@@ -52,12 +96,8 @@ function addCombatTrackerSettingsShortcuts(application, element) {
     createButton("Configurações de Furtividade", "fa-solid fa-user-secret", openStealthSettings)
   );
   section.append(heading, description, actions);
-
-  const footer = content.querySelector(".form-footer, footer.form-footer");
-  if (footer?.parentElement) footer.parentElement.insertBefore(section, footer);
-  else content.append(section);
+  scrollContainer.append(section);
 }
-
 Hooks.on("renderApplicationV2", addCombatTrackerSettingsShortcuts);
 
 Hooks.once("init", () => {
