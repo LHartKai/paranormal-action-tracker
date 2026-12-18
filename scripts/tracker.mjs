@@ -1449,6 +1449,83 @@ function canViewStealthHideout(actor) {
 
 const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
+function pursuitCombatForActor(actor) {
+  if (!actor?.uuid) return null;
+  const candidates = [
+    ui?.combat?._patDisplayedCombat,
+    ui?.combat?._patCombatForPartsRender,
+    ui?.combat?.viewed,
+    game?.combats?.viewed,
+    game?.combat,
+    ...(game?.combats?.contents ?? game?.combats ?? [])
+  ].filter(Boolean);
+  return candidates.find(combat =>
+    trackerPresentationForCombat(combat) === "pursuit" &&
+    [...(combat.combatants ?? [])].some(combatant =>
+      (actorForDocument(combatant.token ?? combatant.actor) ?? combatant.actor)?.uuid === actor.uuid
+    )
+  ) ?? null;
+}
+
+function renderPursuitTokenOverlay(token, actor, combat) {
+  const state = actor.system?.estado?.perseguicao ?? {};
+  const breath = Math.max(0, Math.floor(Number(state.folego) || 0));
+  const advances = Math.max(0, Math.floor(Number(state.avanco) || 0));
+  const roundRequirement = pursuitRoundRequirement(combat);
+  const showAlert = Boolean(game.user?.isGM && roundRequirement > 0 && advances < roundRequirement);
+  if (!breath && !showAlert) return;
+
+  const canEdit = Boolean(game.user?.isGM || actor.isOwner);
+  const ownerColor = stealthPlayerColor(actor);
+  const overlay = new PIXI.Container();
+  overlay.name = "pat-pursuit-breath-overlay";
+  const dieSize = stealthOp2DiceBaseSize();
+
+  for (let index = 0; index < breath; index += 1) {
+    overlay.addChild(makeStealthTokenBadge(token, {
+      text: "6", die: "d6", color: ownerColor, index, size: dieSize
+    }));
+  }
+  if (showAlert) {
+    overlay.addChild(makeStealthTokenBadge(token, {
+      text: "!", alert: true, index: breath, size: breath ? dieSize : 23
+    }));
+  }
+
+  const size = breath ? dieSize : 23;
+  const totalWidth = overlay.children.length * size + Math.max(0, overlay.children.length - 1) * 3;
+  if (canEdit && breath > 0) {
+    overlay.eventMode = "static";
+    overlay.interactiveChildren = false;
+    overlay.cursor = "pointer";
+    overlay.hitArea = new PIXI.Rectangle(0, 0, totalWidth, size);
+    overlay.on("pointertap", event => {
+      const point = event.getLocalPosition(overlay);
+      if (point.y < 0 || point.y > size || point.x < 0 || point.x > totalWidth) return;
+      const index = Math.floor(point.x / (size + 3));
+      const within = point.x - index * (size + 3);
+      if (index < 0 || index >= breath || within > size) return;
+      event.stopPropagation();
+      void rollPursuitAdvance(actor, combat, { bonusBreath: 1 }).catch(error => {
+        console.error(MODULE_ID + " | falha ao rolar Avançar pelo dado de Fôlego no Token.", { actorUuid: actor.uuid, error });
+        ui.notifications.error("Paranormal Action Tracker: não foi possível iniciar o teste de Avançar.");
+      });
+    });
+  } else {
+    overlay.eventMode = "passive";
+  }
+
+  const tokenLayer = canvas?.tokens;
+  if (!tokenLayer?.addChild) {
+    overlay.destroy({ children: true });
+    return;
+  }
+  overlay.zIndex = 10000;
+  tokenLayer.addChild(overlay);
+  token[STEALTH_TOKEN_OVERLAY_KEY] = overlay;
+  refreshStealthTokenOverlayPosition(token);
+}
+
 function tokenBelongsToStealthEncounter(token) {
   const actor = token?.actor ?? null;
   if (!["personagem", "npc"].includes(actor?.type)) return false;
@@ -1703,7 +1780,13 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
 function renderStealthTokenOverlay(token) {
   removeStealthTokenOverlay(token);
   const actor = token?.actor ?? null;
-  if (!actor || !tokenBelongsToStealthEncounter(token) || !canViewStealthHideout(actor)) return;
+  if (!actor) return;
+  const pursuitCombat = pursuitCombatForActor(actor);
+  if (pursuitCombat) {
+    renderPursuitTokenOverlay(token, actor, pursuitCombat);
+    return;
+  }
+  if (!tokenBelongsToStealthEncounter(token) || !canViewStealthHideout(actor)) return;
   const { hideout } = stealthActorProgress(actor);
   if (!hideout.length && stealthActorIsDefeated(actor)) return;
   const canEdit = Boolean(game.user?.isGM || actor.isOwner);
@@ -1799,8 +1882,12 @@ function refreshStealthTokenOverlayPosition(token) {
   if (!overlay || !tokenLayer?.addChild || !token?.getGlobalPosition) return;
 
   const actor = token.actor;
+  const pursuitCombat = pursuitCombatForActor(actor);
   const hideout = stealthActorProgress(actor).hideout;
-  const size = hideout.length ? stealthOp2DiceBaseSize() : 23;
+  const pursuitBreath = Math.max(0, Math.floor(Number(actor?.system?.estado?.perseguicao?.folego) || 0));
+  const size = pursuitCombat
+    ? (pursuitBreath ? stealthOp2DiceBaseSize() : 23)
+    : (hideout.length ? stealthOp2DiceBaseSize() : 23);
   const width = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
   const totalWidth = overlay.children.length * size + Math.max(0, overlay.children.length - 1) * 3;
 
