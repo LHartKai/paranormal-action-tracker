@@ -4007,7 +4007,8 @@ function pursuitRowsForMode(combat, mode = pursuitOrderMode()) {
 
 async function savePursuitOrder(combat, rows, {
   round = combat?.round,
-  applyInitiative = Boolean(combat?.started)
+  applyInitiative = Boolean(combat?.started),
+  mode = pursuitOrderMode()
 } = {}) {
   if (!game.user?.isGM || !combat) return;
   const ordered = [...rows];
@@ -4015,18 +4016,46 @@ async function savePursuitOrder(combat, rows, {
   await combat.setFlag(MODULE_ID, "pursuitOrderRound", Math.max(0, Number(round) || 0));
   if (!applyInitiative) return;
 
+  // Preserve the active participant by identity. Rewriting Combatant.initiative
+  // one document at a time repeatedly sorts Combat.turns and can move the
+  // current turn during a simple Tracker sort change.
+  const activeCombatantId = combat.combatant?.id ?? null;
   const count = ordered.length;
+  const updates = [];
   for (let index = 0; index < count; index += 1) {
     const combatant = ordered[index].combatant;
     if (!combatant) continue;
+
+    const update = { _id: combatant.id };
     const original = combatant.getFlag?.(MODULE_ID, "pursuitOriginalInitiative");
     if (original === undefined) {
-      await combatant.setFlag(MODULE_ID, "pursuitOriginalInitiative", { value: combatant.initiative ?? null });
+      update["flags." + MODULE_ID + ".pursuitOriginalInitiative"] = {
+        value: combatant.initiative ?? null
+      };
     }
-    // The tracker displays PA separately; these synthetic scores only let
-    // Foundry's native Combat.turns remain the single authority for turn flow.
-    const rank = count - index;
-    if (combatant.initiative !== rank) await combat.setInitiative(combatant.id, rank);
+
+    // In Initiative mode, the rolled score controls native turn flow. Other
+    // modes use the visible Tracker order. PA remains separate from initiative.
+    const score = Number(ordered[index].initiativeData?.score ?? 0);
+    const nativeValue = mode === "initiative"
+      ? score * 1000 + (count - index)
+      : count - index;
+    if (combatant.initiative !== nativeValue || original === undefined) {
+      update.initiative = nativeValue;
+      updates.push(update);
+    }
+  }
+
+  // One embedded-document update means Foundry performs one turn-list rebuild
+  // instead of re-sorting once per participant.
+  if (updates.length) await combat.updateEmbeddedDocuments("Combatant", updates);
+
+  if (activeCombatantId) {
+    const activeTurnIndex = [...(combat.turns ?? [])]
+      .findIndex(combatant => combatant.id === activeCombatantId);
+    if (activeTurnIndex >= 0 && Number(combat.turn) !== activeTurnIndex) {
+      await combat.update({ turn: activeTurnIndex });
+    }
   }
 }
 
@@ -4046,22 +4075,6 @@ async function restorePursuitInitiatives(combat, { includeUnstartedMirror = fals
   }
   if (updates.length) await combat.updateEmbeddedDocuments("Combatant", updates);
   for (const combatant of originals) await combatant.unsetFlag(MODULE_ID, "pursuitOriginalInitiative");
-}
-
-async function applyPursuitInitiativeOrder(combat) {
-  if (!game.user?.isGM || !combat || isMirrorCombat(combat) || !combat.started) return;
-  const rows = sortPursuitRows(pursuitCombatantRows(combat), "initiative");
-  for (let index = 0; index < rows.length; index += 1) {
-    const combatant = rows[index].combatant;
-    if (!combatant) continue;
-    const saved = combatant.getFlag?.(MODULE_ID, "pursuitOriginalInitiative");
-    if (saved === undefined) {
-      await combatant.setFlag(MODULE_ID, "pursuitOriginalInitiative", { value: combatant.initiative ?? null });
-    }
-    const score = Number(rows[index].initiativeData?.score ?? 0);
-    const nativeValue = score * 1000 + (rows.length - index);
-    if (combatant.initiative !== nativeValue) await combat.setInitiative(combatant.id, nativeValue);
-  }
 }
 
 async function savePursuitDropOrder(combat, combatantId, targetIndex) {
@@ -4100,9 +4113,9 @@ async function savePursuitDropOrder(combat, combatantId, targetIndex) {
 
   await savePursuitOrder(combat, rows, {
     round: Math.max(0, Number(combat.round) || 0),
-    applyInitiative: Boolean(combat.started)
+    applyInitiative: Boolean(combat.started),
+    mode
   });
-  if (mode === "initiative" && combat.started) await applyPursuitInitiativeOrder(combat);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
@@ -4116,9 +4129,9 @@ async function applyPursuitRoundOrder(combat, { force = false } = {}) {
   const rows = pursuitRowsForMode(combat, mode);
   await savePursuitOrder(combat, rows, {
     round,
-    applyInitiative: Boolean(combat.started)
+    applyInitiative: Boolean(combat.started),
+    mode
   });
-  if (mode === "initiative" && combat.started) await applyPursuitInitiativeOrder(combat);
 }
 
 async function markAsPursuitCombat(combat) {
@@ -6384,7 +6397,9 @@ export function registerTracker() {
       if (isOP2Layout) {
         const markerCombat = this._patDisplayedCombat
           ?? (activeScene() ? (isMirrorCombat(combat) ? combat : null) : combat);
-        if (markerCombat?.id && this._patSkipPursuitMarkerRefreshForCombatId === markerCombat.id) {
+        if (PURSUIT_SORT_CHANGES_PENDING.has(markerCombat)) {
+          // Intermediate renders during a batch sort must not touch Canvas PIXI markers.
+        } else if (markerCombat?.id && this._patSkipPursuitMarkerRefreshForCombatId === markerCombat.id) {
           this._patSkipPursuitMarkerRefreshForCombatId = null;
         } else {
           refreshActivePhaseTurnMarkers(markerCombat);
@@ -7122,23 +7137,10 @@ export function registerTracker() {
     void (async () => {
       PURSUIT_SORT_CHANGES_PENDING.add(combat);
       try {
-        const mode = pursuitOrderMode();
-        if (mode === "initiative") {
-          // Older releases could have written synthetic initiative ranks while
-          // the Combat was still being prepared. Restore those native values
-          // before rendering the custom Tracker initiative order.
-          if (!combat.started) {
-            await restorePursuitInitiatives(combat, { includeUnstartedMirror: true });
-          }
-          await applyPursuitRoundOrder(combat, { force: true });
-        } else {
-          await restorePursuitInitiatives(combat);
-          if (mode === "advances") {
-            await combat.unsetFlag(MODULE_ID, "pursuitOrder");
-            await combat.unsetFlag(MODULE_ID, "pursuitOrderRound");
-          }
-          await applyPursuitRoundOrder(combat, { force: true });
-        }
+        // Keep the original initiative snapshot while moving between Pursuit
+        // layouts. Restoring it here and immediately writing synthetic values
+        // again used to rebuild the native turn list twice per mode change.
+        await applyPursuitRoundOrder(combat, { force: true });
       } finally {
         PURSUIT_SORT_CHANGES_PENDING.delete(combat);
       }
