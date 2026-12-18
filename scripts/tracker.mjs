@@ -1516,7 +1516,7 @@ function pursuitCombatForActor(actor) {
   return context?.mode === "pursuit" ? context.combat : null;
 }
 
-function renderPursuitTokenOverlay(token, actor, combat) {
+function renderPursuitTokenOverlay(token, actor, combat, scene = null) {
   const state = actor.system?.estado?.perseguicao ?? {};
   const breath = Math.max(0, Math.floor(Number(state.folego) || 0));
   const advances = Math.max(0, Math.floor(Number(state.avanco) || 0));
@@ -1556,7 +1556,7 @@ function renderPursuitTokenOverlay(token, actor, combat) {
       const within = point.x - index * (size + 3);
       if (index < 0 || index >= breath || within > size) return;
       event.stopPropagation();
-      void rollPursuitAdvance(actor, combat).catch(error => {
+      void performPursuitAdvance(actor, combat, scene).catch(error => {
         console.error(MODULE_ID + " | falha ao rolar Avançar pelo dado de Fôlego no Token.", { actorUuid: actor.uuid, error });
         ui.notifications.error("Paranormal Action Tracker: não foi possível iniciar o teste de Avançar.");
       });
@@ -1814,7 +1814,7 @@ function renderStealthTokenOverlay(token) {
   const encounter = tokenEncounterVisualContext(actor);
   if (!encounter) return;
   if (encounter.mode === "pursuit") {
-    renderPursuitTokenOverlay(token, actor, encounter.combat);
+    renderPursuitTokenOverlay(token, actor, encounter.combat, encounter.scene);
     return;
   }
   if (encounter.mode !== "stealth" || !canViewStealthHideout(actor)) return;
@@ -4370,6 +4370,14 @@ async function rollPursuitAdvance(actor, combat) {
   return { roll, points, advances: newAdvances };
 }
 
+async function performPursuitAdvance(actor, combat, scene = null) {
+  const actionScene = scene ?? (isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null);
+  if (actionScene?.system?.tipo === "perseguicao" && typeof game.op2?.vigilia?.avancar === "function") {
+    return game.op2.vigilia.avancar(actor, actionScene);
+  }
+  return rollPursuitAdvance(actor, combat);
+}
+
 async function togglePursuitActed(combat, combatantId) {
   if (!combat || !combatantId) return;
   const combatant = combat.combatants?.get?.(combatantId)
@@ -6341,7 +6349,7 @@ export function registerTracker() {
             return;
           }
           if (action === "roll-pursuit-advance") {
-            await rollPursuitAdvance(actor, pursuitCombat);
+            await performPursuitAdvance(actor, pursuitCombat);
             return;
           }
           if (action === "roll-pursuit-initiative") {
