@@ -1466,12 +1466,20 @@ function canViewStealthHideout(actor) {
 const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
 function primaryTrackerCombat(tracker = ui?.combat) {
+  // Match the Tracker's own selection precedence: a currently viewed Combat
+  // wins over stale cached references from an earlier render/tab selection.
+  const listed = [
+    ...(tracker?.combats ?? []),
+    ...(game?.combats?.contents ?? game?.combats ?? [])
+  ];
   const candidates = [
+    tracker?.viewed,
+    ui?.combat?.viewed,
+    game?.combat,
+    ...listed.filter(combat => combat?.active),
     tracker?._patDisplayedCombat,
     tracker?._patCombatForPartsRender,
-    tracker?.viewed,
-    game?.combats?.viewed,
-    game?.combat
+    ...listed
   ];
   return candidates.find(isSelectableTrackerCombat) ?? null;
 }
