@@ -2563,6 +2563,11 @@
 .pat-pursuit-initiative-value { margin-left: auto; color: var(--color-text-light-4, #aaa); font-size: 0.72rem; }
 .pat-combatant.is-pursuit .pat-combatant-acted-area { grid-row: 1; }
 .pat-pursuit-turn-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pat-pursuit-turn-controls .pat-pursuit-finish-turn {
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
 
 .pat-combatant.is-pursuit.is-active-turn {
   border-color: var(--pat-player-color, #a94a50);
