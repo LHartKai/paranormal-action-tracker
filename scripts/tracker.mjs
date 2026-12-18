@@ -7124,13 +7124,13 @@ export function registerTracker() {
       try {
         const mode = pursuitOrderMode();
         if (mode === "initiative") {
-        // Older releases could have written synthetic initiative ranks while
-        // the Combat was still being prepared. Restore those native values
-        // before rendering the custom Tracker initiative order.
-        if (!combat.started) {
-          await restorePursuitInitiatives(combat, { includeUnstartedMirror: true });
-        }
-        await applyPursuitRoundOrder(combat, { force: true });
+          // Older releases could have written synthetic initiative ranks while
+          // the Combat was still being prepared. Restore those native values
+          // before rendering the custom Tracker initiative order.
+          if (!combat.started) {
+            await restorePursuitInitiatives(combat, { includeUnstartedMirror: true });
+          }
+          await applyPursuitRoundOrder(combat, { force: true });
         } else {
           await restorePursuitInitiatives(combat);
           if (mode === "advances") {
