@@ -6107,6 +6107,71 @@ export function registerTracker() {
           return;
         }
 
+        if (action.startsWith("pursuit-") ||
+            ["configure-pursuit-duration", "configure-pursuit-advances", "roll-pursuit-players",
+             "roll-pursuit-npcs", "use-pursuit-breath", "add-pursuit-breath",
+             "edit-pursuit-advance", "roll-pursuit-advance", "roll-pursuit-initiative",
+             "toggle-pursuit-acted"].includes(action)) {
+          const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
+          if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
+          if (action === "configure-pursuit-duration") {
+            await configurePursuitDuration(pursuitCombat);
+            return;
+          }
+          if (action === "configure-pursuit-advances") {
+            await configurePursuitAdvances(pursuitCombat);
+            return;
+          }
+          if (action === "roll-pursuit-players") {
+            await rollPursuitInitiativeBatch(pursuitCombat, { npcsOnly: false });
+            return;
+          }
+          if (action === "roll-pursuit-npcs") {
+            await rollPursuitInitiativeBatch(pursuitCombat, { npcsOnly: true });
+            return;
+          }
+          if (action === "pursuit-previous-turn") {
+            if (game.user?.isGM) await navigatePursuitTurn(pursuitCombat, "previous");
+            else await submitPlayerPursuitTurnRequest(pursuitCombat, "previous", button);
+            return;
+          }
+          if (action === "pursuit-next-turn" || action === "pursuit-end-turn") {
+            if (game.user?.isGM) await navigatePursuitTurn(pursuitCombat, "next");
+            else await submitPlayerPursuitTurnRequest(pursuitCombat, "next", button);
+            return;
+          }
+
+          const actor = pursuitActorFromUuid(button.dataset.pursuitActorUuid);
+          if (action === "add-pursuit-breath") {
+            await addPursuitBreath(actor);
+            return;
+          }
+          if (action === "edit-pursuit-advance") {
+            await editPursuitAdvances(actor);
+            return;
+          }
+          if (action === "use-pursuit-breath") {
+            await rollPursuitAdvance(actor, pursuitCombat, { bonusBreath: 1 });
+            return;
+          }
+          if (action === "roll-pursuit-advance") {
+            await rollPursuitAdvance(actor, pursuitCombat);
+            return;
+          }
+          if (action === "roll-pursuit-initiative") {
+            const combatant = pursuitCombat.combatants?.get?.(button.dataset.combatantId)
+              ?? [...(pursuitCombat.combatants ?? [])].find(entry => entry.id === button.dataset.combatantId);
+            if (combatant) await rollPursuitInitiative(pursuitCombat, combatant);
+            return;
+          }
+          if (action === "toggle-pursuit-acted") {
+            await togglePursuitActed(pursuitCombat, button.dataset.combatantId);
+            return;
+          }
+        }
+
+
+
         if (action === "finish-player-turn") {
           if (game.user?.isGM || button.disabled) return;
           const actorDocument = fromUuidSync(button.dataset.playerTurnActorUuid);
@@ -6624,6 +6689,46 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
         typeof actor.testUserPermission !== "function" ||
         !actor.testUserPermission(requester, ownerPermission)
       ) return;
+
+      if (request.kind === "pursuit-navigation") {
+        const combat = game.combats?.get?.(request.combatId);
+        if (
+          requester.character?.uuid !== actor.uuid ||
+          !combat ||
+          isMirrorCombat(combat) ||
+          trackerPresentationForCombat(combat) !== "pursuit" ||
+          !combat.started ||
+          Number(request.round) !== Math.max(0, Number(combat.round) || 0) ||
+          request.combatantId !== (combat.combatant?.id ?? "")
+        ) return;
+
+        const acted = pursuitActedState(combat);
+        if (request.action === "next") {
+          const activeId = combat.combatant?.id;
+          if (activeId) acted.add(activeId);
+          await combat.setFlag(MODULE_ID, "pursuitActed", {
+            round: Math.max(0, Number(combat.round) || 0),
+            ids: [...acted]
+          });
+          await combat.nextTurn();
+        } else if (request.action === "previous") {
+          await combat.previousTurn();
+          const newCurrent = combat.combatant?.id;
+          if (newCurrent) {
+            const nextActed = pursuitActedState(combat);
+            nextActed.delete(newCurrent);
+            await combat.setFlag(MODULE_ID, "pursuitActed", {
+              round: Math.max(0, Number(combat.round) || 0),
+              ids: [...nextActed]
+            });
+          }
+        } else return;
+
+        await combat.setFlag(MODULE_ID, "pursuitCurrentTurn", combat.combatant?.id ?? null);
+        refreshActivePhaseTurnMarkers(combat);
+        scheduleTrackerRender(0);
+        return;
+      }
 
       if (request.source === "scene") {
         const scene = await fromUuid(request.sceneUuid);
