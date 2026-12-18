@@ -7147,7 +7147,12 @@ export function registerTracker() {
       ?? tracker?.viewed
       ?? game?.combat;
     if (combat && trackerPresentationForCombat(combat) !== "pursuit") return;
-    if (tracker?.element) scheduleTrackerRender(0);
+    if (tracker?.element) {
+      if (combat && trackerPresentationForCombat(combat) === "pursuit") {
+        suppressNextPursuitMarkerRefresh(tracker, combat);
+      }
+      scheduleTrackerRender(0);
+    }
   });
 
 async function submitPlayerPursuitActedRequest(combat, combatantId, actor, button) {
