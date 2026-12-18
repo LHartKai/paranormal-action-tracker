@@ -68,6 +68,31 @@
   </nav>
 
   {{#if hasScene}}
+    {{#if isPursuit}}
+      <div class="pat-round-panel pat-pursuit-round-panel">
+        {{#if canControl}}
+          <button type="button" class="pat-round-number pat-pursuit-header-config" data-pat-action="configure-pursuit-duration" title="Configurar duração da perseguição">
+            <span>RODADAS RESTANTES</span>
+            <strong>{{remainingRounds}}</strong>
+          </button>
+          <button type="button" class="pat-current-phase pat-pursuit-header-config" data-pat-action="configure-pursuit-advances" title="Configurar exigências de Avanço">
+            <span>AVANÇO NECESSÁRIO</span>
+            <strong>{{roundRequirement}} / {{totalAdvances}}</strong>
+          </button>
+          {{#if isInitiativePursuit}}
+            <div class="pat-pursuit-roll-controls" aria-label="Rolar iniciativa">
+              <button type="button" class="pat-header-control" data-pat-action="roll-pursuit-players" title="Rolar iniciativa dos personagens"><i class="fa-solid fa-users"></i></button>
+              <button type="button" class="pat-header-control" data-pat-action="roll-pursuit-npcs" title="Rolar iniciativa dos NPCs"><i class="fa-solid fa-users-gear"></i></button>
+            </div>
+          {{/if}}
+        {{else}}
+          <div class="pat-round-number">
+            <span>TURNO DE</span>
+            <strong>{{currentTurnLabel}}</strong>
+          </div>
+        {{/if}}
+      </div>
+    {{else}}
     <div class="pat-round-panel">
       <div class="pat-round-number">
         <span>RODADA</span>
@@ -102,6 +127,7 @@
         {{/unless}}
       {{/if}}
     </div>
+    {{/if}}
   {{else}}
     <div class="pat-empty-state">Aguardando uma Cena de Ação ou um combate do Foundry</div>
   {{/if}}

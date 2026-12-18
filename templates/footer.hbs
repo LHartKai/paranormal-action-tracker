@@ -1,6 +1,32 @@
 <footer class="pat-footer">
   {{#if hasScene}}
+    {{#if isPursuit}}
+      {{#if isCombatStarted}}
+        {{#if canControl}}
+          <div class="pat-round-controls pat-pursuit-gm-controls" role="group" aria-label="Controles de turno e rodada da Perseguição">
+            <button type="button" class="pat-round-control" data-pat-action="pursuit-previous-round" title="Rodada anterior" aria-label="Rodada anterior"><i class="fa-solid fa-backward-step"></i></button>
+            <button type="button" class="pat-round-control" data-pat-action="pursuit-previous-turn" title="Turno anterior" aria-label="Turno anterior"><i class="fa-solid fa-backward"></i></button>
+            <button type="button" class="pat-round-control pat-round-control--end" data-pat-action="pursuit-end-combat" title="Encerrar Perseguição" aria-label="Encerrar Perseguição"><i class="fa-solid fa-stop"></i></button>
+            <button type="button" class="pat-round-control" data-pat-action="pursuit-next-turn" title="Próximo turno" aria-label="Próximo turno"><i class="fa-solid fa-forward"></i></button>
+            <button type="button" class="pat-round-control" data-pat-action="pursuit-next-round" title="Próxima rodada" aria-label="Próxima rodada"><i class="fa-solid fa-forward-step"></i></button>
+          </div>
+        {{else}}
+          <div class="pat-round-controls pat-pursuit-turn-controls" role="group" aria-label="Controles de turno da Perseguição">
+            <button type="button" class="pat-round-control" data-pat-action="pursuit-previous-turn" title="Turno anterior" aria-label="Turno anterior"><i class="fa-solid fa-backward-step"></i></button>
+            <button type="button" class="pat-round-control pat-round-control--end pat-pursuit-finish-turn" data-pat-action="pursuit-end-turn" title="Finalizar turno" aria-label="Finalizar turno"><span>Finalizar turno</span></button>
+            <button type="button" class="pat-round-control" data-pat-action="pursuit-next-turn" title="Próximo turno" aria-label="Próximo turno"><i class="fa-solid fa-forward-step"></i></button>
+          </div>
+        {{/if}}
+      {{else}}
+        {{#if canControl}}
+          <button type="button" class="pat-advance-button" data-pat-action="start-combat"><i class="fa-solid fa-person-running"></i> Iniciar Perseguição</button>
+        {{else}}
+          <span class="pat-footer-note">Aguardando o Mestre iniciar a Perseguição.</span>
+        {{/if}}
+      {{/if}}
+    {{else}}
     {{#if isCombatStarted}}
+      {{#if canControl}}
       <div class="pat-round-controls" role="group" aria-label="{{#if isStealth}}Controles da Furtividade{{else}}Controles do combate{{/if}}">
         <button type="button" class="pat-round-control" data-pat-action="previous-round" title="Rodada anterior" aria-label="Rodada anterior" {{#unless canControl}}disabled{{/unless}}>
           <i class="fa-solid fa-backward-step"></i>
@@ -18,6 +44,34 @@
           <i class="fa-solid fa-forward-step"></i>
         </button>
       </div>
+      {{else}}
+        {{#if playerTurnButtons.length}}
+          <div class="pat-player-turn-controls" role="group" aria-label="Finalizar turno do seu personagem">
+            {{#each playerTurnButtons as |turn|}}
+              <button
+                type="button"
+                class="pat-advance-button pat-player-turn-button {{#if turn.isActed}}is-acted{{/if}} {{#if turn.isPending}}is-pending{{/if}}"
+                data-pat-action="finish-player-turn"
+                data-player-turn-actor-uuid="{{turn.actorUuid}}"
+                data-player-turn-source="{{turn.source}}"
+                data-player-turn-scene-uuid="{{turn.sceneUuid}}"
+                data-player-turn-combat-id="{{turn.combatId}}"
+                data-player-turn-participant-uuid="{{turn.participantUuid}}"
+                data-player-turn-combatant-id="{{turn.combatantId}}"
+                data-player-turn-round="{{turn.round}}"
+                data-player-turn-phase-key="{{turn.phaseKey}}"
+                title="Finalizar Turno"
+                aria-label="Finalizar Turno"
+                {{#if turn.disabled}}disabled{{/if}}>
+                <i class="fa-solid fa-check"></i>
+                <span>Finalizar Turno</span>
+              </button>
+            {{/each}}
+          </div>
+        {{else}}
+          <span class="pat-footer-note">Nenhum personagem seu precisa finalizar turno nesta fase.</span>
+        {{/if}}
+      {{/if}}
     {{else}}
       <button type="button" class="pat-advance-button" data-pat-action="start-combat" {{#unless canControl}}disabled{{/unless}}>
         <i class="fa-solid fa-swords"></i>
@@ -25,7 +79,10 @@
       </button>
     {{/if}}
     {{#unless canControl}}
-      <span class="pat-footer-note">Apenas o Mestre controla o avanço.</span>
+      {{#unless isCombatStarted}}
+        <span class="pat-footer-note">Apenas o Mestre controla o avanço.</span>
+      {{/unless}}
     {{/unless}}
+    {{/if}}
   {{/if}}
 </footer>

@@ -54,7 +54,7 @@
       </section>
     {{/if}}
     {{#each phases as |phase|}}
-      <section class="pat-phase pat-phase--{{phase.key}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}" data-pat-drop-phase="{{phase.key}}">
+      <section class="pat-phase pat-phase--{{phase.key}} {{#if @root.isPursuit}}pat-phase--flat{{/if}} {{#if phase.isCurrent}}is-current{{/if}}" data-pat-phase="{{phase.key}}" data-pat-drop-phase="{{phase.key}}">
         <div class="pat-phase-heading">
           <span class="pat-phase-indicator"><i class="fa-solid fa-grip-lines"></i></span>
           <span class="pat-phase-title">{{phase.label}}</span>
@@ -65,19 +65,25 @@
         <div class="pat-phase-list">
           {{#each phase.participants as |participant|}}
             <div
-              class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}} {{#if @root.isStealth}}is-stealth{{/if}} {{#if participant.isStealthNoHideout}}is-stealth-no-hideout{{/if}} {{#if participant.isStealthReady}}is-stealth-ready{{/if}}"
+              class="pat-combatant {{#if participant.isDefeated}}is-defeated{{/if}} {{#if participant.isHidden}}is-hidden{{/if}} {{#if participant.isCurrent}}is-active-turn{{/if}} {{#if @root.isPursuit}}is-pursuit{{#unless @root.isPursuitStarted}}is-pursuit-prep{{/unless}}{{/if}} {{#if @root.isStealth}}is-stealth{{/if}} {{#if participant.isStealthNoHideout}}is-stealth-no-hideout{{/if}} {{#if participant.isStealthReady}}is-stealth-ready{{/if}}"
               data-pat-participant
               data-pat-source="{{#if @root.isNativeCombat}}native-combat{{else}}action-scene{{/if}}"
               data-pat-can-drag="{{participant.canDrag}}"
+              style="--pat-player-color: {{participant.playerColor}}"
               data-participant-uuid="{{participant.uuid}}"
               data-actor-uuid="{{participant.actorUuid}}"
               data-combatant-id="{{participant.combatantId}}"
-              {{#if participant.canDrag}}draggable="true" title="Arraste o card para outra fase"{{/if}}>
+              {{#if participant.canDrag}}draggable="true" title="{{#if @root.isPursuit}}Arraste para reorganizar a ordem dos turnos{{else}}Arraste o card para outra fase{{/if}}"{{/if}}>
 
               <div class="pat-combatant-main">
                 <img class="pat-combatant-image" src="{{participant.img}}" alt="" draggable="false" loading="lazy" title="Abrir ficha de {{participant.name}}" aria-label="Abrir ficha de {{participant.name}}">
-                <span class="pat-combatant-info">
+                <span class="pat-combatant-info {{#if @root.isPursuit}}pat-pursuit-info{{/if}}">
                   <span class="pat-combatant-name">{{participant.name}}</span>
+                  {{#if @root.isPursuit}}
+                    {{#if participant.isBelowRoundRequirement}}
+                      {{#if @root.canControl}}<i class="fa-solid fa-triangle-exclamation pat-pursuit-alert pat-pursuit-name-alert" title="Abaixo do Avanço exigido nesta rodada" aria-label="Abaixo do Avanço exigido nesta rodada"></i>{{/if}}
+                    {{/if}}
+                  {{/if}}
                 </span>
                 <span class="pat-combatant-controls {{#unless participant.canControl}}pat-combatant-controls--readonly{{/unless}}">
                   {{#if participant.canControl}}
@@ -135,6 +141,49 @@
               </div>
 
               <span class="pat-combatant-acted-area">
+                {{#if @root.isPursuit}}
+                  {{#if @root.isInitiativePursuit}}
+                    {{#unless @root.isPursuitStarted}}
+                      {{#if participant.canRollPursuitInitiative}}
+                        <button type="button" class="pat-pursuit-prep-die" data-pat-action="roll-pursuit-initiative" data-combatant-id="{{participant.combatantId}}" title="Rolar iniciativa com teste de perícia" aria-label="Rolar iniciativa">
+                          <img class="pat-stealth-prep-die-icon" src="{{@root.initiativeIcon.icon}}" alt="" draggable="false">
+                          <img class="pat-stealth-prep-die-icon pat-stealth-prep-die-icon--hover" src="{{@root.initiativeIcon.hover}}" alt="" draggable="false">
+                        </button>
+                      {{/if}}
+                    {{else}}
+                      {{#if @root.showsPursuitAdvanceHeader}}
+                        {{#if participant.canEditPursuit}}
+                          <button type="button" class="pat-pursuit-pa-slot pat-pursuit-pa-hit-area" data-pat-action="edit-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Editar Avanço" aria-label="Editar Avanço: {{participant.advances}} PA">
+                            <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
+                            <span class="pat-pursuit-advance-label">PA</span>
+                          </button>
+                        {{else}}
+                          <span class="pat-pursuit-pa-slot" aria-label="Avanço total">
+                            <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
+                            <span class="pat-pursuit-advance-label">PA</span>
+                          </span>
+                        {{/if}}
+                      {{/if}}
+                    {{/unless}}
+                  {{else if @root.showsPursuitAdvanceHeader}}
+                    <span class="pat-pursuit-pa-slot" aria-label="Avanço total">
+                      {{#if participant.canEditPursuit}}
+                        <button type="button" class="pat-pursuit-advance-value" data-pat-action="edit-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Editar Avanço">{{participant.advances}}</button>
+                      {{else}}
+                        <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
+                      {{/if}}
+                      <span class="pat-pursuit-advance-label">PA</span>
+                    </span>
+                  {{else if @root.showsPursuitActedHeader}}
+                    {{#if participant.canTogglePursuitActed}}
+                      <button type="button" class="pat-combatant-acted-control pat-pursuit-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-pursuit-acted" data-combatant-id="{{participant.combatantId}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
+                        <i class="fa-solid fa-check"></i>
+                      </button>
+                    {{else if participant.isActed}}
+                      <i class="fa-solid fa-check pat-readonly-acted" title="Já agiu"></i>
+                    {{/if}}
+                  {{/if}}
+                {{else}}
                 {{#if @root.isStealth}}
                   {{#unless @root.isStealthStarted}}
                     {{#if participant.isStealthAlly}}
@@ -154,8 +203,10 @@
                       {{/if}}
                     {{/if}}
                   {{else}}
-                    {{#if participant.isStealthNoHideout}}
-                      <i class="fa-solid fa-triangle-exclamation pat-stealth-name-alert pat-stealth-acted-alert" title="Ainda sem dados de esconderijo" aria-label="Ainda sem dados de esconderijo"></i>
+                    {{#if participant.isStealthAlly}}
+                      {{#if participant.isStealthNoHideout}}
+                        <i class="fa-solid fa-triangle-exclamation pat-stealth-name-alert pat-stealth-acted-alert" title="Ainda sem dados de esconderijo" aria-label="Ainda sem dados de esconderijo"></i>
+                      {{/if}}
                     {{/if}}
                     {{#if participant.canControl}}
                       {{#if @root.isNativeCombat}}
@@ -186,7 +237,54 @@
                     {{#if participant.isActed}}<i class="fa-solid fa-check pat-readonly-acted" title="Já agiu"></i>{{/if}}
                   {{/if}}
                 {{/if}}
+                {{/if}}
               </span>
+              {{#if @root.isPursuit}}
+                <div class="pat-pursuit-data" style="--pat-player-color: {{participant.playerColor}}">
+                  <div class="pat-pursuit-breath" aria-label="Dados de Fôlego">
+                    {{#each participant.breathDice as |die|}}
+                      {{#if participant.canEditPursuit}}
+                        <button type="button" class="pat-stealth-die pat-pursuit-die" data-pat-action="remove-pursuit-breath" data-pursuit-actor-uuid="{{../actorUuid}}" data-pursuit-die-index="{{die.index}}" title="Remover 1d6 de Fôlego" aria-label="Remover dado de Fôlego">
+                          <span class="op2-dado op2-dado--d6" style="--op2-vermelho: {{die.playerColor}}"><span class="op2-dado__texto">6</span></span>
+                        </button>
+                      {{else}}
+                        <span class="pat-pursuit-die"><span class="op2-dado op2-dado--d6" style="--op2-vermelho: {{die.playerColor}}"><span class="op2-dado__texto">6</span></span></span>
+                      {{/if}}
+                    {{/each}}
+                    {{#if participant.canEditPursuit}}
+                      <button type="button" class="pat-pursuit-roll-advance" data-pat-action="roll-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de Avançar" aria-label="Rolar teste de Avançar"><i class="fa-solid fa-dice-d20"></i></button>
+                      <button type="button" class="pat-stealth-add" data-pat-action="add-pursuit-breath" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Adicionar +1d6 de Fôlego" aria-label="Adicionar um dado de Fôlego">+</button>
+                    {{/if}}
+                  </div>
+                  {{#if @root.isInitiativePursuit}}
+                    {{#if participant.hasPursuitInitiative}}
+                      {{#if participant.canEditPursuitInitiative}}
+                        <button type="button" class="pat-pursuit-initiative-value" data-pat-action="edit-pursuit-initiative" data-combatant-id="{{participant.combatantId}}" title="Editar iniciativa">INI {{participant.initiativeValue}}</button>
+                      {{else}}
+                        <span class="pat-pursuit-initiative-value">INI {{participant.initiativeValue}}</span>
+                      {{/if}}
+                    {{else if participant.canRollPursuitInitiative}}
+                      {{#if @root.isPursuitStarted}}
+                        <button type="button" class="pat-pursuit-initiative-roll" data-pat-action="roll-pursuit-initiative" data-combatant-id="{{participant.combatantId}}" title="Rolar iniciativa com teste de perícia" aria-label="Rolar iniciativa"><img src="{{@root.initiativeIcon.icon}}" alt="" draggable="false"></button>
+                      {{/if}}
+                    {{/if}}
+                  {{else if @root.isPursuitNarrativeOrAlphabetical}}
+                    {{#if @root.isPursuitStarted}}
+                      {{#if participant.canEditPursuit}}
+                        <button type="button" class="pat-pursuit-footer-advance pat-pursuit-pa-hit-area" data-pat-action="edit-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Editar Avanço" aria-label="Editar Avanço: {{participant.advances}} PA">
+                          <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
+                          <span class="pat-pursuit-advance-label">PA</span>
+                        </button>
+                      {{else}}
+                        <span class="pat-pursuit-footer-advance" aria-label="Avanço total">
+                          <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
+                          <span class="pat-pursuit-advance-label">PA</span>
+                        </span>
+                      {{/if}}
+                    {{/if}}
+                  {{/if}}
+                </div>
+              {{/if}}
               {{#if @root.isStealth}}
                 {{#if @root.isStealthStarted}}
                 {{#if participant.isStealthAlly}}
