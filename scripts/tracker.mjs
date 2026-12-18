@@ -4016,6 +4016,256 @@ async function persistActionSceneStateFromCombatant(combatant, key, value) {
   await scene.setFlag(MODULE_ID, "participantStates", states);
 }
 
+const PURSUIT_SKILLS = ["atletismo", "acrobacia", "sobrevivencia", "percepcao", "furtividade", "intuicao"];
+
+function pursuitActorFromUuid(uuid) {
+  if (!uuid) return null;
+  const document = fromUuidSync(uuid);
+  return actorForDocument(document) ?? document ?? null;
+}
+
+function pursuitActorCanEdit(actor) {
+  return Boolean(actor?.type === "personagem" && (game.user?.isGM || actor.isOwner));
+}
+
+async function addPursuitBreath(actor) {
+  if (!pursuitActorCanEdit(actor)) return false;
+  const current = Math.max(0, Math.floor(Number(actor.system?.estado?.perseguicao?.folego) || 0));
+  await actor.update({ "system.estado.perseguicao.folego": current + 1 });
+  scheduleTrackerRender(0);
+  return true;
+}
+
+async function editPursuitAdvances(actor) {
+  if (!pursuitActorCanEdit(actor)) return;
+  const current = Math.max(0, Math.floor(Number(actor.system?.estado?.perseguicao?.avanco) || 0));
+  const value = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Editar Avanço" },
+    content: '<div class="form-group"><label>Avanço (PA)<input name="avanco" type="number" min="0" step="1" value="' + current + '"></label></div>',
+    ok: { callback: (_event, button) => Math.max(0, Math.floor(Number(button.form.elements.avanco.value) || 0)) },
+    rejectClose: false
+  });
+  if (value === null || value === undefined) return;
+  await actor.update({ "system.estado.perseguicao.avanco": value });
+  scheduleTrackerRender(0);
+}
+
+async function choosePursuitSkill(actor, title = "Escolher Perícia") {
+  const options = PURSUIT_SKILLS.map(skill =>
+    '<option value="' + skill + '">' + game.i18n.localize("OP2.Pericia." + skill) + '</option>'
+  ).join("");
+  return foundry.applications.api.DialogV2.prompt({
+    window: { title },
+    content: '<div class="form-group"><label>Perícia para o teste<select name="pericia">' + options + '</select></label></div>',
+    ok: { callback: (_event, button) => String(button.form.elements.pericia.value || "atletismo") },
+    rejectClose: false
+  });
+}
+
+async function rollPursuitInitiative(combat, combatant, { skill = null, rapid = false } = {}) {
+  const actor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return null;
+  if (typeof game.op2?.rolarTeste !== "function") {
+    ui.notifications.error("A rolagem de teste do sistema Ordem Paranormal 2 não está disponível.");
+    return null;
+  }
+  const selectedSkill = skill ?? await choosePursuitSkill(actor, "Iniciativa da Perseguição");
+  if (!selectedSkill) return null;
+
+  const roll = await game.op2.rolarTeste(actor, {
+    chavePericia: selectedSkill,
+    semDT: true,
+    rapido: Boolean(rapid),
+    contexto: "Iniciativa da Perseguição"
+  });
+  if (!roll?.resultado) return null;
+
+  const summary = pursuitDiceSummary(roll);
+  const initiativeData = {
+    ...summary,
+    score: Number(roll.resultado.total) || 0,
+    skill: selectedSkill
+  };
+  const original = combatant.getFlag?.(MODULE_ID, "pursuitOriginalInitiative");
+  if (original === undefined) {
+    await combatant.setFlag(MODULE_ID, "pursuitOriginalInitiative", {
+      value: combatant.initiative ?? null
+    });
+  }
+  await combatant.setFlag(MODULE_ID, "pursuitInitiative", initiativeData);
+  await applyPursuitInitiativeOrder(combat);
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+  return roll;
+}
+
+async function rollPursuitInitiativeBatch(combat, { npcsOnly = false } = {}) {
+  if (!game.user?.isGM || !combat) return;
+  const rows = pursuitCombatantRows(combat).filter(row =>
+    (row.initiativeData?.score === undefined || row.initiativeData?.score === null) &&
+    (npcsOnly ? row.actor.type === "npc" : row.actor.type === "personagem")
+  );
+  if (!rows.length) {
+    ui.notifications.info("Não há participantes sem iniciativa para rolar.");
+    return;
+  }
+  // One skill choice applies to the requested batch; every Actor still receives
+  // its own official OP2 test and its own RA/dice tie-break data.
+  const skill = await choosePursuitSkill(rows[0].actor, npcsOnly ? "Iniciativa dos NPCs" : "Iniciativa dos personagens");
+  if (!skill) return;
+  for (const row of rows) {
+    await rollPursuitInitiative(combat, row.combatant, { skill, rapid: false });
+  }
+}
+
+async function rollPursuitAdvance(actor, combat, { bonusBreath = 0 } = {}) {
+  if (!pursuitActorCanEdit(actor) || !combat || typeof game.op2?.rolarTeste !== "function") return null;
+  const state = actor.system?.estado?.perseguicao ?? {};
+  const breath = Math.max(0, Math.floor(Number(state.folego) || 0));
+  const defaultBonus = Math.max(0, Math.min(2, Math.floor(Number(bonusBreath) || 0), breath));
+  const usedSkills = Array.isArray(state.periciasUsadas) ? state.periciasUsadas : [];
+  const availableSkills = PURSUIT_SKILLS.filter(skill => skill === "atletismo" || !usedSkills.includes(skill));
+  const skillOptions = availableSkills.map(skill =>
+    '<option value="' + skill + '">' + game.i18n.localize("OP2.Pericia." + skill) + '</option>'
+  ).join("");
+  const choice = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Avançar — " + foundry.utils.escapeHTML(actor.name) },
+    content: '<div class="form-group"><label>Perícia<select name="pericia">' + skillOptions + '</select></label></div>' +
+      '<div class="form-group"><label>Dados de Fôlego (máx. 2)<input name="folego" type="number" min="0" max="' + Math.min(2, breath) + '" value="' + defaultBonus + '"></label></div>',
+    ok: {
+      callback: (_event, button) => ({
+        skill: String(button.form.elements.pericia.value || "atletismo"),
+        breath: Math.max(0, Math.min(2, breath, Math.floor(Number(button.form.elements.folego.value) || 0)))
+      })
+    },
+    rejectClose: false
+  });
+  if (!choice) return null;
+
+  const extras = Array.from({ length: choice.breath }, (_value, index) => ({
+    chave: "folego." + index,
+    rotulo: "Dado de Fôlego",
+    tipo: "extra",
+    dado: "d6"
+  }));
+  const roll = await game.op2.rolarTeste(actor, {
+    chavePericia: choice.skill,
+    dt: 10,
+    dadosExtras: extras,
+    contexto: "Avançar — Perseguição"
+  });
+  if (!roll?.resultado) return null;
+
+  const points = pursuitPointsFromTest(roll.resultado);
+  const currentAdvances = Math.max(0, Math.floor(Number(state.avanco) || 0));
+  const newAdvances = currentAdvances + points;
+  const nextUsedSkills = choice.skill === "atletismo"
+    ? usedSkills
+    : [...new Set([...usedSkills, choice.skill])];
+
+  await actor.update({
+    "system.estado.perseguicao.avanco": newAdvances,
+    "system.estado.perseguicao.folego": Math.max(0, breath - choice.breath),
+    "system.estado.perseguicao.periciasUsadas": nextUsedSkills
+  });
+
+  const combatant = [...(combat.combatants ?? [])].find(entry =>
+    (actorForDocument(entry.token ?? entry.actor) ?? entry.actor)?.uuid === actor.uuid
+  );
+  if (combatant) {
+    await combatant.setFlag(MODULE_ID, "pursuitLastAdvanceRoll", {
+      ...pursuitDiceSummary(roll),
+      success: Boolean(roll.resultado.sucesso),
+      points,
+      skill: choice.skill
+    });
+  }
+  scheduleTrackerRender(0);
+  return { roll, points, advances: newAdvances };
+}
+
+async function togglePursuitActed(combat, combatantId) {
+  if (!combat || !combatantId) return;
+  const combatant = combat.combatants?.get?.(combatantId)
+    ?? [...(combat.combatants ?? [])].find(entry => entry.id === combatantId);
+  const actor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+  if (!actor || (!game.user?.isGM && !actor.isOwner)) return;
+  const round = Math.max(0, Number(combat.round) || 0);
+  const acted = pursuitActedState(combat);
+  if (acted.has(combatantId)) acted.delete(combatantId);
+  else acted.add(combatantId);
+  await combat.setFlag(MODULE_ID, "pursuitActed", { round, ids: [...acted] });
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function navigatePursuitTurn(combat, direction = "next") {
+  if (!combat?.started || !["next", "previous"].includes(direction)) return;
+  if (direction === "previous") {
+    await combat.previousTurn();
+    const currentId = combat.combatant?.id;
+    const acted = pursuitActedState(combat);
+    if (currentId) acted.delete(currentId);
+    await combat.setFlag(MODULE_ID, "pursuitActed", {
+      round: Math.max(0, Number(combat.round) || 0),
+      ids: [...acted]
+    });
+  } else {
+    const currentId = combat.combatant?.id;
+    const acted = pursuitActedState(combat);
+    if (currentId) acted.add(currentId);
+    await combat.setFlag(MODULE_ID, "pursuitActed", {
+      round: Math.max(0, Number(combat.round) || 0),
+      ids: [...acted]
+    });
+    await combat.nextTurn();
+  }
+  await combat.setFlag(MODULE_ID, "pursuitCurrentTurn", combat.combatant?.id ?? null);
+  refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function configurePursuitDuration(combat) {
+  if (!game.user?.isGM || !combat) return;
+  const settings = pursuitEncounterSettings(combat);
+  const value = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Duração da Perseguição" },
+    content: '<div class="form-group"><label>Rodadas<input name="duration" type="number" min="1" step="1" value="' + settings.duration + '"></label></div>',
+    ok: { callback: (_event, button) => Math.max(1, Math.floor(Number(button.form.elements.duration.value) || 1)) },
+    rejectClose: false
+  });
+  if (value === null || value === undefined) return;
+  await combat.setFlag(MODULE_ID, "pursuitSettings", { ...settings, duration: value });
+  scheduleTrackerRender(0);
+}
+
+async function configurePursuitAdvances(combat) {
+  if (!game.user?.isGM || !combat) return;
+  const settings = pursuitEncounterSettings(combat);
+  const round = Math.max(1, Number(combat.round) || 1);
+  const currentRequirement = Number(settings.roundRequirements?.[String(round)]) || 0;
+  const result = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Avanços necessários" },
+    content: '<div class="form-group"><label>Avanço total para chegar a um local seguro<input name="total" type="number" min="0" step="1" value="' + settings.totalAdvances + '"></label></div>' +
+      '<div class="form-group"><label>Avanço exigido ao fim da rodada ' + round + '<input name="round" type="number" min="0" step="1" value="' + currentRequirement + '"></label></div>',
+    ok: {
+      callback: (_event, button) => ({
+        total: Math.max(0, Math.floor(Number(button.form.elements.total.value) || 0)),
+        round: Math.max(0, Math.floor(Number(button.form.elements.round.value) || 0))
+      })
+    },
+    rejectClose: false
+  });
+  if (!result) return;
+  const roundRequirements = { ...settings.roundRequirements, [String(round)]: result.round };
+  await combat.setFlag(MODULE_ID, "pursuitSettings", {
+    ...settings,
+    totalAdvances: result.total,
+    roundRequirements
+  });
+  scheduleTrackerRender(0);
+}
+
 function initialPursuitBreath(actor) {
   const vigorDie = actor?.system?.pericias?.vigor?.dadoEfetivo;
   const faces = Number(String(vigorDie ?? "").match(/\d+/)?.[0]);
@@ -6326,6 +6576,33 @@ export function registerTracker() {
       scheduleTrackerRender(0);
     })().catch(error => console.error(MODULE_ID + " | falha ao aplicar a nova ordenação da Perseguição.", error));
   });
+
+async function submitPlayerPursuitTurnRequest(combat, action, button) {
+  const actor = game.user?.character;
+  if (!actor || actor.type !== "personagem" || !actor.isOwner) {
+    ui.notifications.warn("Selecione um personagem seu na configuração de usuário do Foundry para controlar turnos.");
+    return;
+  }
+  const request = {
+    requestId: foundry.utils.randomID(),
+    kind: "pursuit-navigation",
+    source: "combat",
+    action,
+    combatId: combat.id,
+    combatantId: combat.combatant?.id ?? "",
+    round: Math.max(0, Number(combat.round) || 0)
+  };
+  button.disabled = true;
+  try {
+    await actor.update({
+      ["flags." + MODULE_ID + "." + PLAYER_FINISH_TURN_REQUEST_FLAG]: request
+    });
+  } catch (error) {
+    button.disabled = false;
+    console.error(MODULE_ID + " | não foi possível enviar a navegação de turno da Perseguição.", { request, error });
+    ui.notifications.error("Não foi possível alterar o turno da Perseguição.");
+  }
+}
 
   const pendingPlayerTurnRequests = new Set();
 

@@ -2563,3 +2563,25 @@
 .pat-pursuit-initiative-value { margin-left: auto; color: var(--color-text-light-4, #aaa); font-size: 0.72rem; }
 .pat-combatant.is-pursuit .pat-combatant-acted-area { grid-row: 1; }
 .pat-pursuit-turn-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.pat-combatant.is-pursuit.is-active-turn {
+  border-color: var(--pat-player-color, #a94a50);
+  box-shadow: inset 3px 0 var(--pat-player-color, #a94a50), 0 0 0 1px color-mix(in srgb, var(--pat-player-color, #a94a50) 50%, transparent);
+}
+.pat-pursuit-roll-advance,
+.pat-pursuit-initiative-roll {
+  display: inline-grid;
+  width: 1.48rem;
+  height: 1.48rem;
+  flex: 0 0 1.48rem;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.16);
+  color: var(--color-text-light-2, #ddd);
+  cursor: pointer;
+}
+.pat-pursuit-roll-advance:hover,
+.pat-pursuit-initiative-roll:hover { border-color: var(--pat-player-color, #b1a6a2); color: #fff; }
+.pat-pursuit-initiative-roll img { width: 1.1rem; height: 1.1rem; }
