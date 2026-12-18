@@ -250,6 +250,27 @@ class PursuitSettingsApplication extends HandlebarsApplicationMixin(ApplicationV
   }
 }
 
+let pursuitSettingsApplication = null;
+let stealthSettingsApplication = null;
+
+export function openPursuitSettings() {
+  const registered = game.settings.menus.get(MODULE_ID + ".pursuitSettings");
+  if (registered && typeof registered.render === "function") {
+    return registered.render({ force: true });
+  }
+  pursuitSettingsApplication ??= new PursuitSettingsApplication();
+  return pursuitSettingsApplication.render({ force: true });
+}
+
+export function openStealthSettings() {
+  const registered = game.settings.menus.get(MODULE_ID + ".stealthSettings");
+  if (registered && typeof registered.render === "function") {
+    return registered.render({ force: true });
+  }
+  stealthSettingsApplication ??= new StealthSettingsApplication();
+  return stealthSettingsApplication.render({ force: true });
+}
+
 export function registerSettingsPresentation() {
   game.settings.registerMenu(MODULE_ID, "pursuitSettings", {
     name: "Perseguição",
