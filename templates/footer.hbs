@@ -21,7 +21,7 @@
       </div>
       {{else}}
         {{#if playerTurnButtons.length}}
-          <div class="pat-player-turn-controls" role="group" aria-label="Finalizar turno dos seus personagens">
+          <div class="pat-player-turn-controls" role="group" aria-label="Finalizar turno do seu personagem">
             {{#each playerTurnButtons as |turn|}}
               <button
                 type="button"
@@ -35,12 +35,11 @@
                 data-player-turn-combatant-id="{{turn.combatantId}}"
                 data-player-turn-round="{{turn.round}}"
                 data-player-turn-phase-key="{{turn.phaseKey}}"
-                title="Finalizar turno de {{turn.name}}"
-                aria-label="Finalizar turno de {{turn.name}}"
+                title="Finalizar Turno"
+                aria-label="Finalizar Turno"
                 {{#if turn.disabled}}disabled{{/if}}>
                 <i class="fa-solid fa-check"></i>
-                <span>{{#if turn.isActed}}Turno finalizado{{else}}Finalizar Turno{{/if}}</span>
-                <span class="pat-player-turn-name">{{turn.name}}</span>
+                <span>Finalizar Turno</span>
               </button>
             {{/each}}
           </div>

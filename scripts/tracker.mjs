@@ -4174,6 +4174,11 @@ function prepareContext(scene, combat) {
 function playerTurnFooterButtons(context, scene, combat) {
   if (game.user?.isGM || !context?.hasScene || !context.isCombatStarted) return [];
 
+  // A player may own several Actors, but their personal turn button belongs
+  // only to the Character assigned to their Foundry User account.
+  const representedActor = game.user?.character;
+  if (representedActor?.type !== "personagem" || !representedActor.isOwner) return [];
+
   const phaseKey = context.currentPhaseKey ?? scene?.system?.fase ?? null;
   if (!phaseKey) return [];
   const phase = (context.phases ?? []).find(entry => entry.key === phaseKey);
@@ -4183,57 +4188,57 @@ function playerTurnFooterButtons(context, scene, combat) {
   const round = scene
     ? Math.max(0, Number(scene.system?.rodada) || 0)
     : Math.max(0, Number(combat?.round) || 0);
-  const buttons = [];
 
-  for (const participant of phase.participants ?? []) {
-    let actor = null;
-    let combatant = null;
+  const participant = (phase.participants ?? []).find(entry => {
+    if (entry.isDefeated) return false;
 
     if (scene) {
-      actor = resolveActor(participant.uuid, scene)
-        ?? resolveActor(participant.actorUuid, scene);
-    } else if (combat) {
-      const combatantId = participant.combatantId ?? participant.uuid;
-      combatant = combat.combatants?.get?.(combatantId)
-        ?? [...(combat.combatants ?? [])].find(entry => entry.id === combatantId)
-        ?? null;
-      actor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+      const actor = resolveActor(entry.uuid, scene)
+        ?? resolveActor(entry.actorUuid, scene);
+      return actor?.uuid === representedActor.uuid;
     }
 
-    if (actor?.type !== "personagem" || !actor.isOwner || participant.isDefeated) continue;
+    if (combat) {
+      const combatantId = entry.combatantId ?? entry.uuid;
+      const combatant = combat.combatants?.get?.(combatantId)
+        ?? [...(combat.combatants ?? [])].find(candidate => candidate.id === combatantId);
+      const actor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+      return actor?.uuid === representedActor.uuid;
+    }
 
-    const combatantId = participant.combatantId ?? participant.uuid ?? "";
-    const pendingRequest = actor.getFlag?.(MODULE_ID, PLAYER_FINISH_TURN_REQUEST_FLAG);
-    const isPending = Boolean(
-      pendingRequest &&
-      pendingRequest.source === source &&
-      Number(pendingRequest.round) === round &&
-      pendingRequest.phaseKey === phaseKey &&
-      (scene
-        ? pendingRequest.sceneUuid === scene.uuid &&
-          pendingRequest.participantUuid === participant.uuid
-        : pendingRequest.combatId === combat?.id &&
-          pendingRequest.combatantId === combatantId)
-    );
-    const isActed = Boolean(participant.isActed);
+    return false;
+  });
 
-    buttons.push({
-      actorUuid: actor.uuid,
-      name: participant.name ?? actor.name ?? "Personagem",
-      source,
-      sceneUuid: scene?.uuid ?? "",
-      combatId: combat?.id ?? "",
-      participantUuid: scene ? participant.uuid : "",
-      combatantId: scene ? "" : combatantId,
-      round,
-      phaseKey,
-      isActed,
-      isPending,
-      disabled: isActed || isPending
-    });
-  }
+  if (!participant) return [];
 
-  return buttons;
+  const combatantId = participant.combatantId ?? participant.uuid ?? "";
+  const pendingRequest = representedActor.getFlag?.(MODULE_ID, PLAYER_FINISH_TURN_REQUEST_FLAG);
+  const isPending = Boolean(
+    pendingRequest &&
+    pendingRequest.source === source &&
+    Number(pendingRequest.round) === round &&
+    pendingRequest.phaseKey === phaseKey &&
+    (scene
+      ? pendingRequest.sceneUuid === scene.uuid &&
+        pendingRequest.participantUuid === participant.uuid
+      : pendingRequest.combatId === combat?.id &&
+        pendingRequest.combatantId === combatantId)
+  );
+  const isActed = Boolean(participant.isActed);
+
+  return [{
+    actorUuid: representedActor.uuid,
+    source,
+    sceneUuid: scene?.uuid ?? "",
+    combatId: combat?.id ?? "",
+    participantUuid: scene ? participant.uuid : "",
+    combatantId: scene ? "" : combatantId,
+    round,
+    phaseKey,
+    isActed,
+    isPending,
+    disabled: isActed || isPending
+  }];
 }
 
 async function saveMove(scene, payload, targetPhase, targetIndex) {
