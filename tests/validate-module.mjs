@@ -408,6 +408,12 @@ const checks = [
   [css.includes(".pat-combatant.is-pursuit.is-pursuit-prep.is-hidden") && css.includes(".pat-combatant.is-pursuit.is-pursuit-prep.is-defeated"), "Pre-start Pursuit cards suppress outlines for active, hidden, and defeated states"],
   [template.includes("isPursuitNarrativeOrAlphabetical") && template.includes("pat-pursuit-footer-advance") && template.includes("pat-pursuit-acted-control"), "Narrative and alphabetical Pursuit cards show the acted control and PA in the lower data row"],
   [css.includes("grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr) auto;") && css.includes(".pat-pursuit-header-config > span"), "Pursuit advance header has enough height and responsive columns to avoid clipping"],
+
+  [tracker.includes("async function markTrackerPreparedStealthHideout") && tracker.includes('setFlag(MODULE_ID, "stealthPreparedHideout"') && tracker.includes("async function restoreTrackerPreparedStealthHideout"), "only Tracker-authored pre-start hideout changes receive a restorable snapshot"],
+  [tracker.includes("preparedPhaseLayout.round === preparedRound") && tracker.includes('setFlag(MODULE_ID, "improvisedPhaseLayout"') && tracker.includes("round\n    });"), "improvised Combat phase placement is rebased to the started round instead of resetting"],
+  [tracker.includes("preparedStealthLayout.waiting") && tracker.includes('"system.estado.furtividade.esperando": waiting') && tracker.includes('setFlag(MODULE_ID, "stealthTrackerLayout", preparedStealthLayout)'), "Stealth positions and Waiting placement created through the Tracker survive native Combat startup"],
+  [tracker.includes("scene.setFlag(MODULE_ID, \"phaseLayout\"") && tracker.includes("startedRound") && tracker.includes("preparedHideout.map"), "Action Scene startup preserves Tracker phase layout and restores only hideout rolls marked by the Tracker"],
+  [tracker.includes("applyInitiative = Boolean(combat?.started)") && tracker.includes("!combat.started) return;") && tracker.includes("applyInitiative: Boolean(combat.started)"), "changing Pursuit sort to Initiative before Start does not overwrite native Foundry initiative values"],
 ];
 
 let failures = 0;

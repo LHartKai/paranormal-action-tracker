@@ -1971,6 +1971,74 @@ function stealthActorProgress(actor) {
   return { state, hideout, advances, diceSum };
 }
 
+function stealthPreparationContext(actor) {
+  const tracker = ui?.combat;
+  const candidates = [
+    tracker?._patDisplayedCombat,
+    tracker?._patCombatForPartsRender,
+    tracker?.viewed,
+    game?.combat
+  ].filter(Boolean);
+  const combat = candidates.find(candidate =>
+    trackerPresentationForCombat(candidate) === "stealth" &&
+    nativeCombatantOrder(candidate).some(combatant =>
+      actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor?.uuid
+    )
+  ) ?? null;
+
+  if (combat) {
+    const scene = isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null;
+    return {
+      isPreparation: scene ? !Boolean(scene.system?.ativa) : !Boolean(combat.started),
+      scene,
+      combat
+    };
+  }
+
+  const scene = [...(game?.actors ?? [])].find(candidate =>
+    candidate?.type === "cena-acao" &&
+    candidate.system?.tipo === "furtividade" &&
+    (candidate.system?.participantes ?? []).some(uuid =>
+      resolveActor(uuid, candidate)?.uuid === actor?.uuid
+    )
+  ) ?? null;
+  return {
+    isPreparation: Boolean(scene && !scene.system?.ativa),
+    scene,
+    combat: null
+  };
+}
+
+async function markTrackerPreparedStealthHideout(actor) {
+  if (!actor?.setFlag || !stealthPreparationContext(actor).isPreparation) return false;
+  const progress = stealthActorProgress(actor);
+  await actor.setFlag(MODULE_ID, "stealthPreparedHideout", {
+    hideout: foundry.utils.deepClone(progress.hideout),
+    tested: Boolean(progress.state?.testou || progress.hideout.length)
+  });
+  return true;
+}
+
+async function restoreTrackerPreparedStealthHideout(actor, prepared = null) {
+  if (!actor) return false;
+  const saved = prepared ?? actor.getFlag?.(MODULE_ID, "stealthPreparedHideout");
+  if (!saved || !Array.isArray(saved.hideout)) return false;
+
+  if (actor.type === "npc") {
+    await actor.setFlag(MODULE_ID, "stealthHideoutDice", foundry.utils.deepClone(saved.hideout));
+    await actor.setFlag(MODULE_ID, "stealthHideoutTested", Boolean(saved.tested));
+  } else {
+    await actor.update({
+      "system.estado.furtividade.esconderijo": foundry.utils.deepClone(saved.hideout),
+      "system.estado.furtividade.testou": Boolean(saved.tested)
+    });
+  }
+  if (actor.getFlag?.(MODULE_ID, "stealthPreparedHideout") !== undefined) {
+    await actor.unsetFlag(MODULE_ID, "stealthPreparedHideout");
+  }
+  return true;
+}
+
 function sortStealthRows(rows) {
   let order = "alphabetical";
   try {
@@ -2457,6 +2525,7 @@ async function removeStealthHideoutDie(actor, index) {
   if (!Number.isInteger(index) || index < 0 || index >= hideout.length) return;
   hideout.splice(index, 1);
   await updateStealthActor(actor, { "system.estado.furtividade.esconderijo": hideout });
+  await markTrackerPreparedStealthHideout(actor);
 }
 
 async function addManualStealthHideoutDie(actor) {
@@ -2481,6 +2550,7 @@ async function addManualStealthHideoutDie(actor) {
   }
   const hideout = [...stealthActorProgress(actor).hideout, result];
   await updateStealthActor(actor, { "system.estado.furtividade.esconderijo": hideout });
+  await markTrackerPreparedStealthHideout(actor);
 }
 
 function activeStealthHideoutTestDialog() {
@@ -2643,6 +2713,7 @@ async function addSkillChatRollToStealthHideout(message, actor, roll, button) {
     "system.estado.furtividade.testou": true,
     ["flags." + MODULE_ID + ".stealthHideoutChatMessages"]: [...usedIds, message.id].slice(-100)
   });
+  await markTrackerPreparedStealthHideout(actor);
 
   if (button) {
     button.disabled = true;
@@ -2709,6 +2780,7 @@ async function applyChatHideoutRoll(actor, roll) {
     "system.estado.furtividade.esconderijo": combined,
     "system.estado.furtividade.testou": true
   });
+  await markTrackerPreparedStealthHideout(actor);
   ui.notifications.info("Resultado do chat usado como dado(s) de esconderijo de " + actor.name + ".");
   return combined;
 }
@@ -2744,6 +2816,7 @@ async function rollStealthHideoutForNpc(actor, { rapido = false } = {}) {
   const combined = [...existing, ...dados];
   await actor.setFlag(MODULE_ID, "stealthHideoutDice", combined);
   await actor.setFlag(MODULE_ID, "stealthHideoutTested", true);
+  await markTrackerPreparedStealthHideout(actor);
   refreshStealthTokenOverlays(actor);
   scheduleTrackerRender(0);
   return combined;
@@ -2792,6 +2865,7 @@ async function rollStealthHideout(actor, { rapido = false } = {}) {
   try {
     const result = await systemRoll(actor, { rapido });
     if (!rapido && selectedChatRoll) return await applyChatHideoutRoll(actor, selectedChatRoll);
+    if (result !== null && result !== undefined) await markTrackerPreparedStealthHideout(actor);
     return result;
   } finally {
     if (!rapido) chatRoot?.removeEventListener("click", captureChatRoll, true);
@@ -3237,28 +3311,53 @@ async function toggleNativeCombatActed(combat, combatantId) {
 }
 
 async function startStealthActionScene(scene) {
-  if (!game.user?.isGM || scene?.type !== "cena-acao" || scene.system?.tipo !== "furtividade") {
+  if (!game.user?.isGM || scene?.type !== "cena-acao") {
     return game.op2.iniciarCena(scene);
   }
 
-  // OP2's iniciarCena initializes the entire furtividade object and clears
-  // preparation dice. Keep the pre-start test result, while allowing the system
-  // to reset advances and other encounter-scoped values as designed.
-  const preparedHideout = (scene.system.participantes ?? [])
-    .map(uuid => resolveActor(uuid, scene))
-    .filter(actor => actor?.type === "personagem")
-    .map(actor => ({
-      actor,
-      dice: foundry.utils.deepClone(actor.system?.estado?.furtividade?.esconderijo ?? []),
-      tested: Boolean(actor.system?.estado?.furtividade?.testou)
-    }));
+  const preparedRound = Math.max(0, Number(scene.system?.rodada) || 0);
+  const preparedPhaseLayout = foundry.utils.deepClone(scene.getFlag?.(MODULE_ID, "phaseLayout") ?? null);
+  const preparedStealthLayout = scene.system?.tipo === "furtividade"
+    ? foundry.utils.deepClone(scene.getFlag?.(MODULE_ID, "stealthTrackerLayout") ?? null)
+    : null;
+  const preparedParticipants = (scene.system.participantes ?? []).map(uuid => ({
+    uuid,
+    actor: resolveActor(uuid, scene)
+  })).filter(entry => entry.actor);
+  const preparedHideout = scene.system?.tipo === "furtividade"
+    ? preparedParticipants.map(({ uuid, actor }) => ({
+        uuid,
+        actor,
+        saved: foundry.utils.deepClone(actor.getFlag?.(MODULE_ID, "stealthPreparedHideout") ?? null)
+      })).filter(entry => entry.saved && Array.isArray(entry.saved.hideout))
+    : [];
 
   const result = await game.op2.iniciarCena(scene);
-  await Promise.all(preparedHideout.map(({ actor, dice, tested }) =>
-    actor.update({
-      "system.estado.furtividade.esconderijo": dice,
-      "system.estado.furtividade.testou": tested
-    })
+  const startedRound = Math.max(1, Number(scene.system?.rodada) || 1);
+
+  // Action Scene phase layout is keyed to the pre-start round (usually 0).
+  // Rebase only the Tracker-authored layout so its positions remain valid on round 1.
+  if (preparedPhaseLayout?.phases && preparedPhaseLayout.round === preparedRound) {
+    await scene.setFlag(MODULE_ID, "phaseLayout", {
+      ...preparedPhaseLayout,
+      round: startedRound
+    });
+  }
+
+  if (preparedStealthLayout) {
+    await scene.setFlag(MODULE_ID, "stealthTrackerLayout", preparedStealthLayout);
+    const waitingUuids = new Set(Array.isArray(preparedStealthLayout.waiting)
+      ? preparedStealthLayout.waiting
+      : []);
+    await Promise.all(preparedParticipants
+      .filter(({ uuid, actor }) => actor.type === "personagem" && waitingUuids.has(uuid))
+      .map(({ actor }) => actor.update({ "system.estado.furtividade.esperando": true })));
+  }
+
+  // Restore only dice explicitly marked as rolled/edited through the Tracker.
+  // Unmarked Actor-sheet values remain subject to OP2's normal scene initialization.
+  await Promise.all(preparedHideout.map(({ actor, saved }) =>
+    restoreTrackerPreparedStealthHideout(actor, saved)
   ));
   return result;
 }
@@ -3268,42 +3367,78 @@ async function startNativeCombat(combat) {
   if (typeof combat.startCombat !== "function") {
     throw new Error("Combat.startCombat() não está disponível nesta versão do Foundry.");
   }
+
+  const presentation = trackerPresentationForCombat(combat);
+  const preparedRound = Math.max(0, Number(combat.round) || 0);
+  const preparedPhaseLayout = presentation === "op2"
+    ? foundry.utils.deepClone(combat.getFlag?.(MODULE_ID, "improvisedPhaseLayout") ?? null)
+    : null;
+  const preparedStealthLayout = presentation === "stealth"
+    ? foundry.utils.deepClone(combat.getFlag?.(MODULE_ID, "stealthTrackerLayout") ?? null)
+    : null;
+
   await ensurePhaseClockCombatants(combat);
   await combat.startCombat();
   const round = Math.max(1, Number(combat.round) || 1);
-  if (trackerPresentationForCombat(combat) === "pursuit") {
+
+  // Native Combat phase placement is Tracker-owned. Carry its round-scoped
+  // layout forward rather than allowing the round 0 -> 1 transition to discard it.
+  if (preparedPhaseLayout?.phases && preparedPhaseLayout.round === preparedRound) {
+    await combat.setFlag(MODULE_ID, "improvisedPhaseLayout", {
+      ...preparedPhaseLayout,
+      round
+    });
+  }
+
+  if (presentation === "pursuit") {
     const actors = [...(combat.combatants ?? [])]
       .map(combatant => combatant.actor)
       .filter(actor => actor?.type === "personagem");
     await Promise.all(actors.map(actor => actor.update({
-      "system.estado.perseguicao": {
-        avanco: 0,
-        folego: initialPursuitBreath(actor),
-        esforcos: 0,
-        periciasUsadas: [],
-        derrubado: false,
-        obstaculo: false,
-        avisado: false
-      }
+      "system.estado.perseguicao.avanco": 0,
+      "system.estado.perseguicao.folego": initialPursuitBreath(actor),
+      "system.estado.perseguicao.esforcos": 0,
+      "system.estado.perseguicao.periciasUsadas": [],
+      "system.estado.perseguicao.derrubado": false,
+      "system.estado.perseguicao.obstaculo": false,
+      "system.estado.perseguicao.avisado": false
     })));
-    const round = Math.max(1, Number(combat.round) || 1);
     await combat.setFlag(MODULE_ID, "pursuitActed", { round, ids: [] });
+    // The previously saved Tracker initiative scores and custom order remain on
+    // Combatant/Combat flags; apply their native sort only after Combat is live.
     await applyPursuitRoundOrder(combat, { force: true });
-  } else if (trackerPresentationForCombat(combat) === "stealth") {
-    const actors = [...(combat.combatants ?? [])]
-      .map(combatant => combatant.actor)
-      .filter(actor => actor?.type === "personagem");
-    // Preparation tests are valid for the encounter. Reset only round-scoped
-    // progress; never replace the whole state object or erase hideout dice.
-    await Promise.all(actors.map(actor => actor.update({
+  } else if (presentation === "stealth") {
+    const waitingIds = new Set(Array.isArray(preparedStealthLayout?.waiting)
+      ? preparedStealthLayout.waiting
+      : []);
+    const combatants = [...(combat.combatants ?? [])];
+    const actorsByWaitingState = combatants
+      .filter(combatant => combatant.actor?.type === "personagem")
+      .map(combatant => ({
+        actor: combatant.actor,
+        waiting: waitingIds.has(combatant.id)
+      }));
+    await Promise.all(actorsByWaitingState.map(({ actor, waiting }) => actor.update({
       "system.estado.furtividade.avancos": 0,
       "system.estado.furtividade.usosEsconder": 0,
       "system.estado.furtividade.trilha": false,
-      "system.estado.furtividade.esperando": false
+      // Preserve only the Waiting placement saved by the Tracker before Start.
+      "system.estado.furtividade.esperando": waiting
     })));
+    if (preparedStealthLayout) {
+      await combat.setFlag(MODULE_ID, "stealthTrackerLayout", preparedStealthLayout);
+    }
     await combat.setFlag(MODULE_ID, "stealthCurrentPhase", "aliados");
     await combat.setFlag(MODULE_ID, "stealthPhaseRound", round);
     await combat.setFlag(MODULE_ID, "stealthActed", { round, ids: [] });
+
+    // Native Combat does not clear the hideout result, so remove only the
+    // one-time preparation marker and leave the stored roll untouched.
+    await Promise.all(actorsByWaitingState.map(({ actor }) =>
+      actor.getFlag?.(MODULE_ID, "stealthPreparedHideout") !== undefined
+        ? actor.unsetFlag(MODULE_ID, "stealthPreparedHideout")
+        : Promise.resolve()
+    ));
   } else {
     await writeNativePhaseClock(combat, "geral");
     await combat.setFlag(MODULE_ID, "improvisedActed", {
@@ -3869,7 +4004,10 @@ function pursuitRowsForMode(combat, mode = pursuitOrderMode()) {
   return sortPursuitRows(rows, mode);
 }
 
-async function savePursuitOrder(combat, rows, { round = combat?.round, applyInitiative = true } = {}) {
+async function savePursuitOrder(combat, rows, {
+  round = combat?.round,
+  applyInitiative = Boolean(combat?.started)
+} = {}) {
   if (!game.user?.isGM || !combat) return;
   const ordered = [...rows];
   await combat.setFlag(MODULE_ID, "pursuitOrder", ordered.map(row => row.combatantId));
@@ -3906,7 +4044,7 @@ async function restorePursuitInitiatives(combat) {
 }
 
 async function applyPursuitInitiativeOrder(combat) {
-  if (!game.user?.isGM || !combat || isMirrorCombat(combat)) return;
+  if (!game.user?.isGM || !combat || isMirrorCombat(combat) || !combat.started) return;
   const rows = sortPursuitRows(pursuitCombatantRows(combat), "initiative");
   for (let index = 0; index < rows.length; index += 1) {
     const combatant = rows[index].combatant;
@@ -3957,9 +4095,9 @@ async function savePursuitDropOrder(combat, combatantId, targetIndex) {
 
   await savePursuitOrder(combat, rows, {
     round: Math.max(0, Number(combat.round) || 0),
-    applyInitiative: true
+    applyInitiative: Boolean(combat.started)
   });
-  if (mode === "initiative") await applyPursuitInitiativeOrder(combat);
+  if (mode === "initiative" && combat.started) await applyPursuitInitiativeOrder(combat);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
@@ -3971,8 +4109,11 @@ async function applyPursuitRoundOrder(combat, { force = false } = {}) {
   const storedRound = Number(combat.getFlag?.(MODULE_ID, "pursuitOrderRound"));
   if (!force && storedRound === round && mode === "advances") return;
   const rows = pursuitRowsForMode(combat, mode);
-  await savePursuitOrder(combat, rows, { round, applyInitiative: true });
-  if (mode === "initiative") await applyPursuitInitiativeOrder(combat);
+  await savePursuitOrder(combat, rows, {
+    round,
+    applyInitiative: Boolean(combat.started)
+  });
+  if (mode === "initiative" && combat.started) await applyPursuitInitiativeOrder(combat);
 }
 
 async function markAsPursuitCombat(combat) {
