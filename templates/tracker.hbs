@@ -152,14 +152,17 @@
                       {{/if}}
                     {{else}}
                       {{#if @root.showsPursuitAdvanceHeader}}
-                        <span class="pat-pursuit-pa-slot" aria-label="Avanço total">
-                          {{#if participant.canEditPursuit}}
-                            <button type="button" class="pat-pursuit-advance-value" data-pat-action="edit-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Editar Avanço">{{participant.advances}}</button>
-                          {{else}}
+                        {{#if participant.canEditPursuit}}
+                          <button type="button" class="pat-pursuit-pa-slot pat-pursuit-pa-hit-area" data-pat-action="edit-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Editar Avanço" aria-label="Editar Avanço: {{participant.advances}} PA">
                             <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
-                          {{/if}}
-                          <span class="pat-pursuit-advance-label">PA</span>
-                        </span>
+                            <span class="pat-pursuit-advance-label">PA</span>
+                          </button>
+                        {{else}}
+                          <span class="pat-pursuit-pa-slot" aria-label="Avanço total">
+                            <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
+                            <span class="pat-pursuit-advance-label">PA</span>
+                          </span>
+                        {{/if}}
                       {{/if}}
                     {{/unless}}
                   {{else if @root.showsPursuitAdvanceHeader}}
@@ -200,8 +203,10 @@
                       {{/if}}
                     {{/if}}
                   {{else}}
-                    {{#if participant.isStealthNoHideout}}
-                      <i class="fa-solid fa-triangle-exclamation pat-stealth-name-alert pat-stealth-acted-alert" title="Ainda sem dados de esconderijo" aria-label="Ainda sem dados de esconderijo"></i>
+                    {{#if participant.isStealthAlly}}
+                      {{#if participant.isStealthNoHideout}}
+                        <i class="fa-solid fa-triangle-exclamation pat-stealth-name-alert pat-stealth-acted-alert" title="Ainda sem dados de esconderijo" aria-label="Ainda sem dados de esconderijo"></i>
+                      {{/if}}
                     {{/if}}
                     {{#if participant.canControl}}
                       {{#if @root.isNativeCombat}}
@@ -265,14 +270,17 @@
                     {{/if}}
                   {{else if @root.isPursuitNarrativeOrAlphabetical}}
                     {{#if @root.isPursuitStarted}}
-                      <span class="pat-pursuit-footer-advance" aria-label="Avanço total">
-                        {{#if participant.canEditPursuit}}
-                          <button type="button" class="pat-pursuit-advance-value" data-pat-action="edit-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Editar Avanço">{{participant.advances}}</button>
-                        {{else}}
+                      {{#if participant.canEditPursuit}}
+                        <button type="button" class="pat-pursuit-footer-advance pat-pursuit-pa-hit-area" data-pat-action="edit-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Editar Avanço" aria-label="Editar Avanço: {{participant.advances}} PA">
                           <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
-                        {{/if}}
-                        <span class="pat-pursuit-advance-label">PA</span>
-                      </span>
+                          <span class="pat-pursuit-advance-label">PA</span>
+                        </button>
+                      {{else}}
+                        <span class="pat-pursuit-footer-advance" aria-label="Avanço total">
+                          <span class="pat-pursuit-advance-value">{{participant.advances}}</span>
+                          <span class="pat-pursuit-advance-label">PA</span>
+                        </span>
+                      {{/if}}
                     {{/if}}
                   {{/if}}
                 </div>
