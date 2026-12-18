@@ -6269,7 +6269,10 @@ export function registerTracker() {
       "name", "round", "turn", "active", "combatants",
       `flags.${MODULE_ID}.ended`,
       `flags.${MODULE_ID}.improvisedPhaseLayout`,
-      `flags.${MODULE_ID}.improvisedActed`
+      `flags.${MODULE_ID}.improvisedActed`,
+      `flags.${MODULE_ID}.stealthTrackerLayout`,
+      `flags.${MODULE_ID}.stealthCurrentPhase`,
+      `flags.${MODULE_ID}.stealthActed`
     ])) return;
 
     const tracker = ui?.combat;
