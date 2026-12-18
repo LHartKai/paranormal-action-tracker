@@ -208,7 +208,7 @@
                     {{/if}}
                     {{#each participant.breathDice as |die|}}
                       {{#if participant.canEditPursuit}}
-                        <button type="button" class="pat-stealth-die pat-pursuit-die" data-pat-action="use-pursuit-breath" data-pursuit-actor-uuid="{{../actorUuid}}" data-pursuit-die-index="{{die.index}}" title="Usar 1d6 de Fôlego em um teste de Avançar" aria-label="Usar dado de Fôlego">
+                        <button type="button" class="pat-stealth-die pat-pursuit-die" data-pat-action="remove-pursuit-breath" data-pursuit-actor-uuid="{{../actorUuid}}" data-pursuit-die-index="{{die.index}}" title="Remover 1d6 de Fôlego" aria-label="Remover dado de Fôlego">
                           <span class="op2-dado op2-dado--d6" style="--op2-vermelho: {{die.playerColor}}"><span class="op2-dado__texto">6</span></span>
                         </button>
                       {{else}}
