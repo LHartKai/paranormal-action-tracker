@@ -3226,12 +3226,17 @@ async function createActionSceneFromCombat(combat) {
   for (const uuid of participants) {
     if (placed.has(uuid)) continue;
     if (isStealth) {
-      const actor = fromUuidSync(uuid);
-      const phase = actor?.type === "personagem" ? "aliados" : "inimigos";
-      stealthLayout.phases[phase].push(
-        [...participantUuidsByCombatant.entries()].find(([, participantUuid]) => participantUuid === uuid)?.[0]
-      );
-      placed.add(uuid);
+      const combatant = combatantByParticipant.get(uuid);
+      const actor = actorForDocument(combatant?.token ?? combatant?.actor) ?? fromUuidSync(uuid);
+      const phase = combatant
+        ? stealthDispositionPhase(combatant)
+        : actor?.type === "personagem" ? "aliados" : "inimigos";
+      const combatantId = [...participantUuidsByCombatant.entries()]
+        .find(([, participantUuid]) => participantUuid === uuid)?.[0];
+      if (combatantId) {
+        stealthLayout.phases[phase].push(combatantId);
+        placed.add(uuid);
+      }
     } else if (!isPursuit) {
       phases.geral.push(uuid);
       placed.add(uuid);
