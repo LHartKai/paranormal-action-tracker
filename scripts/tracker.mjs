@@ -7134,25 +7134,20 @@ export function registerTracker() {
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
 
-  Hooks.on("updateSetting", setting => {
-    if ((setting?.key ?? setting?.id ?? "") !== MODULE_ID + ".pursuitSortOrder") return;
-
-    // Pursuit sorting is a presentation preference. prepareNativePursuitContext()
-    // reads the new setting and pursuitRowsForMode() sorts the cards directly.
-    // Do not rewrite Combatant.initiative or Combat.turn here: doing so rebuilds
-    // Foundry's native turn list merely because the user saved a display option.
+  Hooks.on(MODULE_ID + ".pursuitSortOrderChanged", () => {
+    // This is a presentation preference, not a Combat-state update. Rebuild
+    // only the active Tracker cards; never mutate Combatants, turns or Canvas.
     const tracker = ui?.combat;
     const combat = tracker?._patDisplayedCombat
       ?? tracker?._patCombatForPartsRender
       ?? tracker?.viewed
       ?? game?.combat;
     if (combat && trackerPresentationForCombat(combat) !== "pursuit") return;
-    if (tracker?.element) {
-      if (combat && trackerPresentationForCombat(combat) === "pursuit") {
-        suppressNextPursuitMarkerRefresh(tracker, combat);
-      }
-      scheduleTrackerRender(0);
+    if (!tracker?.element) return;
+    if (combat && trackerPresentationForCombat(combat) === "pursuit") {
+      suppressNextPursuitMarkerRefresh(tracker, combat);
     }
+    scheduleTrackerRender(0);
   });
 
 async function submitPlayerPursuitActedRequest(combat, combatantId, actor, button) {
