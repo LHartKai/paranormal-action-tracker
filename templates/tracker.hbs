@@ -77,8 +77,13 @@
 
               <div class="pat-combatant-main">
                 <img class="pat-combatant-image" src="{{participant.img}}" alt="" draggable="false" loading="lazy" title="Abrir ficha de {{participant.name}}" aria-label="Abrir ficha de {{participant.name}}">
-                <span class="pat-combatant-info">
+                <span class="pat-combatant-info {{#if @root.isPursuit}}pat-pursuit-info{{/if}}">
                   <span class="pat-combatant-name">{{participant.name}}</span>
+                  {{#if @root.isPursuit}}
+                    {{#if participant.isBelowRoundRequirement}}
+                      {{#if @root.canControl}}<i class="fa-solid fa-triangle-exclamation pat-pursuit-alert pat-pursuit-name-alert" title="Abaixo do Avanço exigido nesta rodada" aria-label="Abaixo do Avanço exigido nesta rodada"></i>{{/if}}
+                    {{/if}}
+                  {{/if}}
                 </span>
                 <span class="pat-combatant-controls {{#unless participant.canControl}}pat-combatant-controls--readonly{{/unless}}">
                   {{#if participant.canControl}}
@@ -232,9 +237,6 @@
               {{#if @root.isPursuit}}
                 <div class="pat-pursuit-data" style="--pat-player-color: {{participant.playerColor}}">
                   <div class="pat-pursuit-breath" aria-label="Dados de Fôlego">
-                    {{#if participant.isBelowRoundRequirement}}
-                      {{#if @root.canControl}}<i class="fa-solid fa-triangle-exclamation pat-pursuit-alert" title="Abaixo do Avanço exigido nesta rodada"></i>{{/if}}
-                    {{/if}}
                     {{#each participant.breathDice as |die|}}
                       {{#if participant.canEditPursuit}}
                         <button type="button" class="pat-stealth-die pat-pursuit-die" data-pat-action="remove-pursuit-breath" data-pursuit-actor-uuid="{{../actorUuid}}" data-pursuit-die-index="{{die.index}}" title="Remover 1d6 de Fôlego" aria-label="Remover dado de Fôlego">

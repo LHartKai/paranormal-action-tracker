@@ -2793,3 +2793,33 @@ button.pat-pursuit-initiative-value:hover { color: #fff; }
   .pat-pursuit-round-panel .pat-pursuit-header-config > span { font-size: 0.56rem; }
   .pat-combatant.is-pursuit .pat-pursuit-data { padding-left: 2.9rem; }
 }
+
+
+/* Keep the Pursuit warning beside the name, as in the card references. */
+.pat-combatant.is-pursuit .pat-pursuit-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.28rem;
+  min-width: 0;
+  flex-direction: initial;
+}
+.pat-combatant.is-pursuit .pat-pursuit-name-alert {
+  display: inline-grid;
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 1rem;
+  place-items: center;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+/* No Pursuit card has a visible outline before the encounter starts. */
+.pat-combatant.is-pursuit.is-pursuit-prep,
+.pat-combatant.is-pursuit.is-pursuit-prep:hover,
+.pat-combatant.is-pursuit.is-pursuit-prep.is-active-turn,
+.pat-combatant.is-pursuit.is-pursuit-prep.is-hidden,
+.pat-combatant.is-pursuit.is-pursuit-prep.is-defeated {
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
