@@ -4933,6 +4933,11 @@ function isReadyCanvasTokenForMarker(token, sceneId = canvas?.scene?.id) {
   );
 }
 
+function suppressNextPursuitMarkerRefresh(tracker, combat) {
+  if (!tracker || !combat?.id || trackerPresentationForCombat(combat) !== "pursuit") return;
+  tracker._patSkipPursuitMarkerRefreshForCombatId = combat.id;
+}
+
 function refreshActivePhaseTurnMarkers(combat = null) {
   if (
     !combat ||
@@ -6378,7 +6383,11 @@ export function registerTracker() {
       if (isOP2Layout) {
         const markerCombat = this._patDisplayedCombat
           ?? (activeScene() ? (isMirrorCombat(combat) ? combat : null) : combat);
-        refreshActivePhaseTurnMarkers(markerCombat);
+        if (markerCombat?.id && this._patSkipPursuitMarkerRefreshForCombatId === markerCombat.id) {
+          this._patSkipPursuitMarkerRefreshForCombatId = null;
+        } else {
+          refreshActivePhaseTurnMarkers(markerCombat);
+        }
         this.element?.querySelectorAll(".pat-native-mode-switch, .pat-native-tracker-switch").forEach(el => el.remove());
         if (this._patCombatantContextMenu) {
           this._patCombatantContextMenu.menuItems = this._getPATCombatantContextOptions();
@@ -6433,6 +6442,35 @@ export function registerTracker() {
       const root = this.element;
       if (!root || BOUND.has(root)) return;
       BOUND.add(root);
+
+      root.addEventListener("click", async event => {
+        const button = event.target instanceof Element
+          ? event.target.closest('[data-pat-action="toggle-pursuit-acted"]')
+          : null;
+        if (!button) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+
+        const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
+        if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
+        const combatantId = button.dataset.combatantId;
+        const combatant = pursuitCombat.combatants?.get?.(combatantId)
+          ?? [...(pursuitCombat.combatants ?? [])].find(entry => entry.id === combatantId);
+        const participantActor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+        try {
+          if (game.user?.isGM) await togglePursuitActed(pursuitCombat, combatantId);
+          else await submitPlayerPursuitActedRequest(pursuitCombat, combatantId, participantActor, button);
+        } catch (error) {
+          console.error(MODULE_ID + " | não foi possível atualizar Já agiu na Perseguição.", {
+            combatId: pursuitCombat.id,
+            combatantId,
+            error
+          });
+          ui.notifications.error("Não foi possível atualizar Já agiu.");
+        }
+      }, true);
 
       root.addEventListener("click", event => {
         const target = event.target instanceof Element ? event.target : null;
@@ -6531,29 +6569,6 @@ export function registerTracker() {
         const button = event.target instanceof Element ? event.target.closest("[data-pat-action]") : null;
         if (!button) return;
         const action = button.dataset.patAction;
-
-        if (action === "toggle-pursuit-acted") {
-          event.preventDefault();
-          event.stopPropagation();
-          const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
-          if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
-          const combatantId = button.dataset.combatantId;
-          const combatant = pursuitCombat.combatants?.get?.(combatantId)
-            ?? [...(pursuitCombat.combatants ?? [])].find(entry => entry.id === combatantId);
-          const participantActor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
-          try {
-            if (game.user?.isGM) await togglePursuitActed(pursuitCombat, combatantId);
-            else await submitPlayerPursuitActedRequest(pursuitCombat, combatantId, participantActor, button);
-          } catch (error) {
-            console.error(MODULE_ID + " | não foi possível atualizar Já agiu na Perseguição.", {
-              combatId: pursuitCombat.id,
-              combatantId,
-              error
-            });
-            ui.notifications.error("Não foi possível atualizar Já agiu.");
-          }
-          return;
-        }
 
         event.preventDefault();
         const combat = this._patDisplayedCombat ?? viewedCombatFor(this);
@@ -7121,6 +7136,7 @@ export function registerTracker() {
         }
         await applyPursuitRoundOrder(combat, { force: true });
       }
+      suppressNextPursuitMarkerRefresh(ui?.combat, combat);
       scheduleTrackerRender(0);
     })().catch(error => console.error(MODULE_ID + " | falha ao aplicar a nova ordenação da Perseguição.", error));
   });
@@ -7666,7 +7682,11 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
     const pursuitInitiativeOnly = trackerPresentationForCombat(parent) === "pursuit"
       && changedKeys.length > 0
       && changedKeys.every(key => key === "initiative" || key.startsWith("initiative."));
-    if (!pursuitInitiativeOnly) refreshActivePhaseTurnMarkers(parent);
+    if (pursuitInitiativeOnly) {
+      suppressNextPursuitMarkerRefresh(ui?.combat, parent);
+    } else {
+      refreshActivePhaseTurnMarkers(parent);
+    }
   });
 
   console.log(MODULE_ID + " | Combat Tracker alternativo registrado");
