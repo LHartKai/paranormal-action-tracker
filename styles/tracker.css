@@ -2623,6 +2623,19 @@
   gap: 0.2rem;
   white-space: nowrap;
 }
+.pat-pursuit-pa-hit-area {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pat-pursuit-pa-hit-area:focus-visible {
+  outline: 1px solid var(--color-border-highlight, #b8a6a0);
+  outline-offset: 2px;
+}
 .pat-pursuit-pa-slot .pat-pursuit-advance-value {
   min-width: 0;
   padding: 0;
@@ -2634,7 +2647,7 @@
 .pat-pursuit-gm-controls { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
 
-/* Pursuit header: keep both labels and values fully visible in the compact tracker. */
+/* Pursuit keeps its custom grid, but uses the same header scale as Combat and Stealth. */
 .pat-round-panel.pat-pursuit-round-panel {
   display: grid;
   grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr) auto;
@@ -2642,7 +2655,7 @@
   gap: 0.48rem;
   min-height: 3.15rem;
   overflow: visible;
-  padding: 0.38rem 0.5rem;
+  padding: 0.55rem 0.6rem;
 }
 .pat-pursuit-round-panel .pat-round-number,
 .pat-pursuit-round-panel .pat-current-phase {
@@ -2656,17 +2669,17 @@
   display: block;
   max-width: 100%;
   overflow: visible;
-  font-size: 0.62rem;
-  line-height: 1.12;
-  letter-spacing: 0.055em;
+  font-size: 0.75rem;
+  line-height: 1.15;
+  letter-spacing: 0.1em;
   white-space: normal;
 }
 .pat-pursuit-round-panel .pat-pursuit-header-config > strong {
   display: block;
   max-width: 100%;
   overflow: visible;
-  font-size: 0.9rem;
-  line-height: 1.15;
+  font-size: 1.3rem;
+  line-height: 1;
   white-space: nowrap;
 }
 .pat-pursuit-round-panel .pat-pursuit-roll-controls {
@@ -2822,4 +2835,60 @@ button.pat-pursuit-initiative-value:hover { color: #fff; }
 .pat-combatant.is-pursuit.is-pursuit-prep.is-defeated {
   border-color: transparent !important;
   box-shadow: none !important;
+}
+
+/* Quick links inside Foundry's Combat Tracker Settings window. */
+.pat-combat-tracker-settings-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0.75rem 0;
+  padding: 0.7rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-left: 3px solid #963840;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.12);
+}
+.pat-combat-tracker-settings-shortcuts h3 {
+  margin: 0;
+  padding: 0 0 0.3rem;
+  border-bottom: 1px solid rgba(180, 148, 148, 0.2);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.pat-combat-tracker-settings-shortcuts p {
+  margin: 0;
+  color: var(--color-text-light-5, #aaa);
+  font-size: 0.68rem;
+}
+.pat-combat-tracker-settings-shortcuts__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.pat-combat-tracker-settings-shortcut {
+  display: inline-flex;
+  min-height: 2.1rem;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid rgba(155, 57, 64, 0.65);
+  border-radius: 3px;
+  background: rgba(104, 29, 37, 0.14);
+  color: var(--color-text-light-1, #eee);
+  font-size: 0.72rem;
+  text-align: left;
+  cursor: pointer;
+}
+.pat-combat-tracker-settings-shortcut:hover {
+  border-color: #b04a4f;
+  background: rgba(117, 26, 33, 0.25);
+}
+.pat-combat-tracker-settings-shortcut i {
+  color: #e4b6b5;
+}
+@media (max-width: 480px) {
+  .pat-combat-tracker-settings-shortcuts__actions { grid-template-columns: 1fr; }
 }
