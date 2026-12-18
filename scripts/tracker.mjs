@@ -121,6 +121,8 @@ let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
 let cachedActiveStealthScene = null;
 let activeStealthSceneCacheDirty = true;
+let cachedActivePursuitScene = null;
+let activePursuitSceneCacheDirty = true;
 let participantReferenceCache = null;
 let trackerRenderTimer = null;
 // Track only Tokens whose turn marker was touched by the previous pass. Once
@@ -174,6 +176,7 @@ function scheduleTrackerRender(delay = 90) {
 function invalidateActiveSceneCache() {
   activeSceneCacheDirty = true;
   activeStealthSceneCacheDirty = true;
+  activePursuitSceneCacheDirty = true;
   participantReferenceCache = null;
 }
 
@@ -491,6 +494,17 @@ function activeStealthScene() {
   ) ?? null;
   activeStealthSceneCacheDirty = false;
   return cachedActiveStealthScene;
+}
+
+function activePursuitScene() {
+  if (!activePursuitSceneCacheDirty) return cachedActivePursuitScene;
+  cachedActivePursuitScene = game.actors?.find(actor =>
+    actor.type === "cena-acao" &&
+    actor.system?.ativa &&
+    actor.system?.tipo === "perseguicao"
+  ) ?? null;
+  activePursuitSceneCacheDirty = false;
+  return cachedActivePursuitScene;
 }
 
 function viewedCombatForTrackerFallback() {
@@ -1451,22 +1465,55 @@ function canViewStealthHideout(actor) {
 
 const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
-function pursuitCombatForActor(actor) {
-  if (!actor?.uuid) return null;
+function primaryTrackerCombat(tracker = ui?.combat) {
   const candidates = [
-    ui?.combat?._patDisplayedCombat,
-    ui?.combat?._patCombatForPartsRender,
-    ui?.combat?.viewed,
+    tracker?._patDisplayedCombat,
+    tracker?._patCombatForPartsRender,
+    tracker?.viewed,
     game?.combats?.viewed,
-    game?.combat,
-    ...(game?.combats?.contents ?? game?.combats ?? [])
-  ].filter(Boolean);
-  return candidates.find(combat =>
-    trackerPresentationForCombat(combat) === "pursuit" &&
-    [...(combat.combatants ?? [])].some(combatant =>
-      (actorForDocument(combatant.token ?? combatant.actor) ?? combatant.actor)?.uuid === actor.uuid
+    game?.combat
+  ];
+  return candidates.find(isSelectableTrackerCombat) ?? null;
+}
+
+function combatContainsActor(combat, actor) {
+  if (!combat || !actor?.uuid) return false;
+  return nativeCombatantOrder(combat).some(combatant =>
+    actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+  );
+}
+
+function activeActionSceneForActor(actor) {
+  if (!actor?.uuid) return null;
+  return [activeStealthScene(), activePursuitScene()].find(scene =>
+    scene && (scene.system?.participantes ?? []).some(uuid =>
+      resolveActor(uuid, scene)?.uuid === actor.uuid
     )
   ) ?? null;
+}
+
+function tokenEncounterVisualContext(actor) {
+  if (!actor?.uuid) return null;
+
+  // The primary Tracker presentation wins over any unrelated saved Combat.
+  const primary = primaryTrackerCombat();
+  if (primary && combatContainsActor(primary, actor)) {
+    const mode = trackerPresentationForCombat(primary);
+    if (mode === "pursuit" || mode === "stealth") {
+      return { mode, combat: primary, scene: isMirrorCombat(primary) ? actionSceneForCombat(primary, true) : null };
+    }
+  }
+
+  // A generic/native Tracker still respects the active Action Scene for this Actor.
+  const scene = activeActionSceneForActor(actor);
+  if (scene?.system?.tipo === "perseguicao") return { mode: "pursuit", combat: null, scene };
+  if (scene?.system?.tipo === "furtividade") return { mode: "stealth", combat: null, scene };
+  return null;
+}
+
+function pursuitCombatForActor(actor) {
+  const context = tokenEncounterVisualContext(actor);
+  return context?.mode === "pursuit" ? context.combat : null;
 }
 
 function renderPursuitTokenOverlay(token, actor, combat) {
@@ -1481,6 +1528,7 @@ function renderPursuitTokenOverlay(token, actor, combat) {
   const ownerColor = stealthPlayerColor(actor);
   const overlay = new PIXI.Container();
   overlay.name = "pat-pursuit-breath-overlay";
+  overlay._patEncounterMode = "pursuit";
   const dieSize = stealthOp2DiceBaseSize();
 
   for (let index = 0; index < breath; index += 1) {
@@ -1508,7 +1556,7 @@ function renderPursuitTokenOverlay(token, actor, combat) {
       const within = point.x - index * (size + 3);
       if (index < 0 || index >= breath || within > size) return;
       event.stopPropagation();
-      void rollPursuitAdvance(actor, combat, { bonusBreath: 1 }).catch(error => {
+      void rollPursuitAdvance(actor, combat).catch(error => {
         console.error(MODULE_ID + " | falha ao rolar Avançar pelo dado de Fôlego no Token.", { actorUuid: actor.uuid, error });
         ui.notifications.error("Paranormal Action Tracker: não foi possível iniciar o teste de Avançar.");
       });
@@ -1531,27 +1579,7 @@ function renderPursuitTokenOverlay(token, actor, combat) {
 function tokenBelongsToStealthEncounter(token) {
   const actor = token?.actor ?? null;
   if (!["personagem", "npc"].includes(actor?.type)) return false;
-  const scene = activeStealthScene();
-  if (scene && (scene.system.participantes ?? []).some(uuid =>
-    resolveActor(uuid, scene)?.uuid === actor.uuid
-  )) return true;
-
-  // Include unstarted standalone Stealth Combats: preparation dice and the
-  // empty-hideout marker must already be visible on the canvas.
-  const candidates = [
-    ui?.combat?._patDisplayedCombat,
-    ui?.combat?._patCombatForPartsRender,
-    ui?.combat?.viewed,
-    game?.combats?.viewed,
-    game?.combat,
-    ...[...(game?.combats ?? [])]
-  ].filter(Boolean);
-  return candidates.some(combat =>
-    trackerPresentationForCombat(combat) === "stealth" &&
-    nativeCombatantOrder(combat).some(combatant =>
-      actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
-    )
-  );
+  return tokenEncounterVisualContext(actor)?.mode === "stealth";
 }
 
 function removeStealthTokenOverlay(token) {
@@ -1783,18 +1811,20 @@ function renderStealthTokenOverlay(token) {
   removeStealthTokenOverlay(token);
   const actor = token?.actor ?? null;
   if (!actor) return;
-  const pursuitCombat = pursuitCombatForActor(actor);
-  if (pursuitCombat) {
-    renderPursuitTokenOverlay(token, actor, pursuitCombat);
+  const encounter = tokenEncounterVisualContext(actor);
+  if (!encounter) return;
+  if (encounter.mode === "pursuit") {
+    renderPursuitTokenOverlay(token, actor, encounter.combat);
     return;
   }
-  if (!tokenBelongsToStealthEncounter(token) || !canViewStealthHideout(actor)) return;
+  if (encounter.mode !== "stealth" || !canViewStealthHideout(actor)) return;
   const { hideout } = stealthActorProgress(actor);
   if (!hideout.length && stealthActorIsDefeated(actor)) return;
   const canEdit = Boolean(game.user?.isGM || actor.isOwner);
   const ownerColor = stealthPlayerColor(actor);
   const overlay = new PIXI.Container();
   overlay.name = "pat-stealth-hideout-overlay";
+  overlay._patEncounterMode = "stealth";
 
   if (!hideout.length) {
     overlay.addChild(makeStealthTokenBadge(token, { text: "!", alert: true, size: 23 }));
@@ -1884,10 +1914,10 @@ function refreshStealthTokenOverlayPosition(token) {
   if (!overlay || !tokenLayer?.addChild || !token?.getGlobalPosition) return;
 
   const actor = token.actor;
-  const pursuitCombat = pursuitCombatForActor(actor);
   const hideout = stealthActorProgress(actor).hideout;
   const pursuitBreath = Math.max(0, Math.floor(Number(actor?.system?.estado?.perseguicao?.folego) || 0));
-  const size = pursuitCombat
+  const isPursuitOverlay = overlay._patEncounterMode === "pursuit";
+  const size = isPursuitOverlay
     ? (pursuitBreath ? stealthOp2DiceBaseSize() : 23)
     : (hideout.length ? stealthOp2DiceBaseSize() : 23);
   const width = Number(token.w) || (Number(token.document?.width) || 1) * (canvas.grid?.size ?? 100);
@@ -4148,6 +4178,17 @@ async function addPursuitBreath(actor) {
   if (!pursuitActorCanEdit(actor)) return false;
   const current = Math.max(0, Math.floor(Number(actor.system?.estado?.perseguicao?.folego) || 0));
   await actor.update({ "system.estado.perseguicao.folego": current + 1 });
+  refreshStealthTokenOverlays(actor);
+  scheduleTrackerRender(0);
+  return true;
+}
+
+async function removePursuitBreath(actor) {
+  if (!pursuitActorCanEdit(actor)) return false;
+  const current = Math.max(0, Math.floor(Number(actor.system?.estado?.perseguicao?.folego) || 0));
+  if (current <= 0) return false;
+  await actor.update({ "system.estado.perseguicao.folego": current - 1 });
+  refreshStealthTokenOverlays(actor);
   scheduleTrackerRender(0);
   return true;
 }
@@ -4234,24 +4275,48 @@ async function rollPursuitInitiativeBatch(combat, { npcsOnly = false } = {}) {
   }
 }
 
-async function rollPursuitAdvance(actor, combat, { bonusBreath = 0 } = {}) {
+async function createPursuitEffortDamageCard(actor, formula) {
+  const escape = value => foundry.utils.escapeHTML(String(value ?? ""));
+  const title = game.i18n.localize("OP2.Perseguicao.EsforcoTitulo");
+  const buttonLabel = game.i18n.format("OP2.Perseguicao.DanoFisico", {
+    ator: actor.name,
+    dano: formula
+  });
+  const content = '<div class="op2 op2-card op2-card--investigacao">' +
+    '<header class="op2-card__topo"><span class="op2-tag op2-tag--pequena">' + escape(title) + '</span></header>' +
+    '<div class="op2-card__acoes"><button type="button" class="op2-botao op2-botao--pequeno" ' +
+    'data-op2-acao="vigilia-rolar-dano" data-ator-uuid="' + escape(actor.uuid) + '" ' +
+    'data-formula="' + escape(formula) + '" data-recurso="pv">' + escape(buttonLabel) + '</button></div></div>';
+  return ChatMessage.create({
+    content,
+    speaker: ChatMessage.getSpeaker({ actor }),
+    flags: { [SYSTEM_ID]: { tipo: "vigilia" } }
+  });
+}
+
+async function rollPursuitAdvance(actor, combat) {
   if (!pursuitActorCanEdit(actor) || !combat || typeof game.op2?.rolarTeste !== "function") return null;
   const state = actor.system?.estado?.perseguicao ?? {};
   const breath = Math.max(0, Math.floor(Number(state.folego) || 0));
-  const defaultBonus = Math.max(0, Math.min(2, Math.floor(Number(bonusBreath) || 0), breath));
   const usedSkills = Array.isArray(state.periciasUsadas) ? state.periciasUsadas : [];
   const availableSkills = PURSUIT_SKILLS.filter(skill => skill === "atletismo" || !usedSkills.includes(skill));
   const skillOptions = availableSkills.map(skill =>
     '<option value="' + skill + '">' + game.i18n.localize("OP2.Pericia." + skill) + '</option>'
   ).join("");
+  const effortCount = Math.max(0, Math.floor(Number(state.esforcos) || 0));
+  const effortFormula = (effortCount + 1) + "d4";
+  const breathLabel = foundry.utils.escapeHTML(game.i18n.format("OP2.Perseguicao.Folego", { n: breath }));
+  const effortLabel = foundry.utils.escapeHTML(game.i18n.format("OP2.Perseguicao.Esforco", { formula: effortFormula }));
   const choice = await foundry.applications.api.DialogV2.prompt({
     window: { title: "Avançar — " + foundry.utils.escapeHTML(actor.name) },
     content: '<div class="form-group"><label>Perícia<select name="pericia">' + skillOptions + '</select></label></div>' +
-      '<div class="form-group"><label>Dados de Fôlego (máx. 2)<input name="folego" type="number" min="0" max="' + Math.min(2, breath) + '" value="' + defaultBonus + '"></label></div>',
+      '<div class="form-group"><label>' + breathLabel + '<input name="folego" type="number" min="0" max="' + Math.min(2, breath) + '" value="0"></label></div>' +
+      '<label class="op2-campo op2-campo--inline"><input type="checkbox" name="esforco"><span>' + effortLabel + '</span></label>',
     ok: {
       callback: (_event, button) => ({
         skill: String(button.form.elements.pericia.value || "atletismo"),
-        breath: Math.max(0, Math.min(2, breath, Math.floor(Number(button.form.elements.folego.value) || 0)))
+        breath: Math.max(0, Math.min(2, breath, Math.floor(Number(button.form.elements.folego.value) || 0))),
+        effort: Boolean(button.form.elements.esforco.checked)
       })
     },
     rejectClose: false
@@ -4267,6 +4332,7 @@ async function rollPursuitAdvance(actor, combat, { bonusBreath = 0 } = {}) {
   const roll = await game.op2.rolarTeste(actor, {
     chavePericia: choice.skill,
     dt: 10,
+    passos: choice.effort ? 1 : 0,
     dadosExtras: extras,
     contexto: "Avançar — Perseguição"
   });
@@ -4278,12 +4344,15 @@ async function rollPursuitAdvance(actor, combat, { bonusBreath = 0 } = {}) {
   const nextUsedSkills = choice.skill === "atletismo"
     ? usedSkills
     : [...new Set([...usedSkills, choice.skill])];
-
-  await actor.update({
+  const updates = {
     "system.estado.perseguicao.avanco": newAdvances,
     "system.estado.perseguicao.folego": Math.max(0, breath - choice.breath),
     "system.estado.perseguicao.periciasUsadas": nextUsedSkills
-  });
+  };
+  if (choice.effort) updates["system.estado.perseguicao.esforcos"] = effortCount + 1;
+
+  await actor.update(updates);
+  if (choice.effort) await createPursuitEffortDamageCard(actor, effortFormula);
 
   const combatant = [...(combat.combatants ?? [])].find(entry =>
     (actorForDocument(entry.token ?? entry.actor) ?? entry.actor)?.uuid === actor.uuid
@@ -4296,6 +4365,7 @@ async function rollPursuitAdvance(actor, combat, { bonusBreath = 0 } = {}) {
       skill: choice.skill
     });
   }
+  refreshStealthTokenOverlays(actor);
   scheduleTrackerRender(0);
   return { roll, points, advances: newAdvances };
 }
@@ -6225,7 +6295,7 @@ export function registerTracker() {
 
         if (action.startsWith("pursuit-") ||
             ["configure-pursuit-duration", "configure-pursuit-advances", "roll-pursuit-players",
-             "roll-pursuit-npcs", "use-pursuit-breath", "add-pursuit-breath",
+             "roll-pursuit-npcs", "remove-pursuit-breath", "add-pursuit-breath",
              "edit-pursuit-advance", "roll-pursuit-advance", "roll-pursuit-initiative",
              "toggle-pursuit-acted"].includes(action)) {
           const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
@@ -6258,16 +6328,16 @@ export function registerTracker() {
           }
 
           const actor = pursuitActorFromUuid(button.dataset.pursuitActorUuid);
+          if (action === "remove-pursuit-breath") {
+            await removePursuitBreath(actor);
+            return;
+          }
           if (action === "add-pursuit-breath") {
             await addPursuitBreath(actor);
             return;
           }
           if (action === "edit-pursuit-advance") {
             await editPursuitAdvances(actor);
-            return;
-          }
-          if (action === "use-pursuit-breath") {
-            await rollPursuitAdvance(actor, pursuitCombat, { bonusBreath: 1 });
             return;
           }
           if (action === "roll-pursuit-advance") {
@@ -7033,7 +7103,7 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
         // previous implementation only scheduled below when the Scene was
         // still active, leaving the last completed encounter on screen.
         const tracker = ui?.combat;
-        if (!actor.system?.ativa || !["combate", "furtividade"].includes(actor.system?.tipo)) {
+        if (!actor.system?.ativa || !["combate", "furtividade", "perseguicao"].includes(actor.system?.tipo)) {
           clearEndedActionSceneSelection(tracker, actor);
         }
         refreshStealthTokenOverlays();
@@ -7042,7 +7112,7 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
         participantReferenceCache = null;
       }
 
-      const scene = activeScene() ?? activeStealthScene();
+      const scene = activeScene() ?? activeStealthScene() ?? activePursuitScene();
       if (scene?.uuid === actor.uuid && hasAnyChange(changes, sceneRenderFields)) {
         scheduleTrackerRender();
         const mirror = [...(game.combats ?? [])].find(candidate =>
@@ -7058,7 +7128,7 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
     // active Scene, walking participant UUIDs or inspecting Combatants.
     if (!relevantParticipantActorUpdate(changes)) return;
 
-    const scene = activeScene() ?? activeStealthScene();
+    const scene = activeScene() ?? activeStealthScene() ?? activePursuitScene();
     const sceneParticipant = Boolean(scene && isParticipantDocument(actor, scene));
     const tracker = ui?.combat;
     const displayedCombat = tracker?._patDisplayedCombat
@@ -7283,7 +7353,9 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
       `flags.${MODULE_ID}.improvisedActed`,
       `flags.${MODULE_ID}.stealthTrackerLayout`,
       `flags.${MODULE_ID}.stealthCurrentPhase`,
-      `flags.${MODULE_ID}.stealthActed`
+      `flags.${MODULE_ID}.stealthActed`,
+      `flags.${MODULE_ID}.trackerPresentation`,
+      `flags.${MODULE_ID}.pursuitSettings`
     ])) return;
 
     const tracker = ui?.combat;
@@ -7303,8 +7375,12 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
 
     refreshIfDisplayedCombat(combat);
     refreshActivePhaseTurnMarkers(combat);
+    if (isDisplayed) refreshStealthTokenOverlays();
   });
-  Hooks.on("deleteCombat", combat => refreshIfDisplayedCombat(combat));
+  Hooks.on("deleteCombat", combat => {
+    refreshIfDisplayedCombat(combat);
+    refreshStealthTokenOverlays();
+  });
   Hooks.on("createCombatant", combatant => {
     const parent = combatant?.parent;
     if (isEndedCombat(parent)) {
