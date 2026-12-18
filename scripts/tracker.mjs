@@ -394,6 +394,8 @@ function relevantParticipantActorUpdate(changes) {
     "name", "img", "prototypeToken.name", "prototypeToken.texture", "prototypeToken.texture.src",
     "system.estado.furtividade.esconderijo", "system.estado.furtividade.avancos",
     "system.estado.furtividade.esperando", "system.estado.furtividade.testou",
+    "system.estado.perseguicao.avanco", "system.estado.perseguicao.folego",
+    "system.estado.perseguicao.esforcos", "system.estado.perseguicao.periciasUsadas",
     "system.estado.condicoes", "statuses",
     "system.estado.perseguicao.derrubado"
   ]);
@@ -2987,8 +2989,11 @@ async function createActionSceneFromCombat(combat) {
   const existing = actionSceneDocumentForCombat(combat);
   if (existing) return existing;
 
-  const combatants = nativeCombatantOrder(combat);
-  const phaseLayout = nativeCombatPhaseLayout(combat);
+  const isPursuit = trackerPresentationForCombat(combat) === "pursuit";
+  const combatants = isPursuit
+    ? pursuitCombatantRows(combat).map(row => row.combatant)
+    : nativeCombatantOrder(combat);
+  const phaseLayout = isPursuit ? null : nativeCombatPhaseLayout(combat);
   const participantUuidsByCombatant = new Map();
   const combatantByParticipant = new Map();
 
@@ -3006,14 +3011,16 @@ async function createActionSceneFromCombat(combat) {
   const participants = [...new Set(participantUuidsByCombatant.values())];
   const phases = blankPhases();
   const placed = new Set();
-  for (const phase of PHASES) {
-    phases[phase.key] = (phaseLayout.phases[phase.key] ?? [])
-      .map(id => participantUuidsByCombatant.get(id))
-      .filter(uuid => {
-        if (!uuid || placed.has(uuid)) return false;
-        placed.add(uuid);
-        return true;
-      });
+  if (!isPursuit) {
+    for (const phase of PHASES) {
+      phases[phase.key] = (phaseLayout.phases[phase.key] ?? [])
+        .map(id => participantUuidsByCombatant.get(id))
+        .filter(uuid => {
+          if (!uuid || placed.has(uuid)) return false;
+          placed.add(uuid);
+          return true;
+        });
+    }
   }
   for (const uuid of participants) {
     if (!placed.has(uuid)) {
@@ -3026,17 +3033,29 @@ async function createActionSceneFromCombat(combat) {
   const fallbackName = game.i18n.localize("OP2.CenaAcao.NovaCenaPadrao");
   const sceneName = combatName || (fallbackName && fallbackName !== "OP2.CenaAcao.NovaCenaPadrao"
     ? fallbackName
-    : "Cena de Combate");
+    : (isPursuit ? "Cena de Perseguição" : "Cena de Combate"));
+  const pursuitSettings = isPursuit ? pursuitEncounterSettings(combat) : null;
+  const pursuitParams = isPursuit ? {
+    rodadas: pursuitSettings.duration,
+    cortes: Object.entries(pursuitSettings.roundRequirements).map(([rodada, minimo]) => ({
+      rodada: Number(rodada),
+      minimo: Number(minimo) || 0
+    }))
+  } : undefined;
 
-  // Match the creation path used by Ordem Paranormal 2 itself.
+  // This conversion is reachable only through the GM's explicit "Abrir ficha de Cena" menu.
   const scene = await Actor.create({
     name: sceneName,
     type: "cena-acao",
-    system: { tipo: "combate", participantes: participants },
+    system: {
+      tipo: isPursuit ? "perseguicao" : "combate",
+      participantes: participants,
+      ...(isPursuit ? { perseguicao: pursuitParams } : {})
+    },
     flags: {
       [MODULE_ID]: {
         sourceCombatUuid: combat.uuid,
-        phaseLayout: { round: 1, phases }
+        ...(isPursuit ? {} : { phaseLayout: { round: 1, phases } })
       }
     }
   });
@@ -3776,7 +3795,7 @@ function pursuitCombatantRows(combat) {
       advances: Math.max(0, Math.floor(Number(state.avanco) || 0)),
       breath: actor.type === "personagem" ? Math.max(0, Math.floor(Number(state.folego) || 0)) : 0,
       initiative: combatant.initiative,
-      initiativeData: { ...initiativeData, score: Number(initiativeData.score ?? combatant.initiative) || 0 },
+      initiativeData: { ...initiativeData },
       lastAdvanceRoll: combatant.getFlag?.(MODULE_ID, "pursuitLastAdvanceRoll") ?? null,
       playerColor: stealthPlayerColor(actor),
       canEdit: Boolean(game.user?.isGM || actor.isOwner)
@@ -3970,6 +3989,7 @@ function prepareNativePursuitContext(combat) {
     hasScene: true,
     isNativeCombat: true,
     isPursuit: true,
+    initiativeIcon: nativeInitiativeIcon(),
     isPursuitStarted: Boolean(combat?.started),
     isNativeStarted: Boolean(combat?.started),
     isCombatStarted: Boolean(combat?.started),
@@ -6718,10 +6738,15 @@ export function registerTracker() {
       ?? game?.combat;
     if (!combat || trackerPresentationForCombat(combat) !== "pursuit") return;
     void (async () => {
-      if (pursuitOrderMode() === "initiative") {
+      const mode = pursuitOrderMode();
+      if (mode === "initiative") {
         await applyPursuitRoundOrder(combat, { force: true });
       } else {
         await restorePursuitInitiatives(combat);
+        if (mode === "advances") {
+          await combat.unsetFlag(MODULE_ID, "pursuitOrder");
+          await combat.unsetFlag(MODULE_ID, "pursuitOrderRound");
+        }
         await applyPursuitRoundOrder(combat, { force: true });
       }
       refreshActivePhaseTurnMarkers(combat);
@@ -6977,7 +7002,15 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
         actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
       )
     );
-    if (!sceneParticipant && !nativeStealthParticipant) return;
+    const nativePursuitParticipant = Boolean(
+      displayedCombat &&
+      !isMirrorCombat(displayedCombat) &&
+      trackerPresentationForCombat(displayedCombat) === "pursuit" &&
+      nativeCombatantOrder(displayedCombat).some(combatant =>
+        actorForDocument(combatant.token ?? combatant.actor)?.uuid === actor.uuid
+      )
+    );
+    if (!sceneParticipant && !nativeStealthParticipant && !nativePursuitParticipant) return;
     refreshStealthTokenOverlays(actor);
     scheduleTrackerRender();
     const markerCombat = displayedCombat ?? (sceneParticipant
