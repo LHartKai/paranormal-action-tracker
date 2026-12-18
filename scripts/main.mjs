@@ -2,6 +2,7 @@ import { registerTracker } from "./tracker.mjs";
 import { registerCombatMirror } from "./combat-mirror.mjs";
 import {
   registerSettingsPresentation,
+  openActionSceneSettings,
   openPursuitSettings,
   openStealthSettings
 } from "./settings-ui.mjs";
@@ -46,6 +47,7 @@ function addCombatTrackerSettingsShortcuts(application, element) {
   };
 
   actions.append(
+    createButton("Configurações de Cenas de Ação", "fa-solid fa-folder-open", openActionSceneSettings),
     createButton("Configurações de Perseguição", "fa-solid fa-route", openPursuitSettings),
     createButton("Configurações de Furtividade", "fa-solid fa-user-secret", openStealthSettings)
   );
@@ -136,6 +138,15 @@ Hooks.once("init", () => {
       own: "Jogadores veem apenas os próprios dados",
       playerOwned: "Jogadores veem apenas dados de personagens com jogador"
     }
+  });
+
+  game.settings.register(MODULE_ID, "actionSceneFolder", {
+    name: "Pasta das novas Cenas de Ação",
+    hint: "Pasta da aba Atores onde serão criadas novas fichas de Cena de Ação pelo Paranormal Tracker. A configuração é feita pelo menu Cenas de Ação.",
+    scope: "world",
+    config: false,
+    type: String,
+    default: ""
   });
 
   game.settings.register(MODULE_ID, "actorFolderImages", {
