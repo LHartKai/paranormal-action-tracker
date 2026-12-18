@@ -2590,3 +2590,45 @@
 .pat-pursuit-roll-advance:hover,
 .pat-pursuit-initiative-roll:hover { border-color: var(--pat-player-color, #b1a6a2); color: #fff; }
 .pat-pursuit-initiative-roll img { width: 1.1rem; height: 1.1rem; }
+
+/* Perseguição is a turn list, not a phase card: keep only participant cards. */
+.pat-phase.pat-phase--flat {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.pat-phase.pat-phase--flat.is-current {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.pat-phase.pat-phase--flat .pat-phase-heading { display: none; }
+.pat-phase.pat-phase--flat .pat-phase-list { padding: 0; }
+
+.pat-combatant.is-pursuit .pat-combatant-acted-area {
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  justify-self: stretch;
+  min-width: 2.8rem;
+  padding: 0;
+}
+.pat-pursuit-pa-slot {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  white-space: nowrap;
+}
+.pat-pursuit-pa-slot .pat-pursuit-advance-value {
+  min-width: 0;
+  padding: 0;
+  font-size: 1.12rem;
+  line-height: 1;
+  text-align: right;
+}
+.pat-pursuit-pa-slot .pat-pursuit-advance-label { font-size: 0.62rem; }
+.pat-pursuit-gm-controls { grid-template-columns: repeat(5, minmax(0, 1fr)); }
