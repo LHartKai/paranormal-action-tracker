@@ -2341,6 +2341,7 @@ async function saveStealthSceneMove(scene, uuid, targetPhase, targetIndex = 0) {
       "system.estado.furtividade.esperando": destinationKey === "esperando"
     });
   }
+  refreshStealthTokenOverlays(movedActor);
   const mirror = [...(game.combats ?? [])].find(candidate =>
     isMirrorCombat(candidate) && candidate.getFlag(MODULE_ID, "sourceSceneUuid") === scene.uuid
   );
@@ -2384,6 +2385,7 @@ async function saveStealthNativeMove(combat, combatantId, targetPhase, targetInd
       "system.estado.furtividade.esperando": destinationKey === "esperando"
     });
   }
+  refreshStealthTokenOverlays(movedActor);
   refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
