@@ -2,11 +2,21 @@
   {{#if hasScene}}
     {{#if isPursuit}}
       {{#if isCombatStarted}}
-        <div class="pat-round-controls pat-pursuit-turn-controls" role="group" aria-label="Controles de turno da Perseguição">
-          <button type="button" class="pat-round-control" data-pat-action="pursuit-previous-turn" title="Turno anterior" aria-label="Turno anterior"><i class="fa-solid fa-backward-step"></i></button>
-          <button type="button" class="pat-round-control pat-round-control--end" data-pat-action="pursuit-end-turn" title="Finalizar turno" aria-label="Finalizar turno"><i class="fa-solid fa-stop"></i></button>
-          <button type="button" class="pat-round-control" data-pat-action="pursuit-next-turn" title="Próximo turno" aria-label="Próximo turno"><i class="fa-solid fa-forward-step"></i></button>
-        </div>
+        {{#if canControl}}
+          <div class="pat-round-controls" role="group" aria-label="Controles da Perseguição">
+            <button type="button" class="pat-round-control" data-pat-action="previous-round" title="Rodada anterior" aria-label="Rodada anterior"><i class="fa-solid fa-backward-step"></i></button>
+            <button type="button" class="pat-round-control" data-pat-action="previous-phase" title="Fase anterior" aria-label="Fase anterior"><i class="fa-solid fa-backward"></i></button>
+            <button type="button" class="pat-round-control pat-round-control--end" data-pat-action="end-combat" title="Encerrar Perseguição" aria-label="Encerrar Perseguição"><i class="fa-solid fa-stop"></i></button>
+            <button type="button" class="pat-round-control" data-pat-action="next-phase" title="Próxima fase" aria-label="Próxima fase"><i class="fa-solid fa-forward"></i></button>
+            <button type="button" class="pat-round-control" data-pat-action="next-round" title="Próxima rodada" aria-label="Próxima rodada"><i class="fa-solid fa-forward-step"></i></button>
+          </div>
+        {{else}}
+          <div class="pat-round-controls pat-pursuit-turn-controls" role="group" aria-label="Controles de turno da Perseguição">
+            <button type="button" class="pat-round-control" data-pat-action="pursuit-previous-turn" title="Turno anterior" aria-label="Turno anterior"><i class="fa-solid fa-backward-step"></i></button>
+            <button type="button" class="pat-round-control pat-round-control--end" data-pat-action="pursuit-end-turn" title="Finalizar turno" aria-label="Finalizar turno"><i class="fa-solid fa-stop"></i></button>
+            <button type="button" class="pat-round-control" data-pat-action="pursuit-next-turn" title="Próximo turno" aria-label="Próximo turno"><i class="fa-solid fa-forward-step"></i></button>
+          </div>
+        {{/if}}
       {{else}}
         {{#if canControl}}
           <button type="button" class="pat-advance-button" data-pat-action="start-combat"><i class="fa-solid fa-person-running"></i> Iniciar Perseguição</button>
