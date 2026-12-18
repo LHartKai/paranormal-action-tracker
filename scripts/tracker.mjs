@@ -116,7 +116,6 @@ const BOUND = new WeakSet();
 const STEALTH_BATCH_ROLLS_PENDING = new WeakSet();
 const CLEANED_LAYOUT = new WeakSet();
 const AUTO_ADVANCE_PENDING = new WeakSet();
-const PURSUIT_SORT_CHANGES_PENDING = new WeakSet();
 let combatForPartsRender = null;
 let cachedActiveScene = null;
 let activeSceneCacheDirty = true;
@@ -6407,9 +6406,7 @@ export function registerTracker() {
       if (isOP2Layout) {
         const markerCombat = this._patDisplayedCombat
           ?? (activeScene() ? (isMirrorCombat(combat) ? combat : null) : combat);
-        if (PURSUIT_SORT_CHANGES_PENDING.has(markerCombat)) {
-          // Intermediate renders during a batch sort must not touch Canvas PIXI markers.
-        } else if (markerCombat?.id && this._patSkipPursuitMarkerRefreshForCombatId === markerCombat.id) {
+        if (markerCombat?.id && this._patSkipPursuitMarkerRefreshForCombatId === markerCombat.id) {
           this._patSkipPursuitMarkerRefreshForCombatId = null;
         } else {
           refreshActivePhaseTurnMarkers(markerCombat);
@@ -7138,32 +7135,19 @@ export function registerTracker() {
   CONFIG.ui.combat = ParanormalActionCombatTracker;
 
   Hooks.on("updateSetting", setting => {
-    if ((setting?.key ?? "") !== MODULE_ID + ".pursuitSortOrder") return;
-    const combat = ui?.combat?._patDisplayedCombat
-      ?? ui?.combat?._patCombatForPartsRender
-      ?? ui?.combat?.viewed
+    if ((setting?.key ?? setting?.id ?? "") !== MODULE_ID + ".pursuitSortOrder") return;
+
+    // Pursuit sorting is a presentation preference. prepareNativePursuitContext()
+    // reads the new setting and pursuitRowsForMode() sorts the cards directly.
+    // Do not rewrite Combatant.initiative or Combat.turn here: doing so rebuilds
+    // Foundry's native turn list merely because the user saved a display option.
+    const tracker = ui?.combat;
+    const combat = tracker?._patDisplayedCombat
+      ?? tracker?._patCombatForPartsRender
+      ?? tracker?.viewed
       ?? game?.combat;
-    if (!combat || trackerPresentationForCombat(combat) !== "pursuit") return;
-    void (async () => {
-      PURSUIT_SORT_CHANGES_PENDING.add(combat);
-      try {
-        const mode = pursuitOrderMode();
-        // Advancements order is recalculated from progress every round. Discard
-        // the prior manual/narrative order before building this mode's list.
-        if (mode === "advances") {
-          await combat.unsetFlag(MODULE_ID, "pursuitOrder");
-          await combat.unsetFlag(MODULE_ID, "pursuitOrderRound");
-        }
-        // Keep the original initiative snapshot while moving between Pursuit
-        // layouts. Restoring it here and immediately writing synthetic values
-        // again used to rebuild the native turn list twice per mode change.
-        await applyPursuitRoundOrder(combat, { force: true });
-      } finally {
-        PURSUIT_SORT_CHANGES_PENDING.delete(combat);
-      }
-      suppressNextPursuitMarkerRefresh(ui?.combat, combat);
-      scheduleTrackerRender(0);
-    })().catch(error => console.error(MODULE_ID + " | falha ao aplicar a nova ordenação da Perseguição.", error));
+    if (combat && trackerPresentationForCombat(combat) !== "pursuit") return;
+    if (tracker?.element) scheduleTrackerRender(0);
   });
 
 async function submitPlayerPursuitActedRequest(combat, combatantId, actor, button) {
@@ -7678,9 +7662,7 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
     }
 
     refreshIfDisplayedCombat(combat);
-    if (!PURSUIT_SORT_CHANGES_PENDING.has(combat)) {
-      refreshActivePhaseTurnMarkers(combat);
-    }
+    refreshActivePhaseTurnMarkers(combat);
     if (isDisplayed) refreshStealthTokenOverlays();
   });
   Hooks.on("deleteCombat", combat => {
@@ -7709,7 +7691,7 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
     const pursuitInitiativeOnly = trackerPresentationForCombat(parent) === "pursuit"
       && changedKeys.length > 0
       && changedKeys.every(key => key === "initiative" || key.startsWith("initiative."));
-    if (PURSUIT_SORT_CHANGES_PENDING.has(parent) || pursuitInitiativeOnly) {
+    if (pursuitInitiativeOnly) {
       suppressNextPursuitMarkerRefresh(ui?.combat, parent);
     } else {
       refreshActivePhaseTurnMarkers(parent);
