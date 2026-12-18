@@ -7089,6 +7089,10 @@ export function registerTracker() {
     void (async () => {
       const mode = pursuitOrderMode();
       if (mode === "initiative") {
+        // Older releases could have written synthetic initiative ranks while
+        // the Combat was still being prepared. Restore those native values
+        // before rendering the custom Tracker initiative order.
+        if (!combat.started) await restorePursuitInitiatives(combat);
         await applyPursuitRoundOrder(combat, { force: true });
       } else {
         await restorePursuitInitiatives(combat);

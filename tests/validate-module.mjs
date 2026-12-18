@@ -414,6 +414,7 @@ const checks = [
   [tracker.includes("preparedStealthLayout.waiting") && tracker.includes('"system.estado.furtividade.esperando": waiting') && tracker.includes('setFlag(MODULE_ID, "stealthTrackerLayout", preparedStealthLayout)'), "Stealth positions and Waiting placement created through the Tracker survive native Combat startup"],
   [tracker.includes("scene.setFlag(MODULE_ID, \"phaseLayout\"") && tracker.includes("startedRound") && tracker.includes("preparedHideout.map"), "Action Scene startup preserves Tracker phase layout and restores only hideout rolls marked by the Tracker"],
   [tracker.includes("applyInitiative = Boolean(combat?.started)") && tracker.includes("!combat.started) return;") && tracker.includes("applyInitiative: Boolean(combat.started)"), "changing Pursuit sort to Initiative before Start does not overwrite native Foundry initiative values"],
+  [tracker.includes("if (!combat.started) await restorePursuitInitiatives(combat);"), "switching a not-yet-started Pursuit to Initiative restores legacy synthetic Combatant values first"],
 ];
 
 let failures = 0;
