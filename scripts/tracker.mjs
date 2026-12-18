@@ -3391,6 +3391,78 @@ async function setActionSceneRound(scene, direction) {
   scheduleTrackerRender(0);
 }
 
+const COMBAT_RUNTIME_FLAGS = Object.freeze([
+  "improvisedPhaseLayout",
+  "improvisedPhaseRound",
+  "improvisedCurrentPhase",
+  "improvisedActed",
+  "stealthTrackerLayout",
+  "stealthPhaseRound",
+  "stealthCurrentPhase",
+  "stealthActed",
+  "stealthWaitingThreshold",
+  // Pursuit-specific runtime flags; future modes register their encounter-only
+  // flags here so every tracker shares one cleanup path.
+  "pursuitSettings",
+  "pursuitOrder",
+  "pursuitOrderRound",
+  "pursuitInitiative",
+  "pursuitActed",
+  "pursuitCurrentTurn",
+  "pursuitRoundRequirements",
+  "pursuitLastAdvanceRoll"
+]);
+
+/**
+ * End Combat leaves the Combat document in the world but ends the encounter.
+ * Remove only temporary tracker state. Keep trackerPresentation (the per-Combat
+ * view preference) and all Actor-owned progress untouched.
+ */
+async function clearCombatTrackerEncounterState(combat) {
+  if (!combat?.unsetFlag) return;
+  for (const key of COMBAT_RUNTIME_FLAGS) {
+    if (combat.getFlag?.(MODULE_ID, key) === undefined) continue;
+    await combat.unsetFlag(MODULE_ID, key);
+  }
+}
+
+async function finalizeIndependentTrackerCombat(combat, tracker = ui?.combat) {
+  if (!combat || isMirrorCombat(combat)) return false;
+  if (trackerPresentationForCombat(combat) === "native") return false;
+  const remaining = combat.combatants?.size ?? [...(combat.combatants ?? [])].length;
+  if (remaining > 0) return false;
+
+  await clearCombatTrackerEncounterState(combat);
+  if (game.combats?.get?.(combat.id) === combat) {
+    await combat.setFlag(MODULE_ID, "ended", true);
+  }
+  clearEndedCombatSelection(tracker, combat);
+  return true;
+}
+
+const TRACKER_END_COMBAT_BRIDGE = Symbol.for("paranormal-action-tracker.end-combat-runtime-cleanup");
+
+function installTrackerCombatEndCleanup() {
+  const prototype = globalThis.Combat?.prototype;
+  const original = prototype?.endCombat;
+  if (typeof original !== "function" || original[TRACKER_END_COMBAT_BRIDGE]) return;
+
+  const wrapped = async function(...args) {
+    const independentTrackerEncounter = !isMirrorCombat(this) &&
+      trackerPresentationForCombat(this) !== "native";
+    const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
+    const result = await original.apply(this, args);
+    if (independentTrackerEncounter && hadCombatants) {
+      await finalizeIndependentTrackerCombat(this);
+      scheduleTrackerRender(0);
+    }
+    return result;
+  };
+  Object.defineProperty(wrapped, TRACKER_END_COMBAT_BRIDGE, { value: true });
+  Object.defineProperty(wrapped, "original", { value: original });
+  prototype.endCombat = wrapped;
+}
+
 function clearEndedCombatSelection(tracker, combat) {
   if (!combat?.id) return;
   if (tracker?._patDisplayedCombat?.id === combat.id) tracker._patDisplayedCombat = null;
@@ -3441,13 +3513,8 @@ async function endSelectedEncounter(tracker, combat, scene) {
   }
 
   if (!combat?.endCombat) return;
-  const combatantCount = combat.combatants?.size ?? [...(combat.combatants ?? [])].length;
   await combat.endCombat();
-  const isNowEmpty = (combat.combatants?.size ?? [...(combat.combatants ?? [])].length) === 0;
-  if (combatantCount > 0 && isNowEmpty) {
-    await combat.setFlag(MODULE_ID, "ended", true);
-    clearEndedCombatSelection(tracker, combat);
-  }
+  await finalizeIndependentTrackerCombat(combat, tracker);
   scheduleTrackerRender(0);
 }
 
@@ -4281,6 +4348,7 @@ function parsePayload(event) {
 }
 
 export function registerTracker() {
+  installTrackerCombatEndCleanup();
   const NativeTracker = CONFIG.ui?.combat;
   if (!NativeTracker) {
     console.error(MODULE_ID + " | CONFIG.ui.combat indisponível; tracker original mantido.");
