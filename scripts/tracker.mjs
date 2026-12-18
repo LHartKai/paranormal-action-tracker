@@ -4016,9 +4016,14 @@ function prepareNativePursuitContext(combat) {
       initiativeValue: row.initiativeData && Number.isFinite(Number(row.initiativeData.score))
         ? row.initiativeData.score
         : "—",
+      hasPursuitInitiative: row.initiativeData?.score !== undefined &&
+        row.initiativeData?.score !== null &&
+        Number.isFinite(Number(row.initiativeData.score)),
       canRollPursuitInitiative: mode === "initiative" &&
         (row.initiativeData?.score === undefined || row.initiativeData?.score === null) &&
         Boolean(game.user?.isGM || row.actor.isOwner),
+      canEditPursuitInitiative: Boolean(game.user?.isGM),
+      canTogglePursuitActed: Boolean(row.canEdit),
       isBelowRoundRequirement: roundRequirement > 0 && row.advances < roundRequirement,
       canEditPursuit: Boolean(row.canEdit && row.actor.type === "personagem"),
       canDrag: Boolean(game.user?.isGM && ["initiative", "narrative"].includes(mode)),
@@ -4055,6 +4060,9 @@ function prepareNativePursuitContext(combat) {
     pursuitOrderLabel: PURSUIT_ORDER_LABELS[mode],
     isNarrativePursuit: mode === "narrative",
     isInitiativePursuit: mode === "initiative",
+    isPursuitNarrativeOrAlphabetical: ["narrative", "alphabetical"].includes(mode),
+    showsPursuitAdvanceHeader: ["initiative", "advances"].includes(mode),
+    showsPursuitActedHeader: ["narrative", "alphabetical"].includes(mode) && Boolean(combat?.started),
     phases: [{
       key: PURSUIT_PHASE.key,
       label: PURSUIT_PHASE.label,
@@ -4212,6 +4220,34 @@ async function editPursuitAdvances(actor) {
   });
   if (value === null || value === undefined) return;
   await actor.update({ "system.estado.perseguicao.avanco": value });
+  scheduleTrackerRender(0);
+}
+
+
+async function editPursuitInitiative(combat, combatant) {
+  if (!game.user?.isGM || !combat || !combatant) return;
+  const currentData = combatant.getFlag?.(MODULE_ID, "pursuitInitiative") ?? {};
+  const current = Number.isFinite(Number(currentData.score)) ? Number(currentData.score) : 0;
+  const value = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Editar Iniciativa" },
+    content: '<div class="form-group"><label>Iniciativa (INI)<input name="initiative" type="number" min="0" step="1" value="' + current + '" autofocus></label></div>',
+    ok: {
+      callback: (_event, button) => {
+        const parsed = Number(button.form.elements.initiative.value);
+        return Number.isFinite(parsed) ? Math.max(0, Math.floor(parsed)) : null;
+      }
+    },
+    rejectClose: false
+  });
+  if (value === null || value === undefined) return;
+
+  await combatant.setFlag(MODULE_ID, "pursuitInitiative", {
+    ...currentData,
+    score: value,
+    manuallyEdited: true
+  });
+  await applyPursuitInitiativeOrder(combat);
+  refreshActivePhaseTurnMarkers(combat);
   scheduleTrackerRender(0);
 }
 
@@ -4468,26 +4504,56 @@ async function configurePursuitDuration(combat) {
 async function configurePursuitAdvances(combat) {
   if (!game.user?.isGM || !combat) return;
   const settings = pursuitEncounterSettings(combat);
-  const round = Math.max(1, Number(combat.round) || 1);
-  const currentRequirement = Number(settings.roundRequirements?.[String(round)]) || 0;
+  const firstRound = Math.max(1, Number(combat.round) || 1);
+  const lastRound = Math.max(firstRound, settings.duration);
+  const roundFields = [];
+
+  for (let round = firstRound; round <= lastRound; round += 1) {
+    const requirement = Math.max(
+      0,
+      Math.floor(Number(settings.roundRequirements?.[String(round)]) || 0)
+    );
+    roundFields.push(
+      '<div class="form-group pat-pursuit-requirement-field">' +
+        '<label>Avanço mínimo ao final da rodada ' + round +
+          '<input name="round_' + round + '" type="number" min="0" step="1" value="' + requirement + '">' +
+        '</label>' +
+      '</div>'
+    );
+  }
+
   const result = await foundry.applications.api.DialogV2.prompt({
-    window: { title: "Avanços necessários" },
-    content: '<div class="form-group"><label>Avanço total para chegar a um local seguro<input name="total" type="number" min="0" step="1" value="' + settings.totalAdvances + '"></label></div>' +
-      '<div class="form-group"><label>Avanço exigido ao fim da rodada ' + round + '<input name="round" type="number" min="0" step="1" value="' + currentRequirement + '"></label></div>',
+    window: { title: "Avanço necessário por rodada" },
+    content:
+      '<div class="form-group"><label>Avanço total para chegar a um local seguro' +
+        '<input name="total" type="number" min="0" step="1" value="' + settings.totalAdvances + '">' +
+      '</label></div>' +
+      '<fieldset class="pat-pursuit-requirements"><legend>Rodadas restantes</legend>' +
+        roundFields.join("") +
+      '</fieldset>',
     ok: {
-      callback: (_event, button) => ({
-        total: Math.max(0, Math.floor(Number(button.form.elements.total.value) || 0)),
-        round: Math.max(0, Math.floor(Number(button.form.elements.round.value) || 0))
-      })
+      callback: (_event, button) => {
+        const roundRequirements = { ...settings.roundRequirements };
+        for (let round = firstRound; round <= lastRound; round += 1) {
+          const field = button.form.elements.namedItem("round_" + round);
+          roundRequirements[String(round)] = Math.max(
+            0,
+            Math.floor(Number(field?.value) || 0)
+          );
+        }
+        return {
+          total: Math.max(0, Math.floor(Number(button.form.elements.total.value) || 0)),
+          roundRequirements
+        };
+      }
     },
     rejectClose: false
   });
   if (!result) return;
-  const roundRequirements = { ...settings.roundRequirements, [String(round)]: result.round };
   await combat.setFlag(MODULE_ID, "pursuitSettings", {
     ...settings,
     totalAdvances: result.total,
-    roundRequirements
+    roundRequirements: result.roundRequirements
   });
   scheduleTrackerRender(0);
 }
@@ -6394,6 +6460,12 @@ export function registerTracker() {
           }
           if (action === "roll-pursuit-advance") {
             await performPursuitAdvance(actor, pursuitCombat);
+            return;
+          }
+          if (action === "edit-pursuit-initiative") {
+            const combatant = pursuitCombat.combatants?.get?.(button.dataset.combatantId)
+              ?? [...(pursuitCombat.combatants ?? [])].find(entry => entry.id === button.dataset.combatantId);
+            if (combatant) await editPursuitInitiative(pursuitCombat, combatant);
             return;
           }
           if (action === "roll-pursuit-initiative") {

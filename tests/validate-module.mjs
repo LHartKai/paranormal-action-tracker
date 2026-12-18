@@ -400,6 +400,12 @@ const checks = [
 
   [main.includes('"pursuitSortOrder"') && main.slice(main.indexOf('"pursuitSortOrder"'), main.indexOf('"pursuitSortOrder"') + 350).includes("config: false") && settingsUi.includes('registerMenu(MODULE_ID, "pursuitSettings"') && settingsUi.includes("PursuitSettingsApplication") && !settingsUi.includes("renderCombatTrackerConfig"), "Pursuit settings live in a dedicated module settings window and are absent from Combat Tracker Config"],
   [settingsPursuit.includes("pat-settings-panel") && settingsPursuit.includes('name="pursuitSortOrder"') && settingsPursuit.includes("pat-settings-section"), "Pursuit settings window reuses the established Stealth settings visual structure"],
+
+  [tracker.includes("async function editPursuitInitiative") && tracker.includes('action === "edit-pursuit-initiative"') && template.includes('data-pat-action="edit-pursuit-initiative"'), "Pursuit initiative score can be edited manually from its card"],
+  [tracker.includes("const firstRound = Math.max(1, Number(combat.round) || 1);") && tracker.includes("const lastRound = Math.max(firstRound, settings.duration);") && tracker.includes('button.form.elements.namedItem("round_" + round)'), "Pursuit requirement editor lists every remaining round in the encounter"],
+  [template.includes("is-pursuit-prep") && template.includes("pat-pursuit-prep-die") && css.includes(".pat-combatant.is-pursuit.is-pursuit-prep.is-active-turn"), "Pursuit pre-start cards reuse the native initiative die and suppress active-turn borders"],
+  [template.includes("isPursuitNarrativeOrAlphabetical") && template.includes("pat-pursuit-footer-advance") && template.includes("pat-pursuit-acted-control"), "Narrative and alphabetical Pursuit cards show the acted control and PA in the lower data row"],
+  [css.includes("grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr) auto;") && css.includes(".pat-pursuit-header-config > span"), "Pursuit advance header has enough height and responsive columns to avoid clipping"],
 ];
 
 let failures = 0;

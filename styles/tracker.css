@@ -2632,3 +2632,164 @@
 }
 .pat-pursuit-pa-slot .pat-pursuit-advance-label { font-size: 0.62rem; }
 .pat-pursuit-gm-controls { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+
+/* Pursuit header: keep both labels and values fully visible in the compact tracker. */
+.pat-round-panel.pat-pursuit-round-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr) auto;
+  align-items: center;
+  gap: 0.48rem;
+  min-height: 3.15rem;
+  overflow: visible;
+  padding: 0.38rem 0.5rem;
+}
+.pat-pursuit-round-panel .pat-round-number,
+.pat-pursuit-round-panel .pat-current-phase {
+  min-width: 0;
+  max-width: 100%;
+  align-self: stretch;
+  justify-content: center;
+  overflow: visible;
+}
+.pat-pursuit-round-panel .pat-pursuit-header-config > span {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+  font-size: 0.62rem;
+  line-height: 1.12;
+  letter-spacing: 0.055em;
+  white-space: normal;
+}
+.pat-pursuit-round-panel .pat-pursuit-header-config > strong {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+  font-size: 0.9rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.pat-pursuit-round-panel .pat-pursuit-roll-controls {
+  align-self: center;
+  justify-self: end;
+  margin-left: 0;
+}
+
+/* The pre-init state uses the same initiative die presentation as Stealth. */
+.pat-pursuit-prep-die {
+  display: inline-grid;
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: 0 0 2.1rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.9;
+}
+.pat-pursuit-prep-die:hover { opacity: 1; filter: brightness(1.2); }
+.pat-pursuit-prep-die .pat-stealth-prep-die-icon {
+  display: block;
+  width: 1.85rem;
+  height: 1.85rem;
+  object-fit: contain;
+}
+.pat-pursuit-prep-die .pat-stealth-prep-die-icon--hover { display: none; }
+.pat-pursuit-prep-die:hover .pat-stealth-prep-die-icon { display: none; }
+.pat-pursuit-prep-die:hover .pat-stealth-prep-die-icon--hover { display: block; }
+
+/* Before Pursuit starts, cards have no active-turn outline or hover border. */
+.pat-combatant.is-pursuit.is-pursuit-prep.is-active-turn {
+  border-color: transparent;
+  box-shadow: none;
+}
+.pat-combatant.is-pursuit.is-pursuit-prep:hover {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.055);
+}
+
+/* One compact data row mirrors the supplied Pursuit card references. */
+.pat-combatant.is-pursuit .pat-pursuit-data {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 1.55rem;
+  padding-left: 3.22rem;
+}
+.pat-combatant.is-pursuit .pat-pursuit-breath {
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: 0.12rem;
+}
+.pat-pursuit-footer-advance {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.18rem;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.pat-pursuit-footer-advance .pat-pursuit-advance-value {
+  min-width: 0;
+  font-size: 0.92rem;
+  text-align: right;
+}
+.pat-pursuit-footer-advance .pat-pursuit-advance-label { font-size: 0.62rem; }
+.pat-pursuit-initiative-value {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-light-4, #aaa);
+  font-size: 0.72rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+button.pat-pursuit-initiative-value { cursor: pointer; }
+button.pat-pursuit-initiative-value:hover { color: #fff; }
+.pat-combatant.is-pursuit .pat-pursuit-acted-control {
+  align-self: center;
+  justify-self: end;
+  min-width: 2.6rem;
+  font-size: 1.6rem;
+}
+.pat-combatant.is-pursuit.is-pursuit-prep .pat-pursuit-acted-area {
+  border: 0;
+  box-shadow: none;
+}
+.pat-pursuit-requirements {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.15rem 0.6rem;
+  max-height: min(52vh, 28rem);
+  overflow-y: auto;
+  margin-top: 0.75rem;
+  padding: 0.65rem;
+  border: 1px solid var(--color-border-light-2, #655456);
+  border-radius: 3px;
+}
+.pat-pursuit-requirements legend {
+  padding: 0 0.35rem;
+  color: var(--color-text-light-2, #ddd);
+  font-weight: 700;
+}
+.pat-pursuit-requirement-field { min-width: 0; }
+
+@media (max-width: 380px) {
+  .pat-round-panel.pat-pursuit-round-panel {
+    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr) auto;
+    gap: 0.28rem;
+    padding-inline: 0.36rem;
+  }
+  .pat-pursuit-round-panel .pat-pursuit-header-config > span { font-size: 0.56rem; }
+  .pat-combatant.is-pursuit .pat-pursuit-data { padding-left: 2.9rem; }
+}
