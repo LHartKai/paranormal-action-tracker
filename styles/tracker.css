@@ -2518,3 +2518,48 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Pursuit tracker */
+.pat-pursuit-round-panel { align-items: stretch; }
+.pat-pursuit-header-config {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.08rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pat-pursuit-header-config:hover strong { color: #fff; }
+.pat-pursuit-roll-controls { display: flex; align-items: center; gap: 0.2rem; margin-left: auto; }
+.pat-pursuit-data {
+  display: flex;
+  min-width: 0;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  flex-direction: column;
+  gap: 0.14rem;
+  padding-left: 3.22rem;
+}
+.pat-pursuit-breath { display: flex; min-height: 1.48rem; align-items: center; flex-wrap: wrap; gap: 0.14rem; }
+.pat-pursuit-die .op2-dado { width: 1.48rem; height: 1.48rem; font-size: 0.8rem; }
+.pat-pursuit-alert { margin-right: 0.12rem; color: #e2b84d; font-size: 0.9rem; }
+.pat-pursuit-advances { display: flex; align-items: baseline; gap: 0.28rem; }
+.pat-pursuit-advance-value {
+  min-width: 1.5rem;
+  padding: 0 0.1rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-light-1, #eee);
+  font-size: 1.05rem;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+.pat-pursuit-advance-label { color: var(--color-text-light-5, #999); font-size: 0.62rem; font-weight: 700; }
+.pat-pursuit-initiative-value { margin-left: auto; color: var(--color-text-light-4, #aaa); font-size: 0.72rem; }
+.pat-combatant.is-pursuit .pat-combatant-acted-area { grid-row: 1; }
+.pat-pursuit-turn-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }

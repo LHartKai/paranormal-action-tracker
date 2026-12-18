@@ -1,5 +1,20 @@
 <footer class="pat-footer">
   {{#if hasScene}}
+    {{#if isPursuit}}
+      {{#if isCombatStarted}}
+        <div class="pat-round-controls pat-pursuit-turn-controls" role="group" aria-label="Controles de turno da Perseguição">
+          <button type="button" class="pat-round-control" data-pat-action="pursuit-previous-turn" title="Turno anterior" aria-label="Turno anterior"><i class="fa-solid fa-backward-step"></i></button>
+          <button type="button" class="pat-round-control pat-round-control--end" data-pat-action="pursuit-end-turn" title="Finalizar turno" aria-label="Finalizar turno"><i class="fa-solid fa-stop"></i></button>
+          <button type="button" class="pat-round-control" data-pat-action="pursuit-next-turn" title="Próximo turno" aria-label="Próximo turno"><i class="fa-solid fa-forward-step"></i></button>
+        </div>
+      {{else}}
+        {{#if canControl}}
+          <button type="button" class="pat-advance-button" data-pat-action="start-combat"><i class="fa-solid fa-person-running"></i> Iniciar Perseguição</button>
+        {{else}}
+          <span class="pat-footer-note">Aguardando o Mestre iniciar a Perseguição.</span>
+        {{/if}}
+      {{/if}}
+    {{else}}
     {{#if isCombatStarted}}
       {{#if canControl}}
       <div class="pat-round-controls" role="group" aria-label="{{#if isStealth}}Controles da Furtividade{{else}}Controles do combate{{/if}}">
@@ -58,5 +73,6 @@
         <span class="pat-footer-note">Apenas o Mestre controla o avanço.</span>
       {{/unless}}
     {{/unless}}
+    {{/if}}
   {{/if}}
 </footer>

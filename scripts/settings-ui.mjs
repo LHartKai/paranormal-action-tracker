@@ -185,6 +185,7 @@ class StealthDistributionApplication extends HandlebarsApplicationMixin(Applicat
 }
 
 export function registerSettingsPresentation() {
+  installPursuitOrderControl();
   game.settings.registerMenu(MODULE_ID, "stealthSettings", {
     name: "Furtividade",
     label: "Configurar",

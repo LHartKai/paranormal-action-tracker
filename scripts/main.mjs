@@ -40,6 +40,21 @@ Hooks.once("init", () => {
     });
   }
 
+  game.settings.register(MODULE_ID, "pursuitSortOrder", {
+    name: "Ordenação da Perseguição",
+    hint: "Define como os participantes são ordenados no Tracker de Perseguição. A ordenação por Avanços é atualizada no início da rodada.",
+    scope: "world",
+    config: false,
+    type: String,
+    default: "advances",
+    choices: {
+      initiative: "Rolagem de Iniciativa",
+      advances: "Maior número de Avanços",
+      alphabetical: "Ordem alfabética",
+      narrative: "Narrativa"
+    }
+  });
+
   game.settings.register(MODULE_ID, "stealthSortOrder", {
     name: "Ordenação dos participantes",
     hint: "Escolhe a ordem dos participantes nas fases Aliados e Inimigos.",
