@@ -184,42 +184,82 @@ class StealthDistributionApplication extends HandlebarsApplicationMixin(Applicat
   }
 }
 
-function installPursuitOrderControl() {
-  Hooks.on("renderCombatTrackerConfig", (_application, html) => {
-    const root = html instanceof HTMLElement ? html : html?.[0];
-    const form = root?.matches?.("form")
-      ? root
-      : (root?.querySelector?.("form") ?? root?.querySelector?.(".window-content") ?? root);
-    if (!form?.append || form.querySelector?.("[data-pat-pursuit-order-setting]")) return;
 
-    const fieldset = document.createElement("fieldset");
-    fieldset.className = "form-group";
-    fieldset.dataset.patPursuitOrderSetting = "true";
-    fieldset.innerHTML = `
-      <legend>Paranormal Tracker — Perseguição</legend>
-      <div class="form-group">
-        <label for="pat-pursuit-sort-order">Ordenação dos participantes</label>
-        <select id="pat-pursuit-sort-order">
-          <option value="initiative">Rolagem de Iniciativa</option>
-          <option value="advances">Maior número de Avanços</option>
-          <option value="alphabetical">Ordem alfabética</option>
-          <option value="narrative">Narrativa</option>
-        </select>
-        <p class="hint">A ordem por Avanços é recalculada no início de cada rodada. Os demais modos são aplicados imediatamente.</p>
-      </div>`;
-    const select = fieldset.querySelector("select");
-    select.value = game.settings.get(MODULE_ID, "pursuitSortOrder") ?? "advances";
-    select.addEventListener("change", () => {
-      const value = select.value;
-      if (!["initiative", "advances", "alphabetical", "narrative"].includes(value)) return;
-      void game.settings.set(MODULE_ID, "pursuitSortOrder", value);
-    });
-    form.append(fieldset);
-  });
+const PURSUIT_SORT_CHOICES = {
+  initiative: "Rolagem de Iniciativa",
+  advances: "Maior número de Avanços",
+  alphabetical: "Ordem alfabética",
+  narrative: "Narrativa"
+};
+
+class PursuitSettingsApplication extends HandlebarsApplicationMixin(ApplicationV2) {
+  static DEFAULT_OPTIONS = {
+    id: "pat-pursuit-settings",
+    classes: ["pat-settings-window", "pat-pursuit-settings"],
+    window: {
+      title: "Configurações de Perseguição",
+      icon: "fa-solid fa-route"
+    },
+    position: {
+      width: 560,
+      height: "auto"
+    },
+    tag: "form",
+    form: {
+      handler: this.#onSubmit,
+      closeOnSubmit: false,
+      submitOnChange: false
+    }
+  };
+
+  static PARTS = {
+    form: {
+      template: "modules/paranormal-action-tracker/templates/settings-pursuit.hbs"
+    }
+  };
+
+  async _prepareContext(options) {
+    const context = await super._prepareContext(options);
+    return {
+      ...context,
+      sortOptions: selectOptions(
+        PURSUIT_SORT_CHOICES,
+        game.settings.get(MODULE_ID, "pursuitSortOrder")
+      )
+    };
+  }
+
+  static async #onSubmit(event, form) {
+    event.preventDefault();
+    const submitButton = form.querySelector('[data-action="save"]');
+    if (submitButton) submitButton.disabled = true;
+
+    try {
+      const sortOrder = String(form.elements.namedItem("pursuitSortOrder")?.value ?? "");
+      if (!Object.hasOwn(PURSUIT_SORT_CHOICES, sortOrder)) {
+        throw new Error("A ordenação selecionada para Perseguição é inválida.");
+      }
+      await game.settings.set(MODULE_ID, "pursuitSortOrder", sortOrder);
+      ui.notifications.info("Configurações de Perseguição salvas.");
+    } catch (error) {
+      console.error(MODULE_ID + " | não foi possível salvar as configurações de Perseguição.", error);
+      ui.notifications.error("Paranormal Tracker: não foi possível salvar as configurações de Perseguição.");
+    } finally {
+      if (submitButton) submitButton.disabled = false;
+    }
+  }
 }
 
 export function registerSettingsPresentation() {
-  installPursuitOrderControl();
+  game.settings.registerMenu(MODULE_ID, "pursuitSettings", {
+    name: "Perseguição",
+    label: "Configurar",
+    hint: "Ordenação dos participantes no Tracker de Perseguição.",
+    icon: "fa-solid fa-route",
+    type: PursuitSettingsApplication,
+    restricted: true
+  });
+
   game.settings.registerMenu(MODULE_ID, "stealthSettings", {
     name: "Furtividade",
     label: "Configurar",

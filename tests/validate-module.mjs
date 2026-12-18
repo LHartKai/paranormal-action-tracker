@@ -12,6 +12,7 @@ const main = read("scripts/main.mjs");
 const settingsUi = read("scripts/settings-ui.mjs");
 const settingsStealth = read("templates/settings-stealth.hbs");
 const settingsStealthDistribution = read("templates/settings-stealth-distribution.hbs");
+const settingsPursuit = read("templates/settings-pursuit.hbs");
 const readme = read("README.md");
 const manifest = JSON.parse(read("module.json"));
 
@@ -396,6 +397,9 @@ const checks = [
   [tracker.includes('fill: "#ffffff"') && !tracker.includes("fill: op2Style?.color"), "hideout die numbers drawn over Tokens use fixed white text for consistent contrast"],
   [tracker.includes("function initialPursuitBreath(actor)") && tracker.includes('"system.estado.perseguicao.folego": initialPursuitBreath(actor)'), "clearing pursuit progress restores the initial breath value from the actor's Vigor die"],
 
+
+  [main.includes('"pursuitSortOrder"') && main.slice(main.indexOf('"pursuitSortOrder"'), main.indexOf('"pursuitSortOrder"') + 350).includes("config: false") && settingsUi.includes('registerMenu(MODULE_ID, "pursuitSettings"') && settingsUi.includes("PursuitSettingsApplication") && !settingsUi.includes("renderCombatTrackerConfig"), "Pursuit settings live in a dedicated module settings window and are absent from Combat Tracker Config"],
+  [settingsPursuit.includes("pat-settings-panel") && settingsPursuit.includes('name="pursuitSortOrder"') && settingsPursuit.includes("pat-settings-section"), "Pursuit settings window reuses the established Stealth settings visual structure"],
 ];
 
 let failures = 0;

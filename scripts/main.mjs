@@ -44,7 +44,7 @@ Hooks.once("init", () => {
     name: "Ordenação da Perseguição",
     hint: "Define como os participantes são ordenados no Tracker de Perseguição. A ordenação por Avanços é atualizada no início da rodada.",
     scope: "world",
-    config: true,
+    config: false,
     type: String,
     default: "advances",
     choices: {
