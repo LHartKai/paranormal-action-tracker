@@ -8,6 +8,7 @@ import {
 
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
+const PLAYER_FINISH_TURN_REQUEST_FLAG = "playerFinishTurnRequest";
 const PHASES = [
   { key: "geral", label: "Geral" },
   { key: "distancia", label: "Ataques à Distância" },
@@ -139,6 +140,19 @@ function hasChangePath(changes, path) {
     value = value[part];
   }
   return true;
+}
+
+function changedValue(changes, path) {
+  if (!changes || typeof changes !== "object") return undefined;
+  if (Object.prototype.hasOwnProperty.call(changes, path)) return changes[path];
+  let value = changes;
+  for (const part of path.split(".")) {
+    if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) {
+      return undefined;
+    }
+    value = value[part];
+  }
+  return value;
 }
 
 function hasAnyChange(changes, paths) {
@@ -2561,12 +2575,14 @@ async function applyChatHideoutRoll(actor, roll) {
     dados.push({ dado: dados[0].dado, valor: extra.total });
   }
   await ensureStealthActorState(actor);
+  const existing = stealthActorProgress(actor).hideout;
+  const combined = [...existing, ...dados];
   await actor.update({
-    "system.estado.furtividade.esconderijo": dados,
+    "system.estado.furtividade.esconderijo": combined,
     "system.estado.furtividade.testou": true
   });
   ui.notifications.info("Resultado do chat usado como dado(s) de esconderijo de " + actor.name + ".");
-  return dados;
+  return combined;
 }
 
 async function rollStealthHideoutForNpc(actor, { rapido = false } = {}) {
@@ -2596,11 +2612,13 @@ async function rollStealthHideoutForNpc(actor, { rapido = false } = {}) {
     dados.push({ dado: dados[0].dado, valor: extra.total });
   }
 
-  await actor.setFlag(MODULE_ID, "stealthHideoutDice", dados);
+  const existing = stealthActorProgress(actor).hideout;
+  const combined = [...existing, ...dados];
+  await actor.setFlag(MODULE_ID, "stealthHideoutDice", combined);
   await actor.setFlag(MODULE_ID, "stealthHideoutTested", true);
   refreshStealthTokenOverlays(actor);
   scheduleTrackerRender(0);
-  return dados;
+  return combined;
 }
 
 async function rollStealthHideout(actor, { rapido = false } = {}) {
@@ -4139,6 +4157,7 @@ function prepareContext(scene, combat) {
     sceneName: scene.name,
     brandName: scene.name || "ACTION TRACKER",
     round: scene.system.rodada,
+    currentPhaseKey: scene.system.fase,
     currentPhaseLabel: scene.system.ativa
       ? PHASE_LABELS[scene.system.fase] ?? "Fase não identificada"
       : "Não iniciado",
@@ -4150,6 +4169,71 @@ function prepareContext(scene, combat) {
       ? "Arraste para mudar de fase. Use os ícones para marcar ação, ocultar dos jogadores, derrotar ou pingar participantes."
       : ""
   };
+}
+
+function playerTurnFooterButtons(context, scene, combat) {
+  if (game.user?.isGM || !context?.hasScene || !context.isCombatStarted) return [];
+
+  const phaseKey = context.currentPhaseKey ?? scene?.system?.fase ?? null;
+  if (!phaseKey) return [];
+  const phase = (context.phases ?? []).find(entry => entry.key === phaseKey);
+  if (!phase) return [];
+
+  const source = scene ? "scene" : "combat";
+  const round = scene
+    ? Math.max(0, Number(scene.system?.rodada) || 0)
+    : Math.max(0, Number(combat?.round) || 0);
+  const buttons = [];
+
+  for (const participant of phase.participants ?? []) {
+    let actor = null;
+    let combatant = null;
+
+    if (scene) {
+      actor = resolveActor(participant.uuid, scene)
+        ?? resolveActor(participant.actorUuid, scene);
+    } else if (combat) {
+      const combatantId = participant.combatantId ?? participant.uuid;
+      combatant = combat.combatants?.get?.(combatantId)
+        ?? [...(combat.combatants ?? [])].find(entry => entry.id === combatantId)
+        ?? null;
+      actor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+    }
+
+    if (actor?.type !== "personagem" || !actor.isOwner || participant.isDefeated) continue;
+
+    const combatantId = participant.combatantId ?? participant.uuid ?? "";
+    const pendingRequest = actor.getFlag?.(MODULE_ID, PLAYER_FINISH_TURN_REQUEST_FLAG);
+    const isPending = Boolean(
+      pendingRequest &&
+      pendingRequest.source === source &&
+      Number(pendingRequest.round) === round &&
+      pendingRequest.phaseKey === phaseKey &&
+      (scene
+        ? pendingRequest.sceneUuid === scene.uuid &&
+          pendingRequest.participantUuid === participant.uuid
+        : pendingRequest.combatId === combat?.id &&
+          pendingRequest.combatantId === combatantId)
+    );
+    const isActed = Boolean(participant.isActed);
+
+    buttons.push({
+      actorUuid: actor.uuid,
+      name: participant.name ?? actor.name ?? "Personagem",
+      source,
+      sceneUuid: scene?.uuid ?? "",
+      combatId: combat?.id ?? "",
+      participantUuid: scene ? participant.uuid : "",
+      combatantId: scene ? "" : combatantId,
+      round,
+      phaseKey,
+      isActed,
+      isPending,
+      disabled: isActed || isPending
+    });
+  }
+
+  return buttons;
 }
 
 async function saveMove(scene, payload, targetPhase, targetIndex) {
@@ -4587,6 +4671,11 @@ export function registerTracker() {
         combat: nativeCombat,
         scene: nativeCombat ? null : scene
       });
+      context.playerTurnButtons = playerTurnFooterButtons(
+        context,
+        nativeCombat ? null : scene,
+        nativeCombat
+      );
       return context;
     }
 
@@ -5359,6 +5448,45 @@ export function registerTracker() {
           return;
         }
 
+        if (action === "finish-player-turn") {
+          if (game.user?.isGM || button.disabled) return;
+          const actorDocument = fromUuidSync(button.dataset.playerTurnActorUuid);
+          const actor = actorForDocument(actorDocument) ?? actorDocument ?? null;
+          if (!actor || actor.type !== "personagem" || !actor.isOwner) {
+            ui.notifications.warn("Você não tem permissão para finalizar o turno deste personagem.");
+            return;
+          }
+
+          const request = {
+            requestId: foundry.utils.randomID(),
+            source: button.dataset.playerTurnSource,
+            sceneUuid: button.dataset.playerTurnSceneUuid || "",
+            combatId: button.dataset.playerTurnCombatId || "",
+            participantUuid: button.dataset.playerTurnParticipantUuid || "",
+            combatantId: button.dataset.playerTurnCombatantId || "",
+            round: Number(button.dataset.playerTurnRound),
+            phaseKey: button.dataset.playerTurnPhaseKey || ""
+          };
+
+          button.disabled = true;
+          button.classList.add("is-pending");
+          try {
+            await actor.update({
+              ["flags." + MODULE_ID + "." + PLAYER_FINISH_TURN_REQUEST_FLAG]: request
+            });
+          } catch (error) {
+            button.disabled = false;
+            button.classList.remove("is-pending");
+            console.error(MODULE_ID + " | não foi possível enviar o fim de turno do jogador.", {
+              actorUuid: actor.uuid,
+              request,
+              error
+            });
+            ui.notifications.error("Não foi possível finalizar o turno deste personagem.");
+          }
+          return;
+        }
+
         if (action === "roll-stealth-all" || action === "roll-stealth-npcs") {
           await rollMissingStealthHideout(this, { npcsOnly: action === "roll-stealth-npcs" });
           return;
@@ -5771,13 +5899,139 @@ export function registerTracker() {
 
   CONFIG.ui.combat = ParanormalActionCombatTracker;
 
+  const pendingPlayerTurnRequests = new Set();
+
+  async function processPlayerFinishTurnRequest(actor, request, userId) {
+    if (!game.user?.isGM || actor?.type !== "personagem" || !request?.requestId) return;
+
+    const actionKey = request.source === "scene"
+      ? ["scene", request.sceneUuid, request.participantUuid, request.round, request.phaseKey].join(":")
+      : ["combat", request.combatId, request.combatantId, request.round, request.phaseKey].join(":");
+    if (pendingPlayerTurnRequests.has(actionKey)) return;
+    pendingPlayerTurnRequests.add(actionKey);
+
+    try {
+      const requester = game.users?.get?.(userId);
+      const ownerPermission = CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
+      if (
+        !requester ||
+        requester.isGM ||
+        typeof actor.testUserPermission !== "function" ||
+        !actor.testUserPermission(requester, ownerPermission)
+      ) return;
+
+      if (request.source === "scene") {
+        const scene = await fromUuid(request.sceneUuid);
+        if (
+          !scene ||
+          scene.type !== "cena-acao" ||
+          !scene.system?.ativa ||
+          !hasActionSceneLifecycle(scene.system?.tipo)
+        ) return;
+
+        const uuid = request.participantUuid;
+        if (uuid !== actor.uuid || !(scene.system.participantes ?? []).includes(uuid)) return;
+
+        const isStealth = scene.system.tipo === "furtividade";
+        const phaseKey = isStealth
+          ? (scene.system.fase === "criaturas" ? "inimigos" : "aliados")
+          : scene.system.fase;
+        const round = Math.max(0, Number(scene.system.rodada) || 0);
+        if (Number(request.round) !== round || request.phaseKey !== phaseKey) return;
+
+        const layout = isStealth ? stealthSceneLayout(scene) : phaseLayout(scene);
+        if (!(layout.phases[phaseKey] ?? []).includes(uuid)) return;
+        if ((scene.system.agiram ?? []).some(entry => entry.ator === uuid)) return;
+
+        const state = getParticipantState(scene, uuid, actor);
+        if (state.defeated || actorHasDefeatedStatus(actor)) return;
+
+        if (isStealth) await toggleStealthSceneActed(scene, uuid);
+        else await toggleActed(scene, uuid);
+        return;
+      }
+
+      if (request.source === "combat") {
+        const combat = game.combats?.get?.(request.combatId);
+        if (
+          !combat ||
+          isMirrorCombat(combat) ||
+          !isSelectableTrackerCombat(combat) ||
+          !combat.started
+        ) return;
+
+        const combatantId = request.combatantId;
+        const combatant = combat.combatants?.get?.(combatantId)
+          ?? [...(combat.combatants ?? [])].find(entry => entry.id === combatantId)
+          ?? null;
+        if (!combatant) return;
+
+        const combatantActor = actorForDocument(combatant.token ?? combatant.actor) ?? combatant.actor;
+        if (combatantActor?.uuid !== actor.uuid) return;
+        if (Number(request.round) !== Math.max(0, Number(combat.round) || 0)) return;
+        if (combatant.hidden || combatant.defeated || actorHasDefeatedStatus(actor)) return;
+
+        if (trackerPresentationForCombat(combat) === "stealth") {
+          const phaseKey = stealthNativePhase(combat);
+          const layout = stealthNativeLayout(combat);
+          if (request.phaseKey !== phaseKey || !(layout.phases[phaseKey] ?? []).includes(combatantId)) return;
+
+          const round = Math.max(0, Number(combat.round) || 0);
+          const actedRecord = combat.getFlag(MODULE_ID, "stealthActed") ?? {};
+          const acted = new Set(
+            actedRecord.round === round && Array.isArray(actedRecord.ids) ? actedRecord.ids : []
+          );
+          if (acted.has(combatantId)) return;
+          await toggleNativeStealthActed(combat, combatantId);
+          return;
+        }
+
+        const layout = nativeCombatPhaseLayout(combat);
+        const phaseKey = nativeCombatPhase(combat);
+        if (request.phaseKey !== phaseKey || !(layout.phases[phaseKey] ?? []).includes(combatantId)) return;
+
+        const actedRecord = combat.getFlag(MODULE_ID, "improvisedActed") ?? {};
+        const acted = new Set(
+          actedRecord.round === layout.round && Array.isArray(actedRecord.ids) ? actedRecord.ids : []
+        );
+        if (acted.has(combatantId)) return;
+        await toggleNativeCombatActed(combat, combatantId);
+      }
+    } catch (error) {
+      console.error(MODULE_ID + " | falha ao registrar o fim de turno enviado por um jogador.", {
+        actorUuid: actor?.uuid ?? null,
+        request,
+        error
+      });
+    } finally {
+      try {
+        const currentRequest = actor.getFlag?.(MODULE_ID, PLAYER_FINISH_TURN_REQUEST_FLAG);
+        if (currentRequest?.requestId === request.requestId) {
+          await actor.setFlag(MODULE_ID, PLAYER_FINISH_TURN_REQUEST_FLAG, null);
+        }
+      } catch (error) {
+        console.warn(MODULE_ID + " | não foi possível limpar a solicitação de fim de turno.", error);
+      }
+      pendingPlayerTurnRequests.delete(actionKey);
+    }
+  }
+
   const sceneRenderFields = [
     "name", "system.ativa", "system.tipo", "system.rodada", "system.fase",
     "system.participantes", "system.agiram", "system.areaAtual",
     `flags.${MODULE_ID}.phaseLayout`, `flags.${MODULE_ID}.participantStates`,
     `flags.${MODULE_ID}.stealthTrackerLayout`, `flags.${MODULE_ID}.stealthWaitingThreshold`
   ];
-  Hooks.on("updateActor", (actor, changes) => {
+  Hooks.on("updateActor", (actor, changes, options, userId) => {
+    const playerFinishTurnPath = "flags." + MODULE_ID + "." + PLAYER_FINISH_TURN_REQUEST_FLAG;
+    if (hasAnyChange(changes, [playerFinishTurnPath])) {
+      scheduleTrackerRender(0);
+      const request = changedValue(changes, playerFinishTurnPath);
+      if (game.user?.isGM && request) {
+        void processPlayerFinishTurnRequest(actor, request, userId);
+      }
+    }
+
     if (actor?.type === "cena-acao") {
       const encounterStateChanged = hasAnyChange(changes, ["system.ativa", "system.tipo"]);
       if (encounterStateChanged) {

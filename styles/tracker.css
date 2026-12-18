@@ -300,6 +300,30 @@
 }
 .pat-round-control:disabled { opacity: 0.32; cursor: not-allowed; }
 .pat-footer-note { padding-left: 0.45rem; color: var(--color-text-light-5, #999); font-size: 0.65rem; }
+.pat-player-turn-controls {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 0.24rem;
+}
+.pat-player-turn-button {
+  width: 100%;
+  min-height: 2.55rem;
+  font-family: inherit;
+}
+.pat-player-turn-button .pat-player-turn-name {
+  margin-left: 0.18rem;
+  color: rgba(245, 228, 226, 0.72);
+  font-size: 0.68rem;
+  font-weight: 500;
+}
+.pat-player-turn-button.is-acted {
+  border-color: rgba(178, 65, 72, 0.52);
+  background: rgba(86, 31, 37, 0.38);
+}
+.pat-player-turn-button.is-pending {
+  opacity: 0.62;
+}
 
 .pat-native-mode-switch {
   justify-content: space-between;
