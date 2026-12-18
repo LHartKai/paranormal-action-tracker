@@ -3201,6 +3201,17 @@ async function createActionSceneFromCombat(combat) {
   const participants = [...new Set(participantUuidsByCombatant.values())];
   const phases = blankPhases();
   const placed = new Set();
+  if (isStealth) {
+    const savedIds = [
+      ...(stealthLayout.phases.aliados ?? []),
+      ...(stealthLayout.phases.inimigos ?? []),
+      ...(stealthLayout.waiting ?? [])
+    ];
+    for (const id of savedIds) {
+      const uuid = participantUuidsByCombatant.get(id);
+      if (uuid) placed.add(uuid);
+    }
+  }
   if (!isPursuit && !isStealth) {
     for (const phase of PHASES) {
       phases[phase.key] = (phaseLayout.phases[phase.key] ?? [])
