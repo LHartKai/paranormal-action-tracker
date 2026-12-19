@@ -187,14 +187,16 @@
                 {{#if @root.isStealth}}
                   {{#unless @root.isStealthStarted}}
                     {{#if participant.isStealthAlly}}
-                      {{#if participant.hideoutDice.length}}
-                        <span class="pat-stealth-prep-results" aria-label="Resultado do teste de esconderijo">
-                          {{#each participant.hideoutDice as |die|}}
-                            <span class="op2-dado op2-dado--{{die.dado}} pat-stealth-prep-result" style="--op2-vermelho: {{die.playerColor}}" title="{{die.dado}}: {{die.valor}}">
-                              <span class="op2-dado__texto">{{die.valor}}</span>
-                            </span>
-                          {{/each}}
-                        </span>
+                      {{#if participant.hasRolledStealthHideout}}
+                        {{#if participant.hideoutDice.length}}
+                          <span class="pat-stealth-prep-results" aria-label="Resultado do teste de esconderijo">
+                            {{#each participant.hideoutDice as |die|}}
+                              <span class="op2-dado op2-dado--{{die.dado}} pat-stealth-prep-result" style="--op2-vermelho: {{die.playerColor}}" title="{{die.dado}}: {{die.valor}}">
+                                <span class="op2-dado__texto">{{die.valor}}</span>
+                              </span>
+                            {{/each}}
+                          </span>
+                        {{/if}}
                       {{else if participant.canRollStealthHideout}}
                         <button type="button" class="combatant-control roll pat-stealth-prep-die" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo">
                           <img class="pat-stealth-prep-die-icon" src="{{@root.initiativeIcon.icon}}" alt="" draggable="false">
@@ -208,18 +210,25 @@
                         <i class="fa-solid fa-triangle-exclamation pat-stealth-name-alert pat-stealth-acted-alert" title="Ainda sem dados de esconderijo" aria-label="Ainda sem dados de esconderijo"></i>
                       {{/if}}
                     {{/if}}
-                    {{#if participant.canControl}}
-                      {{#if @root.isNativeCombat}}
-                        <button type="button" class="pat-combatant-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-acted" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
-                          <i class="fa-solid fa-check"></i>
-                        </button>
-                      {{else}}
-                        <button type="button" class="pat-combatant-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-acted" data-participant-uuid="{{participant.uuid}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
-                          <i class="fa-solid fa-check"></i>
-                        </button>
-                      {{/if}}
+                    {{#if participant.showInitialStealthHideoutRoll}}
+                      <button type="button" class="combatant-control roll pat-stealth-prep-die" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo">
+                        <img class="pat-stealth-prep-die-icon" src="{{@root.initiativeIcon.icon}}" alt="" draggable="false">
+                        <img class="pat-stealth-prep-die-icon pat-stealth-prep-die-icon--hover" src="{{@root.initiativeIcon.hover}}" alt="" draggable="false">
+                      </button>
                     {{else}}
-                      {{#if participant.isActed}}<i class="fa-solid fa-check pat-readonly-acted" title="Já agiu"></i>{{/if}}
+                      {{#if participant.canControl}}
+                        {{#if @root.isNativeCombat}}
+                          <button type="button" class="pat-combatant-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-acted" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
+                            <i class="fa-solid fa-check"></i>
+                          </button>
+                        {{else}}
+                          <button type="button" class="pat-combatant-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-acted" data-participant-uuid="{{participant.uuid}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
+                            <i class="fa-solid fa-check"></i>
+                          </button>
+                        {{/if}}
+                      {{else}}
+                        {{#if participant.isActed}}<i class="fa-solid fa-check pat-readonly-acted" title="Já agiu"></i>{{/if}}
+                      {{/if}}
                     {{/if}}
                   {{/unless}}
                 {{else}}
@@ -299,7 +308,7 @@
                           {{/each}}
                         {{/if}}
                         {{#if participant.canRollStealthHideout}}
-                          <button type="button" class="pat-stealth-add" data-pat-action="roll-stealth-hideout" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de esconderijo" aria-label="Rolar teste de esconderijo">+</button>
+                          <button type="button" class="pat-stealth-add" data-pat-action="add-stealth-hideout-die" data-stealth-actor-uuid="{{participant.actorUuid}}" title="Adicionar dado de esconderijo" aria-label="Adicionar dado de esconderijo">+</button>
                         {{/if}}
                       </div>
                     {{/unless}}
