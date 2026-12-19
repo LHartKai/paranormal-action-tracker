@@ -2721,7 +2721,7 @@ async function chooseStealthHideoutDie(roll) {
     .map(die => {
       const dado = String(die.dado ?? ("d" + die.faces)).toLowerCase();
       const valor = Number(die.resultado ?? die.valor) || 0;
-      const faces = Number(dado.match(/^d(\\d+)$/)?.[1]) || 0;
+      const faces = Number(dado.match(/^d(\d+)$/)?.[1]) || 0;
       return { dado, valor, faces };
     })
     .filter(die => die.faces > 0 && Number.isInteger(die.valor) && die.valor >= 1 && die.valor <= die.faces)
