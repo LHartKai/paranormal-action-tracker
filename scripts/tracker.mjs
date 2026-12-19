@@ -2770,7 +2770,6 @@ async function addSkillChatRollToStealthHideout(message, actor, roll, button) {
   const existing = stealthActorProgress(actor).hideout;
   await actor.update({
     "system.estado.furtividade.esconderijo": [...existing, ...added],
-    "system.estado.furtividade.testou": true,
     ["flags." + MODULE_ID + ".stealthHideoutChatMessages"]: [...usedIds, message.id].slice(-100)
   });
   await markTrackerPreparedStealthHideout(actor);
