@@ -1901,9 +1901,9 @@ function renderStealthTokenOverlay(token) {
 
       if (!hideout.length) {
         event.stopPropagation();
-        void rollStealthHideout(actor).catch(error => {
-          console.error(MODULE_ID + " | falha ao rolar o esconderijo pelo overlay do Token.", error);
-          ui.notifications.error("Paranormal Action Tracker: não foi possível rolar o esconderijo.");
+        void addManualStealthHideoutDie(actor).catch(error => {
+          console.error(MODULE_ID + " | falha ao adicionar um dado de esconderijo pelo overlay do Token.", error);
+          ui.notifications.error("Paranormal Action Tracker: não foi possível adicionar o dado de esconderijo.");
         });
         return;
       }
@@ -2046,7 +2046,7 @@ async function markTrackerPreparedStealthHideout(actor) {
   const progress = stealthActorProgress(actor);
   await actor.setFlag(MODULE_ID, "stealthPreparedHideout", {
     hideout: foundry.utils.deepClone(progress.hideout),
-    tested: Boolean(progress.state?.testou || progress.hideout.length)
+    tested: Boolean(progress.state?.testou)
   });
   return true;
 }
@@ -2119,6 +2119,8 @@ function stealthParticipantRow({
     }))
   ];
   const isStealthAlly = actor.type === "personagem" && phaseKey === "aliados" && !waiting;
+  const canRollStealthHideout = Boolean(isStealthAlly && !isDefeated && (game.user?.isGM || actor.isOwner));
+  const hasRolledStealthHideout = Boolean(state.testou);
   const isReady = Boolean(started && !isDefeated && threshold && advances >= threshold && !waiting && isStealthAlly);
   return {
     uuid,
@@ -2135,7 +2137,9 @@ function stealthParticipantRow({
     canDrag: Boolean(game.user?.isGM),
     canControl: Boolean(game.user?.isGM),
     canEditStealthData: Boolean(actor.type === "personagem" && (game.user?.isGM || actor.isOwner)),
-    canRollStealthHideout: Boolean(isStealthAlly && !isDefeated && (game.user?.isGM || actor.isOwner)),
+    canRollStealthHideout,
+    hasRolledStealthHideout,
+    showInitialStealthHideoutRoll: Boolean(started && canRollStealthHideout && !hasRolledStealthHideout),
     isStealthAlly,
     isStealthNoHideout: Boolean(started && !isDefeated && isStealthAlly && canViewData && hideout.length === 0),
     isStealthReady: isReady,
@@ -2567,7 +2571,7 @@ async function addManualStealthHideoutDie(actor) {
   await ensureStealthActorState(actor);
   const result = await foundry.applications.api.DialogV2.prompt({
     window: { title: "Adicionar dado de esconderijo" },
-    content: '<div class="form-group"><label>Dado<select name="dado"><option>d4</option><option>d6</option><option>d8</option><option>d10</option><option>d12</option><option>d20</option></select></label><label>Resultado<input name="valor" type="number" min="1" max="20" value="1"></label></div>',
+    content: '<div class="form-group"><label>Dado<select name="dado"><option>d4</option><option>d6</option><option>d8</option><option>d10</option><option>d12</option></select></label><label>Resultado<input name="valor" type="number" min="1" max="12" value="1"></label></div>',
     ok: {
       callback: (_event, button) => ({
         dado: button.form.elements.dado.value,
@@ -2576,7 +2580,7 @@ async function addManualStealthHideoutDie(actor) {
     },
     rejectClose: false
   });
-  if (!result || !["d4", "d6", "d8", "d10", "d12", "d20"].includes(result.dado)) return;
+  if (!result || !["d4", "d6", "d8", "d10", "d12"].includes(result.dado)) return;
   const faces = Number(result.dado.slice(1));
   if (!Number.isInteger(result.valor) || result.valor < 1 || result.valor > faces) {
     ui.notifications.warn("O resultado precisa estar dentro do valor máximo do dado.");
@@ -2691,15 +2695,53 @@ function stealthSkillRollFromMessage(message, actor) {
   if (message?.getFlag?.("ordem-paranormal-2e", "tipo") !== "teste") return null;
   const flaggedActorId = message.getFlag("ordem-paranormal-2e", "atorId");
   if (flaggedActorId && flaggedActorId !== actor?.id) return null;
+  const nativeHideoutActionLabels = new Set([
+    game.i18n.localize("OP2.Furtividade.Esconder"),
+    game.i18n.localize("OP2.Furtividade.Distrair")
+  ]);
   const roll = (Array.isArray(message.rolls) ? message.rolls : []).find(candidate => {
     const components = candidate?.options?.componentes;
     return Array.isArray(components) &&
+      !nativeHideoutActionLabels.has(candidate?.options?.rotulo) &&
       components.some(component => component?.tipo === "pericia") &&
       op2RollHideoutDice(candidate).some(die =>
         Number(die.resultado ?? die.valor) > 0
       );
   });
   return roll ?? null;
+}
+
+/**
+ * The generic "Usar como Esconderijo" action follows OP2's Distrair/Esconder-se
+ * selection rule: one counted die is chosen from the roll, not every counted die.
+ */
+async function chooseStealthHideoutDie(roll) {
+  const dice = op2RollHideoutDice(roll)
+    .filter(die => die.contado && !die.pavor && !die.anulado)
+    .map(die => {
+      const dado = String(die.dado ?? ("d" + die.faces)).toLowerCase();
+      const valor = Number(die.resultado ?? die.valor) || 0;
+      const faces = Number(dado.match(/^d(\\d+)$/)?.[1]) || 0;
+      return { dado, valor, faces };
+    })
+    .filter(die => die.faces > 0 && Number.isInteger(die.valor) && die.valor >= 1 && die.valor <= die.faces)
+    .map(({ dado, valor }) => ({ dado, valor }));
+
+  if (!dice.length) return null;
+  if (dice.length === 1) return dice[0];
+
+  const options = dice.map((die, index) => {
+    const label = foundry.utils.escapeHTML(`${die.dado} [${die.valor}]`);
+    return `<option value="${index}">${label}</option>`;
+  }).join("");
+  const selectedIndex = await foundry.applications.api.DialogV2.prompt({
+    window: { title: game.i18n.localize("OP2.Furtividade.EscolherDado") },
+    content: `<div class="form-group"><select name="d">${options}</select></div>`,
+    ok: { callback: (_event, button) => Number(button.form.elements.d.value) },
+    rejectClose: false
+  });
+  if (selectedIndex === null || selectedIndex === undefined) return null;
+  return dice[Number(selectedIndex)] ?? null;
 }
 
 async function addSkillChatRollToStealthHideout(message, actor, roll, button) {
@@ -2720,25 +2762,9 @@ async function addSkillChatRollToStealthHideout(message, actor, roll, button) {
     return false;
   }
 
-  const dice = op2RollHideoutDice(roll);
-  const added = dice
-    .filter(die => die.contado && !die.pavor && !die.anulado)
-    .map(die => ({
-      dado: String(die.dado ?? ("d" + die.faces)).toLowerCase(),
-      valor: Number(die.resultado ?? die.valor) || 0
-    }))
-    .filter(die => die.valor > 0);
-  if (!added.length) {
-    ui.notifications.warn("Esta rolagem não possui dados válidos para usar como esconderijo.");
-    return false;
-  }
-
-  // Keep the OP2 critical-test rule: a critical adds one extra die of the first
-  // counted component's size. All other counted dice are preserved as rolled.
-  if (isCriticalOp2Roll(roll, dice)) {
-    const extra = await new Roll("1" + added[0].dado).evaluate();
-    added.push({ dado: added[0].dado, valor: extra.total });
-  }
+  const selectedDie = await chooseStealthHideoutDie(roll);
+  if (!selectedDie) return false;
+  const added = [selectedDie];
 
   await ensureStealthActorState(actor);
   const existing = stealthActorProgress(actor).hideout;
@@ -2756,7 +2782,7 @@ async function addSkillChatRollToStealthHideout(message, actor, roll, button) {
   }
   refreshStealthTokenOverlays(actor);
   scheduleTrackerRender(0);
-  ui.notifications.info("Os dados da rolagem foram adicionados ao esconderijo de " + actor.name + ".");
+  ui.notifications.info("O dado " + added[0].dado + " [" + added[0].valor + "] foi adicionado ao esconderijo de " + actor.name + ".");
   return true;
 }
 
@@ -2780,7 +2806,7 @@ function renderStealthSkillRollAction(message, html) {
   button.className = "op2-botao op2-botao--pequeno";
   button.dataset.patStealthChatRoll = message.id;
   button.textContent = "Usar como Esconderijo";
-  button.title = "Adicionar os dados contados desta rolagem ao esconderijo";
+  button.title = "Escolher um dado desta rolagem para adicionar ao esconderijo";
   button.addEventListener("click", async event => {
     event.preventDefault();
     event.stopPropagation();
@@ -6966,6 +6992,7 @@ export function registerTracker() {
 
         if ([
           "roll-stealth-hideout",
+          "add-stealth-hideout-die",
           "remove-stealth-die",
           "add-stealth-advance"
         ].includes(action)) {
@@ -6974,6 +7001,8 @@ export function registerTracker() {
           if (!actor) return;
           if (action === "roll-stealth-hideout") {
             await rollStealthHideout(actor);
+          } else if (action === "add-stealth-hideout-die") {
+            await addManualStealthHideoutDie(actor);
           } else if (action === "remove-stealth-die") {
             await removeStealthHideoutDie(actor, Number(button.dataset.stealthIndex));
           } else {
@@ -7251,7 +7280,7 @@ export function registerTracker() {
 
       root.addEventListener("contextmenu", async event => {
         const target = event.target instanceof Element ? event.target : null;
-        const manualDieButton = target?.closest(".pat-stealth-add[data-pat-action='roll-stealth-hideout']");
+        const manualDieButton = target?.closest(".pat-stealth-add[data-pat-action='add-stealth-hideout-die']");
         if (manualDieButton) {
           event.preventDefault();
           event.stopPropagation();
