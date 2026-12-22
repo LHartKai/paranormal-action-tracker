@@ -279,7 +279,7 @@ function actorTokenPortraitRandomImage(actor, images) {
   return selected;
 }
 
-async async function cachedActorTokenPortraitImages(actor, tokenPath) {
+async function cachedActorTokenPortraitImages(actor, tokenPath) {
   if (typeof actor?.getTokenImages !== "function") return [];
   const key = `${actor?.uuid ?? actor?.id ?? "unknown"}::${tokenPath}`;
   let pending = ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.get(key);
@@ -319,7 +319,7 @@ function invalidateActorTokenPortraitCache(actor) {
   }
 }
 
-function actorFolderImageForActor(actor) {
+async function actorFolderImageForActor(actor) {
   if (!actor || !useActorFolderImages()) return null;
   const worldActor = game.actors?.get(actor.id) ?? actor;
 
