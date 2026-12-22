@@ -204,6 +204,7 @@ function useActorFolderImages() {
 // Resolve the world Actor displayed in the Actors directory, not the Token texture.
 const ACTOR_TOKEN_PORTRAITS_ID = "actor-token-portraits";
 const ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE = new Map();
+const ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE = new Map();
 
 function actorTokenPortraitsIsActive() {
   return game.modules?.get(ACTOR_TOKEN_PORTRAITS_ID)?.active === true;
@@ -278,7 +279,47 @@ function actorTokenPortraitRandomImage(actor, images) {
   return selected;
 }
 
-async function actorFolderImageForActor(actor) {
+async async function cachedActorTokenPortraitImages(actor, tokenPath) {
+  if (typeof actor?.getTokenImages !== "function") return [];
+  const key = `${actor?.uuid ?? actor?.id ?? "unknown"}::${tokenPath}`;
+  let pending = ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.get(key);
+  if (!pending) {
+    pending = Promise.resolve()
+      .then(() => actor.getTokenImages())
+      .then(images => Array.isArray(images) ? images.filter(Boolean) : [])
+      .catch(error => {
+        ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.delete(key);
+        throw error;
+      });
+    ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.set(key, pending);
+    // Bound the cache: worlds with many short-lived Actors must not retain
+    // every wildcard directory forever.
+    if (ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.size > 200) {
+      const oldestKey = ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.keys().next().value;
+      ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.delete(oldestKey);
+    }
+  }
+  return pending;
+}
+
+function invalidateActorTokenPortraitCache(actor) {
+  const prefixes = [actor?.uuid, actor?.id]
+    .filter(value => typeof value === "string" && value.length)
+    .map(value => value + "::");
+  if (!prefixes.length) return;
+  for (const key of ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.keys()) {
+    if (prefixes.some(prefix => key.startsWith(prefix))) {
+      ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.delete(key);
+    }
+  }
+  for (const key of ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.keys()) {
+    if (prefixes.some(prefix => key.startsWith(prefix))) {
+      ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.delete(key);
+    }
+  }
+}
+
+function actorFolderImageForActor(actor) {
   if (!actor || !useActorFolderImages()) return null;
   const worldActor = game.actors?.get(actor.id) ?? actor;
 
@@ -309,9 +350,7 @@ async function actorFolderImageForActor(actor) {
 
   let images = [];
   try {
-    images = typeof worldActor.getTokenImages === "function"
-      ? await worldActor.getTokenImages()
-      : [];
+    images = await cachedActorTokenPortraitImages(worldActor, tokenImage);
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível resolver as imagens wildcard do Actor Token Portraits.", {
       actorUuid: worldActor.uuid,
@@ -981,7 +1020,11 @@ function getStatusIcons(actor) {
   }
 
   for (const statusId of actor?.statuses ?? []) {
-    const status = CONFIG.statusEffects?.[statusId];
+    // Foundry v14+ exposes this config as an ID-keyed object; v13 used an
+    // array. Support both shapes so system status icons remain visible.
+    const status = CONFIG.statusEffects?.[statusId]
+      ?? CONFIG.statusEffects?.find?.(effect => effect?.id === statusId)
+      ?? null;
     const img = status?.img ?? status?.icon;
     if (!img || seenImages.has(img)) continue;
     const label = status.name ?? status.label ?? statusId;
@@ -3197,9 +3240,10 @@ async function configureStealthWaitingThreshold(tracker) {
     rejectClose: false
   });
   if (value === null || !Number.isFinite(value) || value < 0) return;
-  if (scene) await scene.setFlag(MODULE_ID, "stealthWaitingThreshold", Math.floor(value));
-  else if (combat) await combat.setFlag(MODULE_ID, "stealthWaitingThreshold", Math.floor(value));
-  if (value > 0) {
+  const threshold = Math.min(99, Math.floor(value));
+  if (scene) await scene.setFlag(MODULE_ID, "stealthWaitingThreshold", threshold);
+  else if (combat) await combat.setFlag(MODULE_ID, "stealthWaitingThreshold", threshold);
+  if (threshold > 0) {
     const layout = scene ? stealthSceneLayout(scene) : stealthNativeLayout(combat);
     const allies = scene ? layout.phases.aliados : layout.phases.aliados;
     const actorUuids = scene
@@ -3210,7 +3254,7 @@ async function configureStealthWaitingThreshold(tracker) {
         }).filter(Boolean);
     for (const uuid of actorUuids) {
       const actor = scene ? resolveActor(uuid, scene) : fromUuidSync(uuid);
-      if (actor && stealthActorProgress(actor).advances >= value) {
+      if (actor && stealthActorProgress(actor).advances >= threshold) {
         await moveStealthActorToWaiting(actor);
       }
     }
@@ -4467,6 +4511,53 @@ function prepareNativePursuitContext(combat) {
   };
 }
 
+function prepareActionScenePursuitContext(scene, combat) {
+  // The Action Scene is authoritative for its round and pursuit parameters.
+  // Its mirror may be inactive by design, so do not derive the started state
+  // or the mission's round requirements from Combat.started/module flags.
+  const fallbackCombat = combat ?? {
+    round: Math.max(1, Number(scene?.system?.rodada) || 1),
+    turns: [],
+    combatants: [],
+    started: false,
+    combatant: null,
+    getFlag: () => null
+  };
+  const context = prepareNativePursuitContext(fallbackCombat);
+  const params = scene?.system?.perseguicao ?? {};
+  const round = Math.max(1, Math.floor(Number(scene?.system?.rodada) || 1));
+  const duration = Math.max(1, Math.floor(Number(params.rodadas) || 4));
+  const cuts = Array.isArray(params.cortes) ? params.cortes : [];
+  const currentCut = cuts.find(cut => Number(cut?.rodada) === round) ?? null;
+  const finalCut = [...cuts]
+    .filter(cut => Number.isInteger(Number(cut?.rodada)) && Number(cut.rodada) > 0)
+    .sort((a, b) => Number(a.rodada) - Number(b.rodada)
+      || Number(a.minimo) - Number(b.minimo))
+    .at(-1) ?? null;
+  const roundRequirement = Math.max(0, Math.floor(Number(currentCut?.minimo) || 0));
+
+  context.isNativeCombat = Boolean(combat);
+  context.isPursuitStarted = Boolean(scene?.system?.ativa);
+  context.isNativeStarted = Boolean(scene?.system?.ativa);
+  context.isCombatStarted = Boolean(scene?.system?.ativa);
+  context.sceneName = scene?.name ?? context.sceneName;
+  context.round = round;
+  context.duration = duration;
+  context.remainingRounds = Math.max(0, duration - round + 1);
+  context.roundRequirement = roundRequirement;
+  context.totalAdvances = finalCut
+    ? Math.max(0, Math.floor(Number(finalCut.minimo) || 0))
+    : "—";
+
+  for (const phase of context.phases ?? []) {
+    for (const participant of phase.participants ?? []) {
+      participant.isBelowRoundRequirement =
+        roundRequirement > 0 && participant.advances < roundRequirement;
+    }
+  }
+  return context;
+}
+
 function prepareNativeCombatContext(combat) {
   const turns = nativeCombatantOrder(combat);
   const layout = nativeCombatPhaseLayout(combat);
@@ -4874,6 +4965,76 @@ async function navigatePursuitRound(combat, direction = "next") {
   await combat.setFlag(MODULE_ID, "pursuitActed", { round: currentRound, ids: [] });
   await combat.setFlag(MODULE_ID, "pursuitCurrentTurn", combat.combatant?.id ?? null);
   refreshActivePhaseTurnMarkers(combat);
+  scheduleTrackerRender(0);
+}
+
+async function configureActionScenePursuitDuration(scene) {
+  if (!game.user?.isGM || scene?.type !== "cena-acao" || scene.system?.tipo !== "perseguicao") return;
+  const params = scene.system?.perseguicao ?? {};
+  const current = Math.max(1, Math.floor(Number(params.rodadas) || 4));
+  const value = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Duração da Perseguição" },
+    content: '<div class="form-group"><label>Rodadas<input name="duration" type="number" min="1" step="1" value="' + current + '"></label></div>',
+    ok: { callback: (_event, button) => Math.max(1, Math.floor(Number(button.form.elements.duration.value) || 1)) },
+    rejectClose: false
+  });
+  if (value === null || value === undefined) return;
+  await scene.update({ "system.perseguicao.rodadas": value });
+  scheduleTrackerRender(0);
+}
+
+async function configureActionScenePursuitAdvances(scene) {
+  if (!game.user?.isGM || scene?.type !== "cena-acao" || scene.system?.tipo !== "perseguicao") return;
+  const params = scene.system?.perseguicao ?? {};
+  const firstRound = Math.max(1, Number(scene.system?.rodada) || 1);
+  const duration = Math.max(1, Math.floor(Number(params.rodadas) || 4));
+  const lastRound = Math.max(firstRound, duration);
+  const currentCuts = Array.isArray(params.cortes) ? params.cortes : [];
+  const roundFields = [];
+
+  for (let round = firstRound; round <= lastRound; round += 1) {
+    const requirement = Math.max(
+      0,
+      Math.floor(Number(currentCuts.find(cut => Number(cut?.rodada) === round)?.minimo) || 0)
+    );
+    roundFields.push(
+      '<div class="form-group pat-pursuit-requirement-field">' +
+        '<label>Avanço mínimo ao final da rodada ' + round +
+          '<input name="round_' + round + '" type="number" min="0" step="1" value="' + requirement + '">' +
+        '</label>' +
+      '</div>'
+    );
+  }
+
+  const result = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Avanço necessário por rodada" },
+    content:
+      '<fieldset class="pat-pursuit-requirements"><legend>Rodadas restantes</legend>' +
+        roundFields.join("") +
+      '</fieldset>',
+    ok: {
+      callback: (_event, button) => {
+        const updatedCuts = currentCuts.filter(cut => {
+          const round = Number(cut?.rodada);
+          return !Number.isInteger(round) || round < firstRound || round > lastRound;
+        });
+        for (let round = firstRound; round <= lastRound; round += 1) {
+          const field = button.form.elements.namedItem("round_" + round);
+          const previous = currentCuts.find(cut => Number(cut?.rodada) === round) ?? {};
+          updatedCuts.push({
+            ...previous,
+            rodada: round,
+            minimo: Math.max(0, Math.floor(Number(field?.value) || 0))
+          });
+        }
+        updatedCuts.sort((a, b) => Number(a.rodada) - Number(b.rodada));
+        return updatedCuts;
+      }
+    },
+    rejectClose: false
+  });
+  if (!Array.isArray(result)) return;
+  await scene.update({ "system.perseguicao.cortes": result });
   scheduleTrackerRender(0);
 }
 
@@ -5738,7 +5899,9 @@ export function registerTracker() {
     // Preserve the active system Scene fallback only when no Combat is currently
     // selected. An explicitly displayed native or mirrored Combat always wins.
     if (!selectedCandidate) {
-      const scene = activeScene() ?? (mode === "stealth" ? activeStealthScene() : null);
+      const scene = activeScene()
+        ?? (mode === "stealth" ? activeStealthScene() : null)
+        ?? (mode === "pursuit" ? activePursuitScene() : null);
       if (scene) {
         if (mode === "op2") await importNativeParticipantStates(scene);
         targetCombat = await syncCombatMirror();
@@ -5984,7 +6147,10 @@ export function registerTracker() {
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
         ? null
-        : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene() ?? activeStealthScene();
+        : actionSceneForCombat(selectedMirrorCombat, true)
+          ?? activeScene()
+          ?? activeStealthScene()
+          ?? activePursuitScene();
       const nativeCombat = selectedNativeCombat
         ?? (!scene ? nativeCombatForTracker(this) : null);
       const mirror = !nativeCombat
@@ -6017,7 +6183,9 @@ export function registerTracker() {
       } else if (scene) {
         context = scene.system?.tipo === "furtividade"
           ? prepareStealthActionSceneContext(scene, mirror)
-          : prepareContext(scene, mirror);
+          : scene.system?.tipo === "perseguicao"
+            ? prepareActionScenePursuitContext(scene, mirror)
+            : prepareContext(scene, mirror);
         this._patDisplayedCombat = mirror;
         context.combatTabs = combatsForTracker(this).map((entry, index) => ({
           id: entry.id,
@@ -6026,7 +6194,7 @@ export function registerTracker() {
           title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
           mode: trackerPresentationForCombat(entry),
           presentation: trackerPresentationForCombat(entry),
-          isOP2: trackerPresentationForCombat(entry) === "op2"
+          isOP2: ["op2", "stealth", "pursuit"].includes(trackerPresentationForCombat(entry))
         }));
       } else {
         context = prepareContext(null, null);
@@ -6943,12 +7111,23 @@ export function registerTracker() {
              "roll-pursuit-advance", "roll-pursuit-initiative"].includes(action)) {
           const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
           if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
+          const linkedPursuitScene = isMirrorCombat(pursuitCombat)
+            ? actionSceneForCombat(pursuitCombat, true)
+            : null;
           if (action === "configure-pursuit-duration") {
-            await configurePursuitDuration(pursuitCombat);
+            if (linkedPursuitScene?.system?.tipo === "perseguicao") {
+              await configureActionScenePursuitDuration(linkedPursuitScene);
+            } else {
+              await configurePursuitDuration(pursuitCombat);
+            }
             return;
           }
           if (action === "configure-pursuit-advances") {
-            await configurePursuitAdvances(pursuitCombat);
+            if (linkedPursuitScene?.system?.tipo === "perseguicao") {
+              await configureActionScenePursuitAdvances(linkedPursuitScene);
+            } else {
+              await configurePursuitAdvances(pursuitCombat);
+            }
             return;
           }
           if (action === "roll-pursuit-players") {
@@ -7712,6 +7891,9 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
     `flags.${MODULE_ID}.stealthTrackerLayout`, `flags.${MODULE_ID}.stealthWaitingThreshold`
   ];
   Hooks.on("updateActor", (actor, changes, options, userId) => {
+    if (hasAnyChange(changes, ["prototypeToken.texture", "prototypeToken.randomImg"])) {
+      invalidateActorTokenPortraitCache(actor);
+    }
     const playerFinishTurnPath = "flags." + MODULE_ID + "." + PLAYER_FINISH_TURN_REQUEST_FLAG;
     if (hasAnyChange(changes, [playerFinishTurnPath])) {
       scheduleTrackerRender(0);
@@ -7917,6 +8099,7 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
       key === `${ACTOR_TOKEN_PORTRAITS_ID}.wildcardTokenMode`
     ) {
       ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.clear();
+      ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.clear();
       combatForPartsRender = null;
       refreshStealthTokenOverlays();
       scheduleTrackerRender(0);
