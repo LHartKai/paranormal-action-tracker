@@ -48,6 +48,8 @@ jobs:
           node --check scripts/combat-mirror.mjs
           node --check scripts/participant-states.mjs
           node --check tests/participant-states-smoke.mjs
+          node --check tests/pursuit-order-smoke.mjs
           node --check tests/validate-module.mjs
           node tests/participant-states-smoke.mjs
+          node tests/pursuit-order-smoke.mjs
           node tests/validate-module.mjs
