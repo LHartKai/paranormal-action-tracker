@@ -4582,7 +4582,7 @@ function prepareActionScenePursuitContext(scene, combat) {
   // configured card order, but use the official Scene advancement control.
   context.isInitiativePursuit = false;
   context.isPursuitNarrativeOrAlphabetical =
-    ["narrative", "alphabetical", "initiative"].includes(context.pursuitOrderMode);
+    ["narrative", "alphabetical"].includes(context.pursuitOrderMode);
   context.showsPursuitAdvanceHeader = ["initiative", "advances"].includes(context.pursuitOrderMode);
   context.showsPursuitActedHeader =
     ["narrative", "alphabetical"].includes(context.pursuitOrderMode)
