@@ -917,13 +917,15 @@ export function registerCombatMirror() {
 
     const scene = activeActionScene();
     if (!scene) return;
+    // A downed-state change affects available actions, not turn membership.
+    // Only Pursuit consumes this state; names/portraits are mirrored in all
+    // Action Scene types.
+    if (!representedActorChanged && scene.system?.tipo !== "perseguicao") return;
     const isParticipant = (scene.system.participantes ?? []).some(uuid =>
       resolveParticipant(uuid)?.uuid === actor.uuid
     );
     if (!isParticipant) return;
 
-    // Name and portrait updates keep the displayed Combatant current; pursuit
-    // downed-state updates also keep available actions synchronized.
     void syncCombatMirror();
   });
   Hooks.on("createActor", actor => {
