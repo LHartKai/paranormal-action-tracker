@@ -4261,13 +4261,25 @@ function pursuitActedState(combat) {
 }
 
 function pursuitCombatantRows(combat) {
-  return nativeCombatantOrder(combat).map(combatant => {
+  const combatants = nativeCombatantOrder(combat);
+  const scene = isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null;
+  const participantUuids = combatants
+    .map(combatant => combatant.getFlag?.(MODULE_ID, "participantUuid"))
+    .filter(Boolean);
+  // Build one Canvas-token index for the whole mirror, not one canvas scan
+  // per row. Native Combats already provide the exact Combatant Token.
+  const tokenIndex = scene
+    ? participantTokenDocumentIndex(scene, participantUuids)
+    : null;
+  return combatants.map(combatant => {
     const actor = actorForDocument(combatant.token ?? combatant.actor) ?? combatant.actor ?? null;
     if (!actor || !["personagem", "npc"].includes(actor.type)) return null;
     const state = actor.system?.estado?.perseguicao ?? {};
     const participantUuid = combatant.getFlag?.(MODULE_ID, "participantUuid") ?? null;
     const tokenDocuments = participantUuid
-      ? participantTokenDocuments(participantUuid, actor)
+      ? tokenIndex
+        ? participantTokenDocuments(participantUuid, actor, tokenIndex)
+        : combatant.token ? [combatant.token] : []
       : combatant.token ? [combatant.token] : [];
     const breathVisible = participantTokenDocumentsVisibleToCurrentUser(tokenDocuments);
     const initiativeData = combatant.getFlag?.(MODULE_ID, "pursuitInitiative") ?? {};
