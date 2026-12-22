@@ -13,8 +13,8 @@ const OP2_START_BRIDGE = Symbol.for("paranormal-action-tracker.op2-start-bridge"
 
 let originalOp2Advance = null;
 let originalOp2Start = null;
-let originalCombatNextRound = null;
-let originalCombatPreviousRound = null;
+let nativeCombatNextRound = null;
+let nativeCombatPreviousRound = null;
 
 export function registerActionSceneLifecycle(type, adapter = {}) {
   if (typeof type !== "string" || !type.trim()) {
@@ -82,8 +82,8 @@ function installCombatDocumentClass() {
   // Capture the inherited public round methods once. The subclass overrides
   // them below; synchronization can call these native implementations directly
   // without mutating Combat.prototype for every document in the world.
-  originalCombatNextRound = BaseCombat.prototype.nextRound ?? null;
-  originalCombatPreviousRound = BaseCombat.prototype.previousRound ?? null;
+  nativeCombatNextRound = BaseCombat.prototype.nextRound ?? null;
+  nativeCombatPreviousRound = BaseCombat.prototype.previousRound ?? null;
 
   class ParanormalActionCombat extends BaseCombat {
     async nextRound(...args) {
@@ -468,8 +468,8 @@ async function synchronizeSceneAfterNativeRewind(scene, combat) {
   });
 }
 
-function installCombatRoundBridge() {
-  if (typeof originalCombatNextRound !== "function" || typeof originalCombatPreviousRound !== "function") {
+function hasNativeCombatRoundApi() {
+  if (typeof nativeCombatNextRound !== "function" || typeof nativeCombatPreviousRound !== "function") {
     console.warn(MODULE_ID + " | API nativa pública de avanço/recuo de rodada indisponível; integração de Active Effects limitada.");
     return false;
   }
@@ -596,7 +596,7 @@ async function synchronizeMirrorRound(scene, combat) {
   }
 
   const direction = Math.sign(difference);
-  const method = direction > 0 ? originalCombatNextRound : originalCombatPreviousRound;
+  const method = direction > 0 ? nativeCombatNextRound : nativeCombatPreviousRound;
   if (typeof method !== "function") {
     throw new Error("A API nativa de avanço/recuo de rodada do Foundry não está disponível para sincronizar o espelho.");
   }
@@ -838,7 +838,7 @@ export function registerCombatMirror() {
   Hooks.once("ready", async () => {
     // Do not wrap OP2 methods unless Foundry exposes both native round APIs.
     // A partial bridge would let the Scene advance while its native clock stays behind.
-    if (installCombatRoundBridge()) installOP2RoundBridge();
+    if (hasNativeCombatRoundApi()) installOP2RoundBridge();
     await syncCombatMirror();
   });
   // The Canvas Scene may not be ready during the initial ready hook. Re-sync
