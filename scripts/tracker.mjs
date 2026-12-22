@@ -4247,6 +4247,7 @@ function pursuitCombatantRows(combat) {
       actor,
       combatant,
       uuid: combatant.id,
+      participantUuid: combatant.getFlag?.(MODULE_ID, "participantUuid") ?? null,
       combatantId: combatant.id,
       actorUuid: combatant.token?.uuid ?? actor.uuid ?? "",
       name: combatant.name ?? actor.name ?? "Combatente",
@@ -4463,7 +4464,8 @@ function prepareNativePursuitContext(combat) {
       playerColor: row.playerColor
     }));
     return {
-      uuid: row.combatantId,
+      uuid: row.participantUuid ?? row.combatantId,
+      participantUuid: row.participantUuid,
       actorUuid: row.actorUuid,
       combatantId: row.combatantId,
       name: row.name,
@@ -4551,6 +4553,16 @@ function prepareActionScenePursuitContext(scene, combat) {
     getFlag: () => null
   };
   const context = prepareNativePursuitContext(fallbackCombat);
+  const sceneActed = new Set((scene?.system?.agiram ?? []).map(entry => entry?.ator).filter(Boolean));
+  for (const phase of context.phases ?? []) {
+    for (const participant of phase.participants ?? []) {
+      participant.isActed = sceneActed.has(participant.participantUuid ?? participant.uuid);
+      participant.actedTitle = participant.isActed ? "Desmarcar como já agiu" : "Marcar como já agiu";
+      // The Action Scene owns the acted state. Keep manual changes GM-only;
+      // player actions through OP2 itself write system.agiram via its socket.
+      participant.canTogglePursuitActed = Boolean(game.user?.isGM);
+    }
+  }
   const params = scene?.system?.perseguicao ?? {};
   const round = Math.max(1, Math.floor(Number(scene?.system?.rodada) || 1));
   const duration = Math.max(1, Math.floor(Number(params.rodadas) || 4));
@@ -4561,7 +4573,7 @@ function prepareActionScenePursuitContext(scene, combat) {
     .sort((a, b) => Number(a.rodada) - Number(b.rodada)
       || Number(a.minimo) - Number(b.minimo))
     .at(-1) ?? null;
-  context.isNativeCombat = Boolean(combat);
+  context.isNativeCombat = false;
   context.isActionScenePursuit = true;
   context.isPursuitStarted = Boolean(scene?.system?.ativa);
   context.isNativeStarted = Boolean(scene?.system?.ativa);
@@ -7011,18 +7023,30 @@ export function registerTracker() {
         event.stopImmediatePropagation();
 
         const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
-        if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
+        const pursuitScene = pursuitCombat && isMirrorCombat(pursuitCombat)
+          ? actionSceneForCombat(pursuitCombat, true)
+          : (!pursuitCombat ? activePursuitScene() : null);
         const combatantId = button.dataset.combatantId;
-        const combatant = pursuitCombat.combatants?.get?.(combatantId)
-          ?? [...(pursuitCombat.combatants ?? [])].find(entry => entry.id === combatantId);
+        const combatant = pursuitCombat?.combatants?.get?.(combatantId)
+          ?? [...(pursuitCombat?.combatants ?? [])].find(entry => entry.id === combatantId);
         const participantActor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+        const participantUuid = button.dataset.participantUuid
+          ?? combatant?.getFlag?.(MODULE_ID, "participantUuid")
+          ?? null;
         try {
-          if (game.user?.isGM) await togglePursuitActed(pursuitCombat, combatantId);
-          else await submitPlayerPursuitActedRequest(pursuitCombat, combatantId, participantActor, button);
+          if (pursuitScene?.system?.tipo === "perseguicao") {
+            if (game.user?.isGM && participantUuid) await toggleActed(pursuitScene, participantUuid);
+          } else {
+            if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
+            if (game.user?.isGM) await togglePursuitActed(pursuitCombat, combatantId);
+            else await submitPlayerPursuitActedRequest(pursuitCombat, combatantId, participantActor, button);
+          }
         } catch (error) {
           console.error(MODULE_ID + " | não foi possível atualizar Já agiu na Perseguição.", {
-            combatId: pursuitCombat.id,
+            combatId: pursuitCombat?.id ?? null,
+            sceneUuid: pursuitScene?.uuid ?? null,
             combatantId,
+            participantUuid,
             error
           });
           ui.notifications.error("Não foi possível atualizar Já agiu.");
