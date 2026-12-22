@@ -690,7 +690,14 @@ function actorHasDefeatedStatus(actor) {
     return true;
   }
 
-  const deadDefinitions = (CONFIG.statusEffects ?? []).filter(status =>
+  const configuredStatuses = CONFIG.statusEffects ?? [];
+  const statusDefinitions = Array.isArray(configuredStatuses)
+    ? configuredStatuses
+    : Object.entries(configuredStatuses).map(([id, status]) => ({
+        ...status,
+        id: status?.id ?? id
+      }));
+  const deadDefinitions = statusDefinitions.filter(status =>
     statusIds.has(status?.id)
   );
   const deadLabels = new Set(["morto", "dead"]);
