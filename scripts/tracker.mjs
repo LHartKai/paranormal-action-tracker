@@ -4566,6 +4566,12 @@ function prepareActionScenePursuitContext(scene, combat) {
   context.isPursuitStarted = Boolean(scene?.system?.ativa);
   context.isNativeStarted = Boolean(scene?.system?.ativa);
   context.isCombatStarted = Boolean(scene?.system?.ativa);
+  // The OP2 Action Scene has no native initiative/turn clock. Keep the
+  // configured card order, but use the official Scene advancement control.
+  context.isInitiativePursuit = false;
+  context.isPursuitNarrativeOrAlphabetical =
+    ["narrative", "alphabetical", "initiative"].includes(context.pursuitOrderMode);
+  context.showsPursuitAdvanceHeader = ["initiative", "advances"].includes(context.pursuitOrderMode);
   context.showsPursuitActedHeader =
     ["narrative", "alphabetical"].includes(context.pursuitOrderMode)
     && Boolean(scene?.system?.ativa);
@@ -7139,10 +7145,17 @@ export function registerTracker() {
              "edit-pursuit-advance", "edit-pursuit-initiative",
              "roll-pursuit-advance", "roll-pursuit-initiative"].includes(action)) {
           const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
-          if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
-          const linkedPursuitScene = isMirrorCombat(pursuitCombat)
+          const linkedPursuitScene = pursuitCombat && isMirrorCombat(pursuitCombat)
             ? actionSceneForCombat(pursuitCombat, true)
             : null;
+          const pursuitScene = linkedPursuitScene
+            ?? (!pursuitCombat ? activePursuitScene() : null);
+          const isActionScenePursuit = pursuitScene?.system?.tipo === "perseguicao";
+          if (isActionScenePursuit) {
+            if (!pursuitScene.system?.ativa) return;
+          } else if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") {
+            return;
+          }
           if (action === "configure-pursuit-duration") {
             if (linkedPursuitScene?.system?.tipo === "perseguicao") {
               await configureActionScenePursuitDuration(linkedPursuitScene);
@@ -7168,25 +7181,35 @@ export function registerTracker() {
             return;
           }
           if (action === "pursuit-previous-round") {
-            await navigatePursuitRound(pursuitCombat, "previous");
+            if (!isActionScenePursuit) await navigatePursuitRound(pursuitCombat, "previous");
             return;
           }
           if (action === "pursuit-next-round") {
-            await navigatePursuitRound(pursuitCombat, "next");
+            if (isActionScenePursuit) {
+              if (game.user?.isGM && typeof game.op2?.avancarCena === "function") {
+                await game.op2.avancarCena(pursuitScene);
+              } else if (game.user?.isGM) {
+                ui.notifications.error("O avanço oficial da Cena de Ação OP2 não está disponível.");
+              }
+            } else {
+              await navigatePursuitRound(pursuitCombat, "next");
+            }
             return;
           }
           if (action === "pursuit-previous-turn") {
+            if (isActionScenePursuit) return;
             if (game.user?.isGM) await navigatePursuitTurn(pursuitCombat, "previous");
             else await submitPlayerPursuitTurnRequest(pursuitCombat, "previous", button);
             return;
           }
           if (action === "pursuit-next-turn" || action === "pursuit-end-turn") {
+            if (isActionScenePursuit) return;
             if (game.user?.isGM) await navigatePursuitTurn(pursuitCombat, "next");
             else await submitPlayerPursuitTurnRequest(pursuitCombat, "next", button);
             return;
           }
           if (action === "pursuit-end-combat") {
-            if (game.user?.isGM) await endSelectedEncounter(this, pursuitCombat, null);
+            if (game.user?.isGM) await endSelectedEncounter(this, pursuitCombat, pursuitScene);
             return;
           }
 
@@ -7204,7 +7227,7 @@ export function registerTracker() {
             return;
           }
           if (action === "roll-pursuit-advance") {
-            await performPursuitAdvance(actor, pursuitCombat);
+            await performPursuitAdvance(actor, pursuitCombat, pursuitScene);
             return;
           }
           if (action === "edit-pursuit-initiative") {
