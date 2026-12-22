@@ -232,7 +232,7 @@ function combatantDataFor(scene, uuid, actor, round, placedTokenByActor = new Ma
     uuid
   );
   const data = {
-    name: actor?.name ?? "Participante",
+    name: tokenDocument?.name ?? actor?.name ?? "Participante",
     img: tokenTexture,
     texture: { src: tokenTexture },
     initiative: 0,
@@ -829,6 +829,38 @@ function hasRelevantSceneChange(changes) {
   });
 }
 
+function hasRelevantTokenMirrorChange(changes) {
+  const paths = ["name", "hidden", "texture", "texture.src"];
+  return paths.some(path => {
+    if (!changes || typeof changes !== "object") return false;
+    if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
+    let value = changes;
+    for (const part of path.split(".")) {
+      if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) return false;
+      value = value[part];
+    }
+    return true;
+  });
+}
+
+function tokenBelongsToActiveActionScene(tokenDocument, scene) {
+  if (!tokenDocument || !scene) return false;
+  const participants = scene.system?.participantes ?? [];
+  if (participants.includes(tokenDocument.uuid)) return true;
+  // Actor UUID participants are bound to a Token on the active Canvas Scene.
+  // Explicit Token UUID participants were handled above and may live elsewhere.
+  if (tokenDocument.parent?.id !== canvas?.scene?.id) return false;
+  const tokenActorUuid = tokenDocument.actor?.uuid;
+  if (!tokenActorUuid) return false;
+  return participants.some(uuid => {
+    let document;
+    try { document = fromUuidSync(uuid); }
+    catch (_) { return false; }
+    if (document?.documentName === "Token") return false;
+    return resolveParticipant(uuid)?.uuid === tokenActorUuid;
+  });
+}
+
 export function registerCombatMirror() {
   installCombatDocumentClass();
   // Keep one native Combat entry for every active Action Scene, regardless of
@@ -846,6 +878,15 @@ export function registerCombatMirror() {
   // the same placed-token texture and tokenId as native Combatants.
   Hooks.on("canvasReady", () => {
     if (activeActionScene()) void syncCombatMirror();
+  });
+  Hooks.on("updateToken", (tokenDocument, changes) => {
+    if (!game.user?.isGM || !hasRelevantTokenMirrorChange(changes)) return;
+    const scene = activeActionScene();
+    if (!tokenBelongsToActiveActionScene(tokenDocument, scene)) return;
+    // Token name/texture changes are represented in the native mirror. Hidden
+    // is copied only when no explicit Tracker participant visibility override
+    // exists, preserving the separate OP2/Tracker visibility control.
+    void syncCombatMirror();
   });
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
