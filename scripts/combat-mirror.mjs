@@ -4,15 +4,12 @@ import {
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 const ACTIVE_SCENE_TYPES = new Set();
-const MIRROR_ROUND_BRIDGE_BYPASS = new WeakSet();
 // A native Next Round advances OP2 first; suppress sync-pass reconciliation until
 // Foundry's own round method has completed, or the mirror would advance twice.
 const NATIVE_ROUND_ADVANCE_PENDING = new WeakSet();
 const MAX_MIRROR_ROUND_RECONCILIATION_STEPS = 20;
 const OP2_ADVANCE_BRIDGE = Symbol.for("paranormal-action-tracker.op2-advance-bridge");
 const OP2_START_BRIDGE = Symbol.for("paranormal-action-tracker.op2-start-bridge");
-const COMBAT_NEXT_ROUND_BRIDGE = Symbol.for("paranormal-action-tracker.combat-next-round-bridge");
-const COMBAT_PREVIOUS_ROUND_BRIDGE = Symbol.for("paranormal-action-tracker.combat-previous-round-bridge");
 
 let originalOp2Advance = null;
 let originalOp2Start = null;
@@ -82,7 +79,43 @@ function installCombatDocumentClass() {
     return false;
   }
 
+  // Capture the inherited public round methods once. The subclass overrides
+  // them below; synchronization can call these native implementations directly
+  // without mutating Combat.prototype for every document in the world.
+  originalCombatNextRound = BaseCombat.prototype.nextRound ?? null;
+  originalCombatPreviousRound = BaseCombat.prototype.previousRound ?? null;
+
   class ParanormalActionCombat extends BaseCombat {
+    async nextRound(...args) {
+      const scene = actionSceneForMirror(this);
+      if (!scene?.system?.ativa) return super.nextRound(...args);
+      if (!game.user?.isGM) {
+        throw new Error("Somente o Mestre pode avançar a rodada da Cena de Ação OP2.");
+      }
+
+      NATIVE_ROUND_ADVANCE_PENDING.add(scene);
+      try {
+        // Resolve every OP2 phase and end-of-round rule before the native clock.
+        await advanceOp2SceneToNextRound(scene);
+        await syncCombatMirror();
+        return await runNativeMirrorRound(this, super.nextRound, args);
+      } finally {
+        NATIVE_ROUND_ADVANCE_PENDING.delete(scene);
+      }
+    }
+
+    async previousRound(...args) {
+      const scene = actionSceneForMirror(this);
+      if (!scene?.system?.ativa) return super.previousRound(...args);
+      if (!game.user?.isGM) {
+        throw new Error("Somente o Mestre pode recuar a rodada da Cena de Ação OP2.");
+      }
+
+      const result = await runNativeMirrorRound(this, super.previousRound, args);
+      await synchronizeSceneAfterNativeRewind(scene, this);
+      return result;
+    }
+
     async _onEndTurn(combatant, context) {
       const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
       if (source === "action-scene-mirror") return;
@@ -376,12 +409,7 @@ async function runNativeMirrorRound(combat, method, args = []) {
   if (!combat || typeof method !== "function") {
     throw new Error("A API nativa de rodada do Foundry não está disponível.");
   }
-  MIRROR_ROUND_BRIDGE_BYPASS.add(combat);
-  try {
-    return await method.apply(combat, args);
-  } finally {
-    MIRROR_ROUND_BRIDGE_BYPASS.delete(combat);
-  }
+  return method.apply(combat, args);
 }
 
 function currentOp2AdvanceFunction() {
@@ -441,74 +469,12 @@ async function synchronizeSceneAfterNativeRewind(scene, combat) {
 }
 
 function installCombatRoundBridge() {
-  const prototype = globalThis.Combat?.prototype;
-  if (!prototype) return false;
-
-  const nextRound = prototype.nextRound;
-  const previousRound = prototype.previousRound;
-  if (typeof nextRound !== "function" || typeof previousRound !== "function") {
-    console.warn(MODULE_ID + " | API nativa de avanço/recuo de rodada indisponível; integração de Active Effects limitada.");
+  if (typeof originalCombatNextRound !== "function" || typeof originalCombatPreviousRound !== "function") {
+    console.warn(MODULE_ID + " | API nativa pública de avanço/recuo de rodada indisponível; integração de Active Effects limitada.");
     return false;
-  }
-  originalCombatNextRound = nextRound[COMBAT_NEXT_ROUND_BRIDGE]?.original ?? nextRound;
-  originalCombatPreviousRound = previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]?.original ?? previousRound;
-  if (nextRound[COMBAT_NEXT_ROUND_BRIDGE] && previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]) return true;
-
-  if (!nextRound[COMBAT_NEXT_ROUND_BRIDGE]) {
-    const wrappedNextRound = async function (...args) {
-      if (MIRROR_ROUND_BRIDGE_BYPASS.has(this)) {
-        return originalCombatNextRound.apply(this, args);
-      }
-      const scene = actionSceneForMirror(this);
-      if (!scene?.system?.ativa) return originalCombatNextRound.apply(this, args);
-      if (!game.user?.isGM) {
-        throw new Error("Somente o Mestre pode avançar a rodada da Cena de Ação OP2.");
-      }
-
-      NATIVE_ROUND_ADVANCE_PENDING.add(scene);
-      try {
-        // Run every OP2 phase and its end-of-round rules before the Foundry clock.
-        await advanceOp2SceneToNextRound(scene);
-        // Flush Scene-update hooks while reconciliation is suppressed. Otherwise
-        // a background sync could finish after this method and advance the mirror
-        // once here and once again in the native Next Round call.
-        await syncCombatMirror();
-        return await runNativeMirrorRound(this, originalCombatNextRound, args);
-      } finally {
-        NATIVE_ROUND_ADVANCE_PENDING.delete(scene);
-      }
-    };
-    Object.defineProperty(wrappedNextRound, COMBAT_NEXT_ROUND_BRIDGE, {
-      value: { original: originalCombatNextRound }
-    });
-    Object.defineProperty(wrappedNextRound, "original", { value: originalCombatNextRound });
-    prototype.nextRound = wrappedNextRound;
-  }
-
-  if (!previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]) {
-    const wrappedPreviousRound = async function (...args) {
-      if (MIRROR_ROUND_BRIDGE_BYPASS.has(this)) {
-        return originalCombatPreviousRound.apply(this, args);
-      }
-      const scene = actionSceneForMirror(this);
-      if (!scene?.system?.ativa) return originalCombatPreviousRound.apply(this, args);
-      if (!game.user?.isGM) {
-        throw new Error("Somente o Mestre pode recuar a rodada da Cena de Ação OP2.");
-      }
-
-      const result = await runNativeMirrorRound(this, originalCombatPreviousRound, args);
-      await synchronizeSceneAfterNativeRewind(scene, this);
-      return result;
-    };
-    Object.defineProperty(wrappedPreviousRound, COMBAT_PREVIOUS_ROUND_BRIDGE, {
-      value: { original: originalCombatPreviousRound }
-    });
-    Object.defineProperty(wrappedPreviousRound, "original", { value: originalCombatPreviousRound });
-    prototype.previousRound = wrappedPreviousRound;
   }
   return true;
 }
-
 function installOP2RoundBridge() {
   if (typeof game.op2?.avancarCena === "function") {
     const current = game.op2.avancarCena;
