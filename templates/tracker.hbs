@@ -176,7 +176,7 @@
                     </span>
                   {{else if @root.showsPursuitActedHeader}}
                     {{#if participant.canTogglePursuitActed}}
-                      <button type="button" class="pat-combatant-acted-control pat-pursuit-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-pursuit-acted" data-combatant-id="{{participant.combatantId}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
+                      <button type="button" class="pat-combatant-acted-control pat-pursuit-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-pursuit-acted" data-combatant-id="{{participant.combatantId}}" data-participant-uuid="{{participant.participantUuid}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
                         <i class="fa-solid fa-check"></i>
                       </button>
                     {{else if participant.isActed}}
@@ -261,8 +261,10 @@
                       {{/if}}
                     {{/each}}
                     {{#if participant.canEditPursuit}}
-                      <button type="button" class="pat-pursuit-roll-advance" data-pat-action="roll-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de Avançar" aria-label="Rolar teste de Avançar"><i class="fa-solid fa-dice-d20"></i></button>
-                      <button type="button" class="pat-stealth-add" data-pat-action="add-pursuit-breath" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Adicionar +1d6 de Fôlego" aria-label="Adicionar um dado de Fôlego">+</button>
+                      {{#if participant.canEditPursuitBreath}}
+                        <button type="button" class="pat-pursuit-roll-advance" data-pat-action="roll-pursuit-advance" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Rolar teste de Avançar" aria-label="Rolar teste de Avançar"><i class="fa-solid fa-dice-d20"></i></button>
+                        <button type="button" class="pat-stealth-add" data-pat-action="add-pursuit-breath" data-pursuit-actor-uuid="{{participant.actorUuid}}" title="Adicionar +1d6 de Fôlego" aria-label="Adicionar um dado de Fôlego">+</button>
+                      {{/if}}
                     {{/if}}
                   </div>
                   {{#if @root.isInitiativePursuit}}

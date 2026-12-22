@@ -1,6 +1,6 @@
 import {
   syncCombatMirror, getMirrorCombatant, importNativeParticipantStates,
-  endActionSceneCombat, hasActionSceneLifecycle
+  endActionSceneCombat, hasActionSceneLifecycle, registerCombatEndHandler
 } from "./combat-mirror.mjs";
 import {
   readParticipantState, writeParticipantState, deleteParticipantState
@@ -204,6 +204,7 @@ function useActorFolderImages() {
 // Resolve the world Actor displayed in the Actors directory, not the Token texture.
 const ACTOR_TOKEN_PORTRAITS_ID = "actor-token-portraits";
 const ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE = new Map();
+const ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE = new Map();
 
 function actorTokenPortraitsIsActive() {
   return game.modules?.get(ACTOR_TOKEN_PORTRAITS_ID)?.active === true;
@@ -278,6 +279,46 @@ function actorTokenPortraitRandomImage(actor, images) {
   return selected;
 }
 
+async function cachedActorTokenPortraitImages(actor, tokenPath) {
+  if (typeof actor?.getTokenImages !== "function") return [];
+  const key = `${actor?.uuid ?? actor?.id ?? "unknown"}::${tokenPath}`;
+  let pending = ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.get(key);
+  if (!pending) {
+    pending = Promise.resolve()
+      .then(() => actor.getTokenImages())
+      .then(images => Array.isArray(images) ? images.filter(Boolean) : [])
+      .catch(error => {
+        ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.delete(key);
+        throw error;
+      });
+    ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.set(key, pending);
+    // Bound the cache: worlds with many short-lived Actors must not retain
+    // every wildcard directory forever.
+    if (ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.size > 200) {
+      const oldestKey = ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.keys().next().value;
+      ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.delete(oldestKey);
+    }
+  }
+  return pending;
+}
+
+function invalidateActorTokenPortraitCache(actor) {
+  const prefixes = [actor?.uuid, actor?.id]
+    .filter(value => typeof value === "string" && value.length)
+    .map(value => value + "::");
+  if (!prefixes.length) return;
+  for (const key of ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.keys()) {
+    if (prefixes.some(prefix => key.startsWith(prefix))) {
+      ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.delete(key);
+    }
+  }
+  for (const key of ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.keys()) {
+    if (prefixes.some(prefix => key.startsWith(prefix))) {
+      ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.delete(key);
+    }
+  }
+}
+
 async function actorFolderImageForActor(actor) {
   if (!actor || !useActorFolderImages()) return null;
   const worldActor = game.actors?.get(actor.id) ?? actor;
@@ -309,9 +350,7 @@ async function actorFolderImageForActor(actor) {
 
   let images = [];
   try {
-    images = typeof worldActor.getTokenImages === "function"
-      ? await worldActor.getTokenImages()
-      : [];
+    images = await cachedActorTokenPortraitImages(worldActor, tokenImage);
   } catch (error) {
     console.warn(MODULE_ID + " | não foi possível resolver as imagens wildcard do Actor Token Portraits.", {
       actorUuid: worldActor.uuid,
@@ -651,7 +690,14 @@ function actorHasDefeatedStatus(actor) {
     return true;
   }
 
-  const deadDefinitions = (CONFIG.statusEffects ?? []).filter(status =>
+  const configuredStatuses = CONFIG.statusEffects ?? [];
+  const statusDefinitions = Array.isArray(configuredStatuses)
+    ? configuredStatuses
+    : Object.entries(configuredStatuses).map(([id, status]) => ({
+        ...status,
+        id: status?.id ?? id
+      }));
+  const deadDefinitions = statusDefinitions.filter(status =>
     statusIds.has(status?.id)
   );
   const deadLabels = new Set(["morto", "dead"]);
@@ -760,8 +806,8 @@ async function pingParticipant(tracker, uuid, scene = null) {
   }
 
   const combatant = scene ? await getMirrorCombatant(scene, uuid) : null;
-  if (combatant && typeof tracker._onPingCombatant === "function") {
-    const pinged = await tracker._onPingCombatant(combatant);
+  if (combatant && typeof tracker?.patPingCombatant === "function") {
+    const pinged = await tracker.patPingCombatant(combatant);
     if (pinged === true) return;
   }
 
@@ -808,8 +854,8 @@ async function panParticipant(tracker, uuid, scene = null) {
   }
 
   const combatant = scene ? await getMirrorCombatant(scene, uuid) : null;
-  if (combatant && typeof tracker._onPanToCombatant === "function") {
-    const panned = await tracker._onPanToCombatant(combatant);
+  if (combatant && typeof tracker?.patPanToCombatant === "function") {
+    const panned = await tracker.patPanToCombatant(combatant);
     if (panned === true) return;
   }
 
@@ -821,10 +867,15 @@ async function panParticipant(tracker, uuid, scene = null) {
   await canvas.animatePan({ x: token.center.x, y: token.center.y });
 }
 
-function addContextMenuClass(menu, className) {
-  if (!menu || !className) return;
-  if (!Array.isArray(menu._classes)) menu._classes = [];
-  if (!menu._classes.includes(className)) menu._classes.push(className);
+function createStyledContextMenu(BaseContextMenu, className, ...constructorArgs) {
+  class StyledContextMenu extends BaseContextMenu {
+    constructor(...args) {
+      super(...args);
+      if (!Array.isArray(this._classes)) this._classes = [];
+      if (!this._classes.includes(className)) this._classes.push(className);
+    }
+  }
+  return new StyledContextMenu(...constructorArgs);
 }
 
 function removeCombatHeaderMenuDismissListeners(tracker) {
@@ -976,7 +1027,11 @@ function getStatusIcons(actor) {
   }
 
   for (const statusId of actor?.statuses ?? []) {
-    const status = CONFIG.statusEffects?.[statusId];
+    // Foundry v14+ exposes this config as an ID-keyed object; v13 used an
+    // array. Support both shapes so system status icons remain visible.
+    const status = CONFIG.statusEffects?.[statusId]
+      ?? CONFIG.statusEffects?.find?.(effect => effect?.id === statusId)
+      ?? null;
     const img = status?.img ?? status?.icon;
     if (!img || seenImages.has(img)) continue;
     const label = status.name ?? status.label ?? statusId;
@@ -1166,13 +1221,13 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
   }
 
   if (key === "hidden") {
-    if (combatant && tracker?._onToggleHidden) {
+    if (combatant && typeof tracker?.patToggleHidden === "function") {
       // Align a stale mirror flag with the Action Scene state, then delegate
       // to the same override used by the Foundry-native tracker button.
       if (Boolean(combatant.hidden) !== current.hidden) {
         await combatant.update({ hidden: current.hidden });
       }
-      await tracker._onToggleHidden(combatant);
+      await tracker.patToggleHidden(combatant);
     }
 
     const tokenDocuments = participantTokenDocuments(uuid, actor);
@@ -1192,8 +1247,8 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
       if (Boolean(combatant.defeated) !== current.defeated) {
         await combatant.update({ defeated: current.defeated });
       }
-      if (typeof tracker?._onToggleDefeatedStatus === "function") {
-        await tracker._onToggleDefeatedStatus(combatant);
+      if (typeof tracker?.patToggleDefeatedStatus === "function") {
+        await tracker.patToggleDefeatedStatus(combatant);
       } else {
         await combatant.update({ defeated: nextValue });
         await (combatant.actor ?? actor)?.toggleStatusEffect?.(defeatedStatusId(), {
@@ -1466,14 +1521,31 @@ function canViewStealthHideout(actor) {
 const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
 /**
- * Token overlays must follow the same per-user visibility rules as the Token
- * itself. Token#isVisible includes both the Hidden flag and current vision/LOS.
- * The GM keeps access to overlays even when a Token is hidden or outside view.
+ * Token overlays and Tracker data follow Token#isVisible for every user,
+ * including the GM's controlled-Token perspective. The GM sees everything
+ * again when no Token is controlled, matching Foundry's normal behavior.
  */
+function tokenDocumentOrPlaceableVisibleToCurrentUser(tokenOrDocument) {
+  if (!tokenOrDocument) return false;
+
+  const isPlaceable = Boolean(tokenOrDocument.document);
+  const document = isPlaceable ? tokenOrDocument.document : tokenOrDocument;
+  const placeable = isPlaceable ? tokenOrDocument : document?.object;
+  return Boolean(!document?.hidden && placeable?.isVisible);
+}
+
+function participantTokenDocumentsVisibleToCurrentUser(tokenDocuments = []) {
+  return (tokenDocuments ?? []).some(tokenDocument =>
+    tokenDocumentOrPlaceableVisibleToCurrentUser(tokenDocument)
+  );
+}
+
+function combatantTokenVisibleToCurrentUser(combatant) {
+  return tokenDocumentOrPlaceableVisibleToCurrentUser(combatant?.token);
+}
+
 function isTokenOverlayVisibleToCurrentUser(token) {
-  if (!token) return false;
-  if (game.user?.isGM) return true;
-  return Boolean(token.isVisible);
+  return tokenDocumentOrPlaceableVisibleToCurrentUser(token);
 }
 
 function primaryTrackerCombat(tracker = ui?.combat) {
@@ -1539,7 +1611,7 @@ function renderPursuitTokenOverlay(token, actor, combat, scene = null) {
   const state = actor.system?.estado?.perseguicao ?? {};
   const breath = Math.max(0, Math.floor(Number(state.folego) || 0));
   const advances = Math.max(0, Math.floor(Number(state.avanco) || 0));
-  const roundRequirement = pursuitRoundRequirement(combat);
+  const roundRequirement = pursuitEncounterRoundRequirement(combat, scene);
   const showAlert = Boolean(game.user?.isGM && roundRequirement > 0 && advances < roundRequirement);
   if (!breath && !showAlert) return;
 
@@ -2123,14 +2195,14 @@ function sortStealthRows(rows) {
 function stealthParticipantRow({
   actor, uuid, combatantId = "", img = "", isHidden = false, isDefeated = false,
   isActed = false, phaseKey = "aliados", waiting = false, order = 0, threshold = 0,
-  started = true
+  tokenDataVisible = false, started = true
 }) {
   if (!actor) return null;
   const { state, hideout, advances, diceSum } = stealthActorProgress(actor);
   // Native Combatants and Action Scene participants use the same dead-state
   // resolver, including Active Effects added outside this tracker.
   isDefeated = Boolean(isDefeated || actorHasDefeatedStatus(actor));
-  const canViewData = canViewStealthHideout(actor);
+  const canViewData = canViewStealthHideout(actor) && tokenDataVisible;
   const playerColor = stealthPlayerColor(actor);
   const hideoutDice = canViewData ? hideout.map((die, index) => ({
     dado: String(die.dado ?? "d4").toLowerCase(),
@@ -2156,7 +2228,7 @@ function stealthParticipantRow({
     }))
   ];
   const isStealthAlly = actor.type === "personagem" && phaseKey === "aliados" && !waiting;
-  const canRollStealthHideout = Boolean(isStealthAlly && !isDefeated && (game.user?.isGM || actor.isOwner));
+  const canRollStealthHideout = Boolean(canViewData && isStealthAlly && !isDefeated && (game.user?.isGM || actor.isOwner));
   const hasRolledStealthHideout = Boolean(state.testou);
   const isReady = Boolean(started && !isDefeated && threshold && advances >= threshold && !waiting && isStealthAlly);
   return {
@@ -2214,7 +2286,8 @@ function prepareStealthActionSceneContext(scene, combat) {
     const state = getParticipantState(scene, uuid, actor, savedStates, tokenIndex);
     if (!game.user?.isGM && state.hidden) return null;
     const mirrorCombatant = mirrorCombatants.get(uuid);
-    const token = participantTokenDocuments(uuid, actor, tokenIndex).find(document =>
+    const tokenDocuments = participantTokenDocuments(uuid, actor, tokenIndex);
+    const token = tokenDocuments.find(document =>
       document.parent?.id === canvas?.scene?.id
     );
     return stealthParticipantRow({
@@ -2233,6 +2306,7 @@ function prepareStealthActionSceneContext(scene, combat) {
       waiting,
       order: index,
       threshold: stealthHideoutThreshold(scene, null),
+      tokenDataVisible: participantTokenDocumentsVisibleToCurrentUser(tokenDocuments),
       started: Boolean(scene.system.ativa)
     });
   };
@@ -2304,6 +2378,7 @@ function prepareNativeStealthContext(combat) {
       waiting,
       order: index,
       threshold: stealthHideoutThreshold(null, combat),
+      tokenDataVisible: combatantTokenVisibleToCurrentUser(combatant),
       started: Boolean(combat?.started)
     });
   };
@@ -3192,9 +3267,10 @@ async function configureStealthWaitingThreshold(tracker) {
     rejectClose: false
   });
   if (value === null || !Number.isFinite(value) || value < 0) return;
-  if (scene) await scene.setFlag(MODULE_ID, "stealthWaitingThreshold", Math.floor(value));
-  else if (combat) await combat.setFlag(MODULE_ID, "stealthWaitingThreshold", Math.floor(value));
-  if (value > 0) {
+  const threshold = Math.min(99, Math.floor(value));
+  if (scene) await scene.setFlag(MODULE_ID, "stealthWaitingThreshold", threshold);
+  else if (combat) await combat.setFlag(MODULE_ID, "stealthWaitingThreshold", threshold);
+  if (threshold > 0) {
     const layout = scene ? stealthSceneLayout(scene) : stealthNativeLayout(combat);
     const allies = scene ? layout.phases.aliados : layout.phases.aliados;
     const actorUuids = scene
@@ -3205,7 +3281,7 @@ async function configureStealthWaitingThreshold(tracker) {
         }).filter(Boolean);
     for (const uuid of actorUuids) {
       const actor = scene ? resolveActor(uuid, scene) : fromUuidSync(uuid);
-      if (actor && stealthActorProgress(actor).advances >= value) {
+      if (actor && stealthActorProgress(actor).advances >= threshold) {
         await moveStealthActorToWaiting(actor);
       }
     }
@@ -3958,28 +4034,7 @@ async function finalizeIndependentTrackerCombat(combat, tracker = ui?.combat) {
   return true;
 }
 
-const TRACKER_END_COMBAT_BRIDGE = Symbol.for("paranormal-action-tracker.end-combat-runtime-cleanup");
 
-function installTrackerCombatEndCleanup() {
-  const prototype = globalThis.Combat?.prototype;
-  const original = prototype?.endCombat;
-  if (typeof original !== "function" || original[TRACKER_END_COMBAT_BRIDGE]) return;
-
-  const wrapped = async function(...args) {
-    const independentTrackerEncounter = !isMirrorCombat(this) &&
-      trackerPresentationForCombat(this) !== "native";
-    const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
-    const result = await original.apply(this, args);
-    if (independentTrackerEncounter && hadCombatants) {
-      await finalizeIndependentTrackerCombat(this);
-      scheduleTrackerRender(0);
-    }
-    return result;
-  };
-  Object.defineProperty(wrapped, TRACKER_END_COMBAT_BRIDGE, { value: true });
-  Object.defineProperty(wrapped, "original", { value: original });
-  prototype.endCombat = wrapped;
-}
 
 function clearEndedCombatSelection(tracker, combat) {
   if (!combat?.id) return;
@@ -4164,9 +4219,12 @@ function pursuitOrderMode() {
 
 function pursuitEncounterSettings(combat) {
   const stored = combat?.getFlag?.(MODULE_ID, "pursuitSettings") ?? {};
+  const storedTotal = stored.totalAdvances === undefined || stored.totalAdvances === null || stored.totalAdvances === ""
+    ? 25
+    : Number(stored.totalAdvances);
   return {
     duration: Math.max(1, Math.floor(Number(stored.duration) || 4)),
-    totalAdvances: Math.max(0, Math.floor(Number(stored.totalAdvances) || 25)),
+    totalAdvances: Number.isFinite(storedTotal) ? Math.max(0, Math.floor(storedTotal)) : 25,
     roundRequirements: stored.roundRequirements && typeof stored.roundRequirements === "object" ? stored.roundRequirements : {}
   };
 }
@@ -4176,6 +4234,23 @@ function pursuitRoundRequirement(combat, round = combat?.round) {
   return Math.max(0, Math.floor(Number(settings.roundRequirements?.[String(round)]) || 0));
 }
 
+function actionScenePursuitRoundRequirement(scene, round = scene?.system?.rodada) {
+  if (scene?.system?.tipo !== "perseguicao") return 0;
+  const currentRound = Math.max(1, Math.floor(Number(round) || 1));
+  const cuts = Array.isArray(scene.system?.perseguicao?.cortes)
+    ? scene.system.perseguicao.cortes
+    : [];
+  const cut = cuts.find(entry => Number(entry?.rodada) === currentRound);
+  return Math.max(0, Math.floor(Number(cut?.minimo) || 0));
+}
+
+function pursuitEncounterRoundRequirement(combat, scene = null, round = null) {
+  if (scene?.system?.tipo === "perseguicao") {
+    return actionScenePursuitRoundRequirement(scene, round ?? scene.system?.rodada);
+  }
+  return pursuitRoundRequirement(combat, round ?? combat?.round);
+}
+
 function pursuitActedState(combat) {
   const round = Math.max(0, Number(combat?.round) || 0);
   const saved = combat?.getFlag?.(MODULE_ID, "pursuitActed") ?? {};
@@ -4183,15 +4258,34 @@ function pursuitActedState(combat) {
 }
 
 function pursuitCombatantRows(combat) {
-  return nativeCombatantOrder(combat).map(combatant => {
+  const combatants = nativeCombatantOrder(combat);
+  const scene = isMirrorCombat(combat) ? actionSceneForCombat(combat, true) : null;
+  const participantUuids = combatants
+    .map(combatant => combatant.getFlag?.(MODULE_ID, "participantUuid"))
+    .filter(Boolean);
+  // Build one Canvas-token index for the whole mirror, not one canvas scan
+  // per row. Native Combats already provide the exact Combatant Token.
+  const tokenIndex = scene
+    ? participantTokenDocumentIndex(scene, participantUuids)
+    : null;
+  return combatants.map(combatant => {
     const actor = actorForDocument(combatant.token ?? combatant.actor) ?? combatant.actor ?? null;
     if (!actor || !["personagem", "npc"].includes(actor.type)) return null;
     const state = actor.system?.estado?.perseguicao ?? {};
+    const participantUuid = combatant.getFlag?.(MODULE_ID, "participantUuid") ?? null;
+    const tokenDocuments = participantUuid
+      ? tokenIndex
+        ? participantTokenDocuments(participantUuid, actor, tokenIndex)
+        : combatant.token ? [combatant.token] : []
+      : combatant.token ? [combatant.token] : [];
+    const breathVisible = participantTokenDocumentsVisibleToCurrentUser(tokenDocuments);
     const initiativeData = combatant.getFlag?.(MODULE_ID, "pursuitInitiative") ?? {};
     return {
       actor,
       combatant,
       uuid: combatant.id,
+      participantUuid,
+      breathVisible,
       combatantId: combatant.id,
       actorUuid: combatant.token?.uuid ?? actor.uuid ?? "",
       name: combatant.name ?? actor.name ?? "Combatente",
@@ -4403,12 +4497,15 @@ function prepareNativePursuitContext(combat) {
   const activeId = combat?.combatant?.id ?? null;
   const roundRequirement = pursuitRoundRequirement(combat, round);
   const participants = pursuitRowsForMode(combat, mode).map((row, index) => {
-    const breathDice = Array.from({ length: row.breath }, (_value, dieIndex) => ({
-      index: dieIndex,
-      playerColor: row.playerColor
-    }));
+    const breathDice = row.breathVisible
+      ? Array.from({ length: row.breath }, (_value, dieIndex) => ({
+          index: dieIndex,
+          playerColor: row.playerColor
+        }))
+      : [];
     return {
-      uuid: row.combatantId,
+      uuid: row.participantUuid ?? row.combatantId,
+      participantUuid: row.participantUuid,
       actorUuid: row.actorUuid,
       combatantId: row.combatantId,
       name: row.name,
@@ -4419,7 +4516,7 @@ function prepareNativePursuitContext(combat) {
       isCurrent: row.combatantId === activeId,
       advances: row.advances,
       breathDice,
-      breathCount: row.breath,
+      breathCount: row.breathVisible ? row.breath : 0,
       initiativeValue: row.initiativeData && Number.isFinite(Number(row.initiativeData.score))
         ? row.initiativeData.score
         : "—",
@@ -4433,6 +4530,7 @@ function prepareNativePursuitContext(combat) {
       canTogglePursuitActed: Boolean(row.canEdit),
       isBelowRoundRequirement: roundRequirement > 0 && row.advances < roundRequirement,
       canEditPursuit: Boolean(row.canEdit && row.actor.type === "personagem"),
+      canEditPursuitBreath: Boolean(row.canEdit && row.actor.type === "personagem" && row.breathVisible),
       canDrag: Boolean(game.user?.isGM && ["initiative", "narrative"].includes(mode)),
       canControl: Boolean(game.user?.isGM),
       playerColor: row.playerColor,
@@ -4481,6 +4579,71 @@ function prepareNativePursuitContext(combat) {
       ? "Arraste os cards para reorganizar a ordem de ação."
       : ""
   };
+}
+
+function prepareActionScenePursuitContext(scene, combat) {
+  // The Action Scene is authoritative for its round and pursuit parameters.
+  // Its mirror may be inactive by design, so do not derive the started state
+  // or the mission's round requirements from Combat.started/module flags.
+  const fallbackCombat = combat ?? {
+    round: Math.max(1, Number(scene?.system?.rodada) || 1),
+    turns: [],
+    combatants: [],
+    started: false,
+    combatant: null,
+    getFlag: () => null
+  };
+  const context = prepareNativePursuitContext(fallbackCombat);
+  const sceneActed = new Set((scene?.system?.agiram ?? []).map(entry => entry?.ator).filter(Boolean));
+  for (const phase of context.phases ?? []) {
+    for (const participant of phase.participants ?? []) {
+      participant.isActed = sceneActed.has(participant.participantUuid ?? participant.uuid);
+      participant.actedTitle = participant.isActed ? "Desmarcar como já agiu" : "Marcar como já agiu";
+      // The Action Scene owns the acted state. Keep manual changes GM-only;
+      // player actions through OP2 itself write system.agiram via its socket.
+      participant.canTogglePursuitActed = Boolean(game.user?.isGM);
+    }
+  }
+  const params = scene?.system?.perseguicao ?? {};
+  const round = Math.max(1, Math.floor(Number(scene?.system?.rodada) || 1));
+  const duration = Math.max(1, Math.floor(Number(params.rodadas) || 4));
+  const cuts = Array.isArray(params.cortes) ? params.cortes : [];
+  const roundRequirement = actionScenePursuitRoundRequirement(scene, round);
+  const finalCut = [...cuts]
+    .filter(cut => Number.isInteger(Number(cut?.rodada)) && Number(cut.rodada) > 0)
+    .sort((a, b) => Number(a.rodada) - Number(b.rodada)
+      || Number(a.minimo) - Number(b.minimo))
+    .at(-1) ?? null;
+  context.isNativeCombat = false;
+  context.isActionScenePursuit = true;
+  context.isPursuitStarted = Boolean(scene?.system?.ativa);
+  context.isNativeStarted = Boolean(scene?.system?.ativa);
+  context.isCombatStarted = Boolean(scene?.system?.ativa);
+  // The OP2 Action Scene has no native initiative/turn clock. Keep the
+  // configured card order, but use the official Scene advancement control.
+  context.isInitiativePursuit = false;
+  context.isPursuitNarrativeOrAlphabetical =
+    ["narrative", "alphabetical"].includes(context.pursuitOrderMode);
+  context.showsPursuitAdvanceHeader = ["initiative", "advances"].includes(context.pursuitOrderMode);
+  context.showsPursuitActedHeader =
+    ["narrative", "alphabetical"].includes(context.pursuitOrderMode)
+    && Boolean(scene?.system?.ativa);
+  context.sceneName = scene?.name ?? context.sceneName;
+  context.round = round;
+  context.duration = duration;
+  context.remainingRounds = Math.max(0, duration - round + 1);
+  context.roundRequirement = roundRequirement;
+  context.totalAdvances = finalCut
+    ? Math.max(0, Math.floor(Number(finalCut.minimo) || 0))
+    : "—";
+
+  for (const phase of context.phases ?? []) {
+    for (const participant of phase.participants ?? []) {
+      participant.isBelowRoundRequirement =
+        roundRequirement > 0 && participant.advances < roundRequirement;
+    }
+  }
+  return context;
 }
 
 function prepareNativeCombatContext(combat) {
@@ -4893,6 +5056,76 @@ async function navigatePursuitRound(combat, direction = "next") {
   scheduleTrackerRender(0);
 }
 
+async function configureActionScenePursuitDuration(scene) {
+  if (!game.user?.isGM || scene?.type !== "cena-acao" || scene.system?.tipo !== "perseguicao") return;
+  const params = scene.system?.perseguicao ?? {};
+  const current = Math.max(1, Math.floor(Number(params.rodadas) || 4));
+  const value = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Duração da Perseguição" },
+    content: '<div class="form-group"><label>Rodadas<input name="duration" type="number" min="1" step="1" value="' + current + '"></label></div>',
+    ok: { callback: (_event, button) => Math.max(1, Math.floor(Number(button.form.elements.duration.value) || 1)) },
+    rejectClose: false
+  });
+  if (value === null || value === undefined) return;
+  await scene.update({ "system.perseguicao.rodadas": value });
+  scheduleTrackerRender(0);
+}
+
+async function configureActionScenePursuitAdvances(scene) {
+  if (!game.user?.isGM || scene?.type !== "cena-acao" || scene.system?.tipo !== "perseguicao") return;
+  const params = scene.system?.perseguicao ?? {};
+  const firstRound = Math.max(1, Number(scene.system?.rodada) || 1);
+  const duration = Math.max(1, Math.floor(Number(params.rodadas) || 4));
+  const lastRound = Math.max(firstRound, duration);
+  const currentCuts = Array.isArray(params.cortes) ? params.cortes : [];
+  const roundFields = [];
+
+  for (let round = firstRound; round <= lastRound; round += 1) {
+    const requirement = Math.max(
+      0,
+      Math.floor(Number(currentCuts.find(cut => Number(cut?.rodada) === round)?.minimo) || 0)
+    );
+    roundFields.push(
+      '<div class="form-group pat-pursuit-requirement-field">' +
+        '<label>Avanço mínimo ao final da rodada ' + round +
+          '<input name="round_' + round + '" type="number" min="0" step="1" value="' + requirement + '">' +
+        '</label>' +
+      '</div>'
+    );
+  }
+
+  const result = await foundry.applications.api.DialogV2.prompt({
+    window: { title: "Avanço necessário por rodada" },
+    content:
+      '<fieldset class="pat-pursuit-requirements"><legend>Rodadas restantes</legend>' +
+        roundFields.join("") +
+      '</fieldset>',
+    ok: {
+      callback: (_event, button) => {
+        const updatedCuts = currentCuts.filter(cut => {
+          const round = Number(cut?.rodada);
+          return !Number.isInteger(round) || round < firstRound || round > lastRound;
+        });
+        for (let round = firstRound; round <= lastRound; round += 1) {
+          const field = button.form.elements.namedItem("round_" + round);
+          const previous = currentCuts.find(cut => Number(cut?.rodada) === round) ?? {};
+          updatedCuts.push({
+            ...previous,
+            rodada: round,
+            minimo: Math.max(0, Math.floor(Number(field?.value) || 0))
+          });
+        }
+        updatedCuts.sort((a, b) => Number(a.rodada) - Number(b.rodada));
+        return updatedCuts;
+      }
+    },
+    rejectClose: false
+  });
+  if (!Array.isArray(result)) return;
+  await scene.update({ "system.perseguicao.cortes": result });
+  scheduleTrackerRender(0);
+}
+
 async function configurePursuitDuration(combat) {
   if (!game.user?.isGM || !combat) return;
   const settings = pursuitEncounterSettings(combat);
@@ -5072,6 +5305,30 @@ function activePhaseCombatantIds(combat) {
  * it immediately. This reuses the core marker animation, tint, visibility,
  * and token-specific settings.
  */
+const PAT_TOKEN_MARKER_ADAPTER = Symbol.for("paranormal-action-tracker.token-marker-adapter");
+
+function installTokenTurnMarkerAdapter() {
+  const tokenConfig = globalThis.CONFIG?.Token;
+  const BaseToken = tokenConfig?.objectClass;
+  if (typeof BaseToken !== "function") {
+    console.warn(MODULE_ID + " | CONFIG.Token.objectClass indisponível; não foi possível instalar o adaptador de marcador.");
+    return false;
+  }
+  if (BaseToken[PAT_TOKEN_MARKER_ADAPTER]) return true;
+
+  class ParanormalActionToken extends BaseToken {
+    patRefreshTurnMarker() {
+      if (typeof this._refreshTurnMarker !== "function") return false;
+      this._refreshTurnMarker();
+      return true;
+    }
+  }
+
+  Object.defineProperty(ParanormalActionToken, PAT_TOKEN_MARKER_ADAPTER, { value: true });
+  tokenConfig.objectClass = ParanormalActionToken;
+  return true;
+}
+
 function isStableCanvasTokenForVisualRefresh(token, sceneId) {
   const document = token?.document;
   const mesh = token?.mesh;
@@ -5190,7 +5447,7 @@ function isReadyCanvasTokenForMarker(token, sceneId = canvas?.scene?.id) {
     document.parent?.id === sceneId &&
     mesh &&
     !mesh.destroyed &&
-    typeof token._refreshTurnMarker === "function"
+    typeof token.patRefreshTurnMarker === "function"
   );
 }
 
@@ -5292,7 +5549,7 @@ function refreshActivePhaseTurnMarkers(combat = null) {
           enumerable: false,
           value: markerCombatant
         });
-        token._refreshTurnMarker?.();
+        token.patRefreshTurnMarker?.();
       } catch (error) {
         console.warn(MODULE_ID + " | não foi possível atualizar o marcador de fase do token.", {
           tokenId: token.document?.id,
@@ -5354,7 +5611,7 @@ function refreshFoundryNativeTurnMarkers(combat = null) {
       const isCurrentCombatantToken = tokenMatchesNativeCombatant(token, currentCombatant);
       if (isCurrentCombatantToken) currentMarkerTokens.add(token);
       if (!fullRefresh && !isCurrentCombatantToken && !previouslyMarkedTokens.has(token)) continue;
-      token._refreshTurnMarker();
+      token.patRefreshTurnMarker();
     }
 
     lastTurnMarkerTokens = currentMarkerTokens;
@@ -5626,7 +5883,12 @@ function parsePayload(event) {
 }
 
 export function registerTracker() {
-  installTrackerCombatEndCleanup();
+  installTokenTurnMarkerAdapter();
+  registerCombatEndHandler(async (combat, { hadCombatants } = {}) => {
+    if (!hadCombatants || !combat || isMirrorCombat(combat)) return;
+    await finalizeIndependentTrackerCombat(combat);
+    scheduleTrackerRender(0);
+  });
   const NativeTracker = CONFIG.ui?.combat;
   if (!NativeTracker) {
     console.error(MODULE_ID + " | CONFIG.ui.combat indisponível; tracker original mantido.");
@@ -5670,7 +5932,7 @@ export function registerTracker() {
   // every encounter for the GM, so temporarily expose the selected document to
   // the native cycle handler when it is outside that scene-filtered collection.
   async function selectCombatThroughNativeCycle(tracker, event, target, combat) {
-    if (!tracker || !combat || typeof tracker._onCombatCycle !== "function") {
+    if (!tracker || !combat || typeof tracker.patCycleCombat !== "function") {
       throw new Error("O seletor nativo de combates do Foundry não está disponível.");
     }
 
@@ -5694,7 +5956,7 @@ export function registerTracker() {
       const currentlyViewed = viewedCombatFor(tracker);
       if (currentlyViewed?.id === combat.id) return currentlyViewed;
 
-      const result = await tracker._onCombatCycle(event, target);
+      const result = await tracker.patCycleCombat(event, target);
       const viewed = result?.id === combat.id ? result : viewedCombatFor(tracker);
       if (viewed?.id !== combat.id) {
         throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
@@ -5725,7 +5987,9 @@ export function registerTracker() {
     // Preserve the active system Scene fallback only when no Combat is currently
     // selected. An explicitly displayed native or mirrored Combat always wins.
     if (!selectedCandidate) {
-      const scene = activeScene() ?? (mode === "stealth" ? activeStealthScene() : null);
+      const scene = activeScene()
+        ?? (mode === "stealth" ? activeStealthScene() : null)
+        ?? (mode === "pursuit" ? activePursuitScene() : null);
       if (scene) {
         if (mode === "op2") await importNativeParticipantStates(scene);
         targetCombat = await syncCombatMirror();
@@ -5767,7 +6031,7 @@ export function registerTracker() {
       if (currentlyViewed?.id !== targetCombat.id) {
         const op2Tab = [...(tracker.element?.querySelectorAll(".pat-combat-tab[data-combat-id]") ?? [])]
           .find(button => button.dataset.combatId === targetCombat.id);
-        if (!op2Tab || typeof tracker._onCombatCycle !== "function") {
+        if (!op2Tab || typeof tracker.patCycleCombat !== "function") {
           throw new Error("A aba OP2 do Combat selecionado não foi encontrada para retornar ao tracker padrão.");
         }
 
@@ -5892,7 +6156,9 @@ export function registerTracker() {
       return;
     }
     try {
-      const menu = new ContextMenu(
+      const menu = createStyledContextMenu(
+        ContextMenu,
+        "pat-tracker-mode-menu",
         document.body,
         ".pat-tracker-switch-trigger",
         trackerModeMenuOptions(tracker, selectedCombat),
@@ -5900,14 +6166,12 @@ export function registerTracker() {
           fixed: true,
           relative: "target",
           closeOnSelect: true,
-          jQuery: false,
           onClose: () => {
             if (tracker._patTrackerModeMenu === menu) tracker._patTrackerModeMenu = null;
             removeTrackerModeMenuDismissListeners(tracker);
           }
         }
       );
-      addContextMenuClass(menu, "pat-tracker-mode-menu");
       tracker._patTrackerModeMenu = menu;
       await menu.render(trigger);
       installTrackerModeMenuDismissListeners(tracker, trigger, menu);
@@ -5971,7 +6235,10 @@ export function registerTracker() {
       const selectedMirrorCombat = viewed && isMirrorCombat(viewed) ? viewed : null;
       const scene = selectedNativeCombat
         ? null
-        : actionSceneForCombat(selectedMirrorCombat, true) ?? activeScene() ?? activeStealthScene();
+        : actionSceneForCombat(selectedMirrorCombat, true)
+          ?? activeScene()
+          ?? activeStealthScene()
+          ?? activePursuitScene();
       const nativeCombat = selectedNativeCombat
         ?? (!scene ? nativeCombatForTracker(this) : null);
       const mirror = !nativeCombat
@@ -6004,7 +6271,9 @@ export function registerTracker() {
       } else if (scene) {
         context = scene.system?.tipo === "furtividade"
           ? prepareStealthActionSceneContext(scene, mirror)
-          : prepareContext(scene, mirror);
+          : scene.system?.tipo === "perseguicao"
+            ? prepareActionScenePursuitContext(scene, mirror)
+            : prepareContext(scene, mirror);
         this._patDisplayedCombat = mirror;
         context.combatTabs = combatsForTracker(this).map((entry, index) => ({
           id: entry.id,
@@ -6013,7 +6282,7 @@ export function registerTracker() {
           title: (isMirrorCombat(entry) ? "OP2 · " : "Foundry · ") + (entry.name ?? ("Combate " + (index + 1))),
           mode: trackerPresentationForCombat(entry),
           presentation: trackerPresentationForCombat(entry),
-          isOP2: trackerPresentationForCombat(entry) === "op2"
+          isOP2: ["op2", "stealth", "pursuit"].includes(trackerPresentationForCombat(entry))
         }));
       } else {
         context = prepareContext(null, null);
@@ -6051,6 +6320,28 @@ export function registerTracker() {
       const combat = await super._onCombatCycle(event, target);
       this._patDisplayedCombat = combat ?? viewedCombatFor(this);
       return combat;
+    }
+
+    // Public module adapters keep Foundry's protected handlers inside the
+    // CombatTracker subclass, as required by Foundry's extension contract.
+    patCycleCombat(event, target) {
+      return this._onCombatCycle(event, target);
+    }
+
+    patPingCombatant(combatant) {
+      return this._onPingCombatant?.(combatant);
+    }
+
+    patPanToCombatant(combatant) {
+      return this._onPanToCombatant?.(combatant);
+    }
+
+    patToggleHidden(combatant) {
+      return this._onToggleHidden(combatant);
+    }
+
+    patToggleDefeatedStatus(combatant) {
+      return this._onToggleDefeatedStatus(combatant);
     }
 
     async _onToggleHidden(combatant) {
@@ -6104,7 +6395,9 @@ export function registerTracker() {
       // Keep the module hook while using a fixed, cursor-anchored menu. This
       // prevents the sidebar's narrow/scrolling container from clipping it.
       const menuItems = this._getPATCombatantContextOptions();
-      const menu = new ContextMenu(
+      const menu = createStyledContextMenu(
+        ContextMenu,
+        "pat-combatant-context-menu",
         this.element,
         ".pat-combatant",
         menuItems,
@@ -6113,11 +6406,8 @@ export function registerTracker() {
           fixed: true,
           relative: "cursor",
           closeOnSelect: true,
-          jQuery: false,
         }
       );
-
-      addContextMenuClass(menu, "pat-combatant-context-menu");
       const renderMenu = menu.render.bind(menu);
       menu.render = async (target, renderOptions = {}) => {
         closeParticipantContextMenu(this);
@@ -6774,18 +7064,30 @@ export function registerTracker() {
         event.stopImmediatePropagation();
 
         const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
-        if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
+        const pursuitScene = pursuitCombat && isMirrorCombat(pursuitCombat)
+          ? actionSceneForCombat(pursuitCombat, true)
+          : (!pursuitCombat ? activePursuitScene() : null);
         const combatantId = button.dataset.combatantId;
-        const combatant = pursuitCombat.combatants?.get?.(combatantId)
-          ?? [...(pursuitCombat.combatants ?? [])].find(entry => entry.id === combatantId);
+        const combatant = pursuitCombat?.combatants?.get?.(combatantId)
+          ?? [...(pursuitCombat?.combatants ?? [])].find(entry => entry.id === combatantId);
         const participantActor = actorForDocument(combatant?.token ?? combatant?.actor) ?? combatant?.actor ?? null;
+        const participantUuid = button.dataset.participantUuid
+          ?? combatant?.getFlag?.(MODULE_ID, "participantUuid")
+          ?? null;
         try {
-          if (game.user?.isGM) await togglePursuitActed(pursuitCombat, combatantId);
-          else await submitPlayerPursuitActedRequest(pursuitCombat, combatantId, participantActor, button);
+          if (pursuitScene?.system?.tipo === "perseguicao") {
+            if (game.user?.isGM && participantUuid) await toggleActed(pursuitScene, participantUuid);
+          } else {
+            if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
+            if (game.user?.isGM) await togglePursuitActed(pursuitCombat, combatantId);
+            else await submitPlayerPursuitActedRequest(pursuitCombat, combatantId, participantActor, button);
+          }
         } catch (error) {
           console.error(MODULE_ID + " | não foi possível atualizar Já agiu na Perseguição.", {
-            combatId: pursuitCombat.id,
+            combatId: pursuitCombat?.id ?? null,
+            sceneUuid: pursuitScene?.uuid ?? null,
             combatantId,
+            participantUuid,
             error
           });
           ui.notifications.error("Não foi possível atualizar Já agiu.");
@@ -6908,13 +7210,31 @@ export function registerTracker() {
              "edit-pursuit-advance", "edit-pursuit-initiative",
              "roll-pursuit-advance", "roll-pursuit-initiative"].includes(action)) {
           const pursuitCombat = this._patDisplayedCombat ?? viewedCombatFor(this);
-          if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") return;
+          const linkedPursuitScene = pursuitCombat && isMirrorCombat(pursuitCombat)
+            ? actionSceneForCombat(pursuitCombat, true)
+            : null;
+          const pursuitScene = linkedPursuitScene
+            ?? (!pursuitCombat ? activePursuitScene() : null);
+          const isActionScenePursuit = pursuitScene?.system?.tipo === "perseguicao";
+          if (isActionScenePursuit) {
+            if (!pursuitScene.system?.ativa) return;
+          } else if (!pursuitCombat || trackerPresentationForCombat(pursuitCombat) !== "pursuit") {
+            return;
+          }
           if (action === "configure-pursuit-duration") {
-            await configurePursuitDuration(pursuitCombat);
+            if (linkedPursuitScene?.system?.tipo === "perseguicao") {
+              await configureActionScenePursuitDuration(linkedPursuitScene);
+            } else {
+              await configurePursuitDuration(pursuitCombat);
+            }
             return;
           }
           if (action === "configure-pursuit-advances") {
-            await configurePursuitAdvances(pursuitCombat);
+            if (linkedPursuitScene?.system?.tipo === "perseguicao") {
+              await configureActionScenePursuitAdvances(linkedPursuitScene);
+            } else {
+              await configurePursuitAdvances(pursuitCombat);
+            }
             return;
           }
           if (action === "roll-pursuit-players") {
@@ -6926,25 +7246,35 @@ export function registerTracker() {
             return;
           }
           if (action === "pursuit-previous-round") {
-            await navigatePursuitRound(pursuitCombat, "previous");
+            if (!isActionScenePursuit) await navigatePursuitRound(pursuitCombat, "previous");
             return;
           }
           if (action === "pursuit-next-round") {
-            await navigatePursuitRound(pursuitCombat, "next");
+            if (isActionScenePursuit) {
+              if (game.user?.isGM && typeof game.op2?.avancarCena === "function") {
+                await game.op2.avancarCena(pursuitScene);
+              } else if (game.user?.isGM) {
+                ui.notifications.error("O avanço oficial da Cena de Ação OP2 não está disponível.");
+              }
+            } else {
+              await navigatePursuitRound(pursuitCombat, "next");
+            }
             return;
           }
           if (action === "pursuit-previous-turn") {
+            if (isActionScenePursuit) return;
             if (game.user?.isGM) await navigatePursuitTurn(pursuitCombat, "previous");
             else await submitPlayerPursuitTurnRequest(pursuitCombat, "previous", button);
             return;
           }
           if (action === "pursuit-next-turn" || action === "pursuit-end-turn") {
+            if (isActionScenePursuit) return;
             if (game.user?.isGM) await navigatePursuitTurn(pursuitCombat, "next");
             else await submitPlayerPursuitTurnRequest(pursuitCombat, "next", button);
             return;
           }
           if (action === "pursuit-end-combat") {
-            if (game.user?.isGM) await endSelectedEncounter(this, pursuitCombat, null);
+            if (game.user?.isGM) await endSelectedEncounter(this, pursuitCombat, pursuitScene);
             return;
           }
 
@@ -6962,7 +7292,7 @@ export function registerTracker() {
             return;
           }
           if (action === "roll-pursuit-advance") {
-            await performPursuitAdvance(actor, pursuitCombat);
+            await performPursuitAdvance(actor, pursuitCombat, pursuitScene);
             return;
           }
           if (action === "edit-pursuit-initiative") {
@@ -7096,7 +7426,9 @@ export function registerTracker() {
             return;
           }
           try {
-            const menu = new ContextMenu(
+            const menu = createStyledContextMenu(
+              ContextMenu,
+              "pat-combat-header-menu",
               document.body,
               ".pat-combat-menu-trigger",
               this._getCombatContextOptions(),
@@ -7104,7 +7436,6 @@ export function registerTracker() {
                 fixed: true,
                 relative: "target",
                 closeOnSelect: true,
-                jQuery: false,
                 onClose: () => {
                   if (this._patCombatHeaderMenu === menu) {
                     this._patCombatHeaderMenu = null;
@@ -7113,7 +7444,6 @@ export function registerTracker() {
                 }
               }
             );
-            addContextMenuClass(menu, "pat-combat-header-menu");
             this._patCombatHeaderMenu = menu;
             await menu.render(button);
             installCombatHeaderMenuDismissListeners(this, button, menu);
@@ -7678,6 +8008,9 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
     `flags.${MODULE_ID}.stealthTrackerLayout`, `flags.${MODULE_ID}.stealthWaitingThreshold`
   ];
   Hooks.on("updateActor", (actor, changes, options, userId) => {
+    if (hasAnyChange(changes, ["prototypeToken.texture", "prototypeToken.randomImg"])) {
+      invalidateActorTokenPortraitCache(actor);
+    }
     const playerFinishTurnPath = "flags." + MODULE_ID + "." + PLAYER_FINISH_TURN_REQUEST_FLAG;
     if (hasAnyChange(changes, [playerFinishTurnPath])) {
       scheduleTrackerRender(0);
@@ -7853,8 +8186,15 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
   });
   // Vision and fog-of-war changes can make an otherwise unchanged Token
   // enter or leave the current user's view. Keep its overlay in sync as well.
-  Hooks.on("visibilityRefresh", () => refreshStealthTokenOverlayVisibility());
-  Hooks.on("sightRefresh", () => refreshStealthTokenOverlayVisibility());
+  const handleTokenVisibilityRefresh = () => {
+    refreshStealthTokenOverlayVisibility();
+    scheduleTrackerRender(0);
+  };
+  Hooks.on("visibilityRefresh", handleTokenVisibilityRefresh);
+  Hooks.on("sightRefresh", handleTokenVisibilityRefresh);
+  // A GM's Token.isVisible perspective changes when they control/deselect a
+  // Token. Refresh both overlays and card data immediately on that transition.
+  Hooks.on("controlToken", handleTokenVisibilityRefresh);
   Hooks.on("destroyToken", token => {
     lastTurnMarkerTokens.delete(token);
     removeStealthTokenOverlay(token);
@@ -7883,6 +8223,7 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
       key === `${ACTOR_TOKEN_PORTRAITS_ID}.wildcardTokenMode`
     ) {
       ACTOR_TOKEN_PORTRAITS_RANDOM_CACHE.clear();
+      ACTOR_TOKEN_PORTRAITS_IMAGES_CACHE.clear();
       combatForPartsRender = null;
       refreshStealthTokenOverlays();
       scheduleTrackerRender(0);

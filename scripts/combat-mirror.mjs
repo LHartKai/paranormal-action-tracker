@@ -4,20 +4,17 @@ import {
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
 const ACTIVE_SCENE_TYPES = new Set();
-const MIRROR_ROUND_BRIDGE_BYPASS = new WeakSet();
 // A native Next Round advances OP2 first; suppress sync-pass reconciliation until
 // Foundry's own round method has completed, or the mirror would advance twice.
 const NATIVE_ROUND_ADVANCE_PENDING = new WeakSet();
 const MAX_MIRROR_ROUND_RECONCILIATION_STEPS = 20;
 const OP2_ADVANCE_BRIDGE = Symbol.for("paranormal-action-tracker.op2-advance-bridge");
 const OP2_START_BRIDGE = Symbol.for("paranormal-action-tracker.op2-start-bridge");
-const COMBAT_NEXT_ROUND_BRIDGE = Symbol.for("paranormal-action-tracker.combat-next-round-bridge");
-const COMBAT_PREVIOUS_ROUND_BRIDGE = Symbol.for("paranormal-action-tracker.combat-previous-round-bridge");
 
 let originalOp2Advance = null;
 let originalOp2Start = null;
-let originalCombatNextRound = null;
-let originalCombatPreviousRound = null;
+let nativeCombatNextRound = null;
+let nativeCombatPreviousRound = null;
 
 export function registerActionSceneLifecycle(type, adapter = {}) {
   if (typeof type !== "string" || !type.trim()) {
@@ -43,57 +40,148 @@ let syncPromise = null;
 let pending = false;
 const intentionalMirrorDeletes = new WeakSet();
 
-const MIRROR_TURN_EVENT_GUARD = Symbol.for("paranormal-action-tracker.mirror-turn-event-guard");
-const MIRROR_END_TURN_GUARD = Symbol.for("paranormal-action-tracker.mirror-end-turn-guard");
-const MIRROR_START_TURN_GUARD = Symbol.for("paranormal-action-tracker.mirror-start-turn-guard");
+const MIRROR_COMBAT_DOCUMENT_CLASS = Symbol.for("paranormal-action-tracker.combat-document-class");
+const combatEndHandlers = new Set();
 
-function installMirrorTurnEventGuard() {
-  const prototype = globalThis.Combat?.prototype;
-  const original = prototype?._manageTurnEvents;
-  if (typeof original !== "function") {
-    console.warn(MODULE_ID + " | Combat._manageTurnEvents indisponível; não foi possível isolar o ciclo de eventos do espelho OP2.");
+/**
+ * Register module-owned work that must run after Foundry accepts End Combat.
+ * Handlers execute from the configured Combat document subclass, after the
+ * native operation has updated its Combatants.
+ */
+export function registerCombatEndHandler(handler) {
+  if (typeof handler !== "function") {
+    throw new TypeError("O handler de encerramento do Combat precisa ser uma função.");
+  }
+  combatEndHandlers.add(handler);
+  return () => combatEndHandlers.delete(handler);
+}
+
+/**
+ * Extend the configured Combat document class instead of replacing protected
+ * lifecycle methods on the global Combat prototype. Foundry explicitly
+ * supports document subclassing, and protected methods are accessed only
+ * inside this subclass.
+ */
+function installCombatDocumentClass() {
+  const combatConfig = globalThis.CONFIG?.Combat;
+  const BaseCombat = combatConfig?.documentClass ?? globalThis.Combat;
+  if (!combatConfig || typeof BaseCombat !== "function") {
+    console.warn(MODULE_ID + " | CONFIG.Combat.documentClass indisponível; não foi possível instalar a integração do Combat.");
+    return false;
+  }
+  if (BaseCombat[MIRROR_COMBAT_DOCUMENT_CLASS]) return true;
+
+  // endCombat is a public document method. Protected turn callbacks are
+  // deliberately not inspected here; their availability is checked only from
+  // inside the subclass, where Foundry permits access to them.
+  if (typeof BaseCombat.prototype?.endCombat !== "function") {
+    console.warn(MODULE_ID + " | a classe configurada de Combat não expõe End Combat.");
     return false;
   }
 
-  // Foundry's lifecycle manager also invokes turn hooks during round changes.
-  // Explicitly suppress those two hooks on mirrors while retaining round hooks.
-  for (const [method, marker] of [
-    ["_onEndTurn", MIRROR_END_TURN_GUARD],
-    ["_onStartTurn", MIRROR_START_TURN_GUARD]
-  ]) {
-    const originalTurnMethod = prototype[method];
-    if (typeof originalTurnMethod !== "function" || originalTurnMethod[marker]) continue;
-    const guardedTurnMethod = function (...args) {
+  // Capture the inherited public round methods once. The subclass overrides
+  // them below; synchronization can call these native implementations directly
+  // without mutating Combat.prototype for every document in the world.
+  nativeCombatNextRound = BaseCombat.prototype.nextRound ?? null;
+  nativeCombatPreviousRound = BaseCombat.prototype.previousRound ?? null;
+
+  class ParanormalActionCombat extends BaseCombat {
+    async nextRound(...args) {
+      const scene = actionSceneForMirror(this);
+      if (!scene?.system?.ativa) return super.nextRound(...args);
+      if (!game.user?.isGM) {
+        throw new Error("Somente o Mestre pode avançar a rodada da Cena de Ação OP2.");
+      }
+
+      NATIVE_ROUND_ADVANCE_PENDING.add(scene);
+      try {
+        // Resolve every OP2 phase and end-of-round rule before the native clock.
+        await advanceOp2SceneToNextRound(scene);
+        await syncCombatMirror();
+        return await runNativeMirrorRound(this, super.nextRound, args);
+      } finally {
+        NATIVE_ROUND_ADVANCE_PENDING.delete(scene);
+      }
+    }
+
+    async previousRound(...args) {
+      const scene = actionSceneForMirror(this);
+      if (!scene?.system?.ativa) return super.previousRound(...args);
+      if (!game.user?.isGM) {
+        throw new Error("Somente o Mestre pode recuar a rodada da Cena de Ação OP2.");
+      }
+
+      const result = await runNativeMirrorRound(this, super.previousRound, args);
+      await synchronizeSceneAfterNativeRewind(scene, this);
+      return result;
+    }
+
+    async _onEndTurn(combatant, context) {
       const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
-      if (source === "action-scene-mirror") return Promise.resolve();
-      return originalTurnMethod.apply(this, args);
-    };
-    Object.defineProperty(guardedTurnMethod, marker, { value: true });
-    Object.defineProperty(guardedTurnMethod, "original", { value: originalTurnMethod });
-    prototype[method] = guardedTurnMethod;
+      if (source === "action-scene-mirror") return;
+      if (typeof super._onEndTurn === "function") {
+        return super._onEndTurn(combatant, context);
+      }
+    }
+
+    async _onStartTurn(combatant, context) {
+      const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
+      if (source === "action-scene-mirror") return;
+      if (typeof super._onStartTurn === "function") {
+        return super._onStartTurn(combatant, context);
+      }
+    }
+
+    async endCombat(...args) {
+      const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
+      const sceneUuid = source === "action-scene-mirror"
+        ? this.getFlag?.(MODULE_ID, "sourceSceneUuid") ?? this.flags?.[MODULE_ID]?.sourceSceneUuid
+        : null;
+      const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
+      const result = await super.endCombat(...args);
+      const isEmpty = (this.combatants?.size ?? [...(this.combatants ?? [])].length) === 0;
+
+      // Preserve the existing independent-tracker cleanup order, while
+      // ensuring a cleanup failure does not prevent mirror finalization.
+      for (const handler of combatEndHandlers) {
+        try {
+          await handler(this, { hadCombatants, isEmpty, result });
+        } catch (error) {
+          console.error(MODULE_ID + " | falha em um handler de encerramento do Combat.", error);
+        }
+      }
+
+      // Foundry may retain an ended Combat document after clearing its roster.
+      // Persist an explicit ended marker; a cancelled confirmation leaves its
+      // Combatants untouched.
+      if (
+        game.user?.isGM &&
+        hadCombatants &&
+        isEmpty &&
+        game.combats?.get?.(this.id) === this &&
+        typeof this.setFlag === "function"
+      ) {
+        await this.setFlag(MODULE_ID, "ended", true);
+      }
+
+      // Close only the Action Scene linked to this mirror, never other Combats.
+      if (sceneUuid && hadCombatants && isEmpty) {
+        let scene = null;
+        try { scene = fromUuidSync(sceneUuid); }
+        catch (error) {
+          console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação após End Combat nativo.", error);
+        }
+        if (scene) await closeLinkedActionScene(scene);
+      }
+      return result;
+    }
   }
 
-  if (original[MIRROR_TURN_EVENT_GUARD]) return true;
-  const guarded = function (...args) {
-    const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
-    // OP2 resolves actions simultaneously by phase, not by native Combat turns.
-    // Let Foundry process round events only when the native round actually
-    // changed. The dedicated wrappers above suppress individual turn events.
-    const previousRound = Number(this.previous?.round);
-    const currentRound = Number(this.round);
-    const roundChanged = Number.isFinite(previousRound)
-      && Number.isFinite(currentRound)
-      && previousRound !== currentRound;
-    if (source === "action-scene-mirror" && !roundChanged) return Promise.resolve();
-    return original.apply(this, args);
-  };
-  Object.defineProperty(guarded, MIRROR_TURN_EVENT_GUARD, { value: true });
-  Object.defineProperty(guarded, "original", { value: original });
-  prototype._manageTurnEvents = guarded;
-  console.info(MODULE_ID + " | eventos de rodada nativos preservados e eventos de turno isolados no Combat espelhado OP2.");
+  Object.defineProperty(ParanormalActionCombat, MIRROR_COMBAT_DOCUMENT_CLASS, { value: true });
+  combatConfig.documentClass = ParanormalActionCombat;
+  console.info(MODULE_ID + " | integração de turnos e End Combat instalada por subclassificação do documento Combat.");
   return true;
 }
-
 
 const endingActionScenes = new WeakMap();
 
@@ -144,11 +232,11 @@ function combatantDataFor(scene, uuid, actor, round, placedTokenByActor = new Ma
     uuid
   );
   const data = {
-    name: actor?.name ?? "Participante",
+    name: tokenDocument?.name ?? actor?.name ?? "Participante",
     img: tokenTexture,
     texture: { src: tokenTexture },
     initiative: 0,
-    hidden: participantState.hidden ?? Boolean(token?.hidden),
+    hidden: participantState.hidden ?? Boolean(tokenDocument?.hidden),
     defeated: participantState.defeated ?? Boolean(
       actor?.statuses?.has?.(CONFIG.specialStatusEffects?.DEFEATED ?? "dead")
     ),
@@ -240,59 +328,6 @@ async function closeLinkedActionScene(scene) {
   }
 }
 
-const MIRROR_END_COMBAT_GUARD = Symbol.for("paranormal-action-tracker.mirror-end-combat-scene-sync");
-
-function installMirrorEndCombatSceneSync() {
-  const prototype = globalThis.Combat?.prototype;
-  const original = prototype?.endCombat;
-  if (typeof original !== "function") {
-    console.warn(MODULE_ID + " | Combat.endCombat indisponível; o encerramento da Cena de Ação pelo menu nativo não poderá ser sincronizado.");
-    return false;
-  }
-  if (original[MIRROR_END_COMBAT_GUARD]) return true;
-
-  const wrapped = async function (...args) {
-    const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
-    const sceneUuid = source === "action-scene-mirror"
-      ? this.getFlag?.(MODULE_ID, "sourceSceneUuid") ?? this.flags?.[MODULE_ID]?.sourceSceneUuid
-      : null;
-    const wasActive = Boolean(this.active);
-    const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
-    const result = await original.apply(this, args);
-
-    // Foundry may retain an ended Combat document after clearing its roster.
-    // Persist an explicit ended marker for every Combat type so the Tracker
-    // can skip it; a cancelled confirmation leaves its Combatants untouched.
-    const isEmpty = (this.combatants?.size ?? [...(this.combatants ?? [])].length) === 0;
-    if (
-      game.user?.isGM &&
-      hadCombatants &&
-      isEmpty &&
-      game.combats?.get?.(this.id) === this &&
-      typeof this.setFlag === "function"
-    ) {
-      await this.setFlag(MODULE_ID, "ended", true);
-    }
-
-    // Close only the Action Scene linked to this mirror, never other Combats.
-    if (sceneUuid && hadCombatants && isEmpty) {
-      let scene = null;
-      try { scene = fromUuidSync(sceneUuid); }
-      catch (error) {
-        console.warn(MODULE_ID + " | não foi possível resolver a Cena de Ação após End Combat nativo.", error);
-      }
-      if (scene) await closeLinkedActionScene(scene);
-    }
-    return result;
-  };
-
-  Object.defineProperty(wrapped, MIRROR_END_COMBAT_GUARD, { value: true });
-  Object.defineProperty(wrapped, "original", { value: original });
-  prototype.endCombat = wrapped;
-  console.info(MODULE_ID + " | End Combat nativo sincronizado com a Cena de Ação dos espelhos OP2.");
-  return true;
-}
-
 async function endActionSceneForDeletedMirror(combat) {
   if (!game.user?.isGM || combat?.getFlag?.(MODULE_ID, "source") !== "action-scene-mirror") return;
   if (intentionalMirrorDeletes.has(combat)) {
@@ -314,7 +349,9 @@ async function endActionSceneForDeletedMirror(combat) {
 async function createMirror(scene, participantData) {
   // The native Combat contains only real Action Scene participants. Each
   // participant is an individual turn; phase names are never Combatants.
-  const combat = await Combat.create({
+  const CombatDocument = CONFIG.Combat?.documentClass ?? globalThis.Combat;
+  if (typeof CombatDocument?.create !== "function") throw new Error("A classe de documento Combat não está disponível para criar o espelho.");
+  const combat = await CombatDocument.create({
     name: scene.name + " — OP2",
     type: "base",
     active: false,
@@ -372,12 +409,7 @@ async function runNativeMirrorRound(combat, method, args = []) {
   if (!combat || typeof method !== "function") {
     throw new Error("A API nativa de rodada do Foundry não está disponível.");
   }
-  MIRROR_ROUND_BRIDGE_BYPASS.add(combat);
-  try {
-    return await method.apply(combat, args);
-  } finally {
-    MIRROR_ROUND_BRIDGE_BYPASS.delete(combat);
-  }
+  return method.apply(combat, args);
 }
 
 function currentOp2AdvanceFunction() {
@@ -436,75 +468,13 @@ async function synchronizeSceneAfterNativeRewind(scene, combat) {
   });
 }
 
-function installCombatRoundBridge() {
-  const prototype = globalThis.Combat?.prototype;
-  if (!prototype) return false;
-
-  const nextRound = prototype.nextRound;
-  const previousRound = prototype.previousRound;
-  if (typeof nextRound !== "function" || typeof previousRound !== "function") {
-    console.warn(MODULE_ID + " | API nativa de avanço/recuo de rodada indisponível; integração de Active Effects limitada.");
+function hasNativeCombatRoundApi() {
+  if (typeof nativeCombatNextRound !== "function" || typeof nativeCombatPreviousRound !== "function") {
+    console.warn(MODULE_ID + " | API nativa pública de avanço/recuo de rodada indisponível; integração de Active Effects limitada.");
     return false;
-  }
-  originalCombatNextRound = nextRound[COMBAT_NEXT_ROUND_BRIDGE]?.original ?? nextRound;
-  originalCombatPreviousRound = previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]?.original ?? previousRound;
-  if (nextRound[COMBAT_NEXT_ROUND_BRIDGE] && previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]) return true;
-
-  if (!nextRound[COMBAT_NEXT_ROUND_BRIDGE]) {
-    const wrappedNextRound = async function (...args) {
-      if (MIRROR_ROUND_BRIDGE_BYPASS.has(this)) {
-        return originalCombatNextRound.apply(this, args);
-      }
-      const scene = actionSceneForMirror(this);
-      if (!scene?.system?.ativa) return originalCombatNextRound.apply(this, args);
-      if (!game.user?.isGM) {
-        throw new Error("Somente o Mestre pode avançar a rodada da Cena de Ação OP2.");
-      }
-
-      NATIVE_ROUND_ADVANCE_PENDING.add(scene);
-      try {
-        // Run every OP2 phase and its end-of-round rules before the Foundry clock.
-        await advanceOp2SceneToNextRound(scene);
-        // Flush Scene-update hooks while reconciliation is suppressed. Otherwise
-        // a background sync could finish after this method and advance the mirror
-        // once here and once again in the native Next Round call.
-        await syncCombatMirror();
-        return await runNativeMirrorRound(this, originalCombatNextRound, args);
-      } finally {
-        NATIVE_ROUND_ADVANCE_PENDING.delete(scene);
-      }
-    };
-    Object.defineProperty(wrappedNextRound, COMBAT_NEXT_ROUND_BRIDGE, {
-      value: { original: originalCombatNextRound }
-    });
-    Object.defineProperty(wrappedNextRound, "original", { value: originalCombatNextRound });
-    prototype.nextRound = wrappedNextRound;
-  }
-
-  if (!previousRound[COMBAT_PREVIOUS_ROUND_BRIDGE]) {
-    const wrappedPreviousRound = async function (...args) {
-      if (MIRROR_ROUND_BRIDGE_BYPASS.has(this)) {
-        return originalCombatPreviousRound.apply(this, args);
-      }
-      const scene = actionSceneForMirror(this);
-      if (!scene?.system?.ativa) return originalCombatPreviousRound.apply(this, args);
-      if (!game.user?.isGM) {
-        throw new Error("Somente o Mestre pode recuar a rodada da Cena de Ação OP2.");
-      }
-
-      const result = await runNativeMirrorRound(this, originalCombatPreviousRound, args);
-      await synchronizeSceneAfterNativeRewind(scene, this);
-      return result;
-    };
-    Object.defineProperty(wrappedPreviousRound, COMBAT_PREVIOUS_ROUND_BRIDGE, {
-      value: { original: originalCombatPreviousRound }
-    });
-    Object.defineProperty(wrappedPreviousRound, "original", { value: originalCombatPreviousRound });
-    prototype.previousRound = wrappedPreviousRound;
   }
   return true;
 }
-
 function installOP2RoundBridge() {
   if (typeof game.op2?.avancarCena === "function") {
     const current = game.op2.avancarCena;
@@ -626,7 +596,7 @@ async function synchronizeMirrorRound(scene, combat) {
   }
 
   const direction = Math.sign(difference);
-  const method = direction > 0 ? originalCombatNextRound : originalCombatPreviousRound;
+  const method = direction > 0 ? nativeCombatNextRound : nativeCombatPreviousRound;
   if (typeof method !== "function") {
     throw new Error("A API nativa de avanço/recuo de rodada do Foundry não está disponível para sincronizar o espelho.");
   }
@@ -859,9 +829,54 @@ function hasRelevantSceneChange(changes) {
   });
 }
 
+function hasRelevantActorMirrorChange(changes) {
+  const paths = ["name", "img", "prototypeToken.texture", "prototypeToken.texture.src"];
+  return paths.some(path => {
+    if (!changes || typeof changes !== "object") return false;
+    if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
+    let value = changes;
+    for (const part of path.split(".")) {
+      if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) return false;
+      value = value[part];
+    }
+    return true;
+  });
+}
+
+function hasRelevantTokenMirrorChange(changes) {
+  const paths = ["name", "hidden", "texture", "texture.src"];
+  return paths.some(path => {
+    if (!changes || typeof changes !== "object") return false;
+    if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
+    let value = changes;
+    for (const part of path.split(".")) {
+      if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) return false;
+      value = value[part];
+    }
+    return true;
+  });
+}
+
+function tokenBelongsToActiveActionScene(tokenDocument, scene) {
+  if (!tokenDocument || !scene) return false;
+  const participants = scene.system?.participantes ?? [];
+  if (participants.includes(tokenDocument.uuid)) return true;
+  // Actor UUID participants are bound to a Token on the active Canvas Scene.
+  // Explicit Token UUID participants were handled above and may live elsewhere.
+  if (tokenDocument.parent?.id !== canvas?.scene?.id) return false;
+  const tokenActorUuid = tokenDocument.actor?.uuid;
+  if (!tokenActorUuid) return false;
+  return participants.some(uuid => {
+    let document;
+    try { document = fromUuidSync(uuid); }
+    catch (_) { return false; }
+    if (document?.documentName === "Token") return false;
+    return resolveParticipant(uuid)?.uuid === tokenActorUuid;
+  });
+}
+
 export function registerCombatMirror() {
-  installMirrorTurnEventGuard();
-  installMirrorEndCombatSceneSync();
+  installCombatDocumentClass();
   // Keep one native Combat entry for every active Action Scene, regardless of
   // which tracker view is selected for that Combat. Native CombatTracker then
   // lists OP2 mirrors beside ordinary native encounters.
@@ -869,7 +884,7 @@ export function registerCombatMirror() {
   Hooks.once("ready", async () => {
     // Do not wrap OP2 methods unless Foundry exposes both native round APIs.
     // A partial bridge would let the Scene advance while its native clock stays behind.
-    if (installCombatRoundBridge()) installOP2RoundBridge();
+    if (hasNativeCombatRoundApi()) installOP2RoundBridge();
     await syncCombatMirror();
   });
   // The Canvas Scene may not be ready during the initial ready hook. Re-sync
@@ -878,6 +893,15 @@ export function registerCombatMirror() {
   Hooks.on("canvasReady", () => {
     if (activeActionScene()) void syncCombatMirror();
   });
+  Hooks.on("updateToken", (tokenDocument, changes) => {
+    if (!game.user?.isGM || !hasRelevantTokenMirrorChange(changes)) return;
+    const scene = activeActionScene();
+    if (!tokenBelongsToActiveActionScene(tokenDocument, scene)) return;
+    // Token name/texture changes are represented in the native mirror. Hidden
+    // is copied only when no explicit Tracker participant visibility override
+    // exists, preserving the separate OP2/Tracker visibility control.
+    void syncCombatMirror();
+  });
   Hooks.on("updateActor", (actor, changes) => {
     if (actor?.type === "cena-acao") {
       if (!hasRelevantSceneChange(changes)) return;
@@ -885,16 +909,18 @@ export function registerCombatMirror() {
       return;
     }
 
-    // A downed-state change affects available actions, not turn membership.
-    // Keep the mirrored Combatant synchronized without removing its turn or
-    // completing the round on the character's behalf.
     if (actor?.type !== "personagem") return;
     const downedChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.estado.perseguicao.derrubado")
       || Object.prototype.hasOwnProperty.call(changes?.system?.estado?.perseguicao ?? {}, "derrubado");
-    if (!downedChanged) return;
+    const representedActorChanged = hasRelevantActorMirrorChange(changes);
+    if (!downedChanged && !representedActorChanged) return;
 
     const scene = activeActionScene();
-    if (scene?.system?.tipo !== "perseguicao") return;
+    if (!scene) return;
+    // A downed-state change affects available actions, not turn membership.
+    // Only Pursuit consumes this state; names/portraits are mirrored in all
+    // Action Scene types.
+    if (!representedActorChanged && scene.system?.tipo !== "perseguicao") return;
     const isParticipant = (scene.system.participantes ?? []).some(uuid =>
       resolveParticipant(uuid)?.uuid === actor.uuid
     );

@@ -13,6 +13,7 @@ on:
       - performance-optimizations
       - settings-ui
       - "fix-*"
+      - "maintenance/**"
   pull_request:
     branches:
       - main
@@ -47,6 +48,10 @@ jobs:
           node --check scripts/combat-mirror.mjs
           node --check scripts/participant-states.mjs
           node --check tests/participant-states-smoke.mjs
+          node --check tests/pursuit-order-smoke.mjs
+          node --check tests/combat-compatibility-smoke.mjs
           node --check tests/validate-module.mjs
           node tests/participant-states-smoke.mjs
+          node tests/pursuit-order-smoke.mjs
+          node tests/combat-compatibility-smoke.mjs
           node tests/validate-module.mjs

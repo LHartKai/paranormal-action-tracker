@@ -22,7 +22,7 @@ function compareDice(left = [], right = []) {
 }
 
 function participantName(row) {
-  return String(row?.name ?? row?.actor?.name ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("pt-BR");
+  return String(row?.name ?? row?.actor?.name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 }
 
 function baseAthleticsDice(actor) {

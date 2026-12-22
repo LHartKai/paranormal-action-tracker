@@ -86,10 +86,17 @@
             </div>
           {{/if}}
         {{else}}
-          <div class="pat-round-number">
-            <span>TURNO DE</span>
-            <strong>{{currentTurnLabel}}</strong>
-          </div>
+          {{#if isActionScenePursuit}}
+            <div class="pat-round-number">
+              <span>RODADA</span>
+              <strong>{{round}}</strong>
+            </div>
+          {{else}}
+            <div class="pat-round-number">
+              <span>TURNO DE</span>
+              <strong>{{currentTurnLabel}}</strong>
+            </div>
+          {{/if}}
         {{/if}}
       </div>
     {{else}}
