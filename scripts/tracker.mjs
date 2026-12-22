@@ -5075,7 +5075,7 @@ function scheduleCanvasFrame(callback) {
  * during the initial draw, so this pass deliberately does not request a
  * refreshSize operation through the RenderFlags ticker.
  *
- * Turn markers are refreshed only after the geometry pass has been processed
+ * Turn markers are refreshed only after the position pass has been processed
  * by the renderer. This avoids creating SVG marker textures while token meshes
  * are still settling during a full page reload.
  */
@@ -5121,7 +5121,7 @@ function queueCanvasTokenVisualReconciliation(sceneId = canvas?.scene?.id) {
       });
     }
 
-    // Give Foundry's RenderFlags ticker time to apply the geometry changes
+    // Give Foundry's RenderFlags ticker time to apply the position change
     // before the native turn-marker renderer creates or removes SVG textures.
     scheduleCanvasFrame(() => scheduleCanvasFrame(() => {
       if (!isCurrentCanvas()) {
