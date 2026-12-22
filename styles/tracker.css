@@ -2644,6 +2644,7 @@
   text-align: right;
 }
 .pat-pursuit-pa-slot .pat-pursuit-advance-label { font-size: 0.62rem; }
+.pat-action-scene-pursuit-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .pat-pursuit-gm-controls { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
 
