@@ -74,13 +74,11 @@ function installCombatDocumentClass() {
   }
   if (BaseCombat[MIRROR_COMBAT_DOCUMENT_CLASS]) return true;
 
-  const prototype = BaseCombat.prototype;
-  if (
-    typeof prototype?._onEndTurn !== "function" ||
-    typeof prototype?._onStartTurn !== "function" ||
-    typeof prototype?.endCombat !== "function"
-  ) {
-    console.warn(MODULE_ID + " | a classe configurada de Combat não expõe o ciclo de turno e End Combat esperados.");
+  // endCombat is a public document method. Protected turn callbacks are
+  // deliberately not inspected here; their availability is checked only from
+  // inside the subclass, where Foundry permits access to them.
+  if (typeof BaseCombat.prototype?.endCombat !== "function") {
+    console.warn(MODULE_ID + " | a classe configurada de Combat não expõe End Combat.");
     return false;
   }
 
@@ -88,13 +86,17 @@ function installCombatDocumentClass() {
     async _onEndTurn(combatant, context) {
       const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
       if (source === "action-scene-mirror") return;
-      return super._onEndTurn(combatant, context);
+      if (typeof super._onEndTurn === "function") {
+        return super._onEndTurn(combatant, context);
+      }
     }
 
     async _onStartTurn(combatant, context) {
       const source = this.getFlag?.(MODULE_ID, "source") ?? this.flags?.[MODULE_ID]?.source;
       if (source === "action-scene-mirror") return;
-      return super._onStartTurn(combatant, context);
+      if (typeof super._onStartTurn === "function") {
+        return super._onStartTurn(combatant, context);
+      }
     }
 
     async endCombat(...args) {
