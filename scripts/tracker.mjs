@@ -4537,9 +4537,13 @@ function prepareActionScenePursuitContext(scene, combat) {
   const roundRequirement = Math.max(0, Math.floor(Number(currentCut?.minimo) || 0));
 
   context.isNativeCombat = Boolean(combat);
+  context.isActionScenePursuit = true;
   context.isPursuitStarted = Boolean(scene?.system?.ativa);
   context.isNativeStarted = Boolean(scene?.system?.ativa);
   context.isCombatStarted = Boolean(scene?.system?.ativa);
+  context.showsPursuitActedHeader =
+    ["narrative", "alphabetical"].includes(context.pursuitOrderMode)
+    && Boolean(scene?.system?.ativa);
   context.sceneName = scene?.name ?? context.sceneName;
   context.round = round;
   context.duration = duration;
