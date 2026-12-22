@@ -4192,9 +4192,12 @@ function pursuitOrderMode() {
 
 function pursuitEncounterSettings(combat) {
   const stored = combat?.getFlag?.(MODULE_ID, "pursuitSettings") ?? {};
+  const storedTotal = stored.totalAdvances === undefined || stored.totalAdvances === null || stored.totalAdvances === ""
+    ? 25
+    : Number(stored.totalAdvances);
   return {
     duration: Math.max(1, Math.floor(Number(stored.duration) || 4)),
-    totalAdvances: Math.max(0, Math.floor(Number(stored.totalAdvances) || 25)),
+    totalAdvances: Number.isFinite(storedTotal) ? Math.max(0, Math.floor(storedTotal)) : 25,
     roundRequirements: stored.roundRequirements && typeof stored.roundRequirements === "object" ? stored.roundRequirements : {}
   };
 }
