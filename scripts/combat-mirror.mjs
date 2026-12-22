@@ -236,7 +236,7 @@ function combatantDataFor(scene, uuid, actor, round, placedTokenByActor = new Ma
     img: tokenTexture,
     texture: { src: tokenTexture },
     initiative: 0,
-    hidden: participantState.hidden ?? Boolean(token?.hidden),
+    hidden: participantState.hidden ?? Boolean(tokenDocument?.hidden),
     defeated: participantState.defeated ?? Boolean(
       actor?.statuses?.has?.(CONFIG.specialStatusEffects?.DEFEATED ?? "dead")
     ),
