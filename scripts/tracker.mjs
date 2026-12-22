@@ -1525,10 +1525,30 @@ const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
  * itself. Token#isVisible includes both the Hidden flag and current vision/LOS.
  * The GM keeps access to overlays even when a Token is hidden or outside view.
  */
-function isTokenOverlayVisibleToCurrentUser(token) {
-  if (!token) return false;
+function tokenDocumentOrPlaceableVisibleToCurrentUser(tokenOrDocument) {
+  if (!tokenOrDocument) return false;
   if (game.user?.isGM) return true;
-  return Boolean(token.isVisible);
+
+  const isPlaceable = Boolean(tokenOrDocument.document);
+  const document = isPlaceable ? tokenOrDocument.document : tokenOrDocument;
+  const placeable = isPlaceable ? tokenOrDocument : document?.object;
+  return Boolean(!document?.hidden && placeable?.isVisible);
+}
+
+function participantTokenDocumentsVisibleToCurrentUser(tokenDocuments = []) {
+  if (game.user?.isGM) return true;
+  return (tokenDocuments ?? []).some(tokenDocument =>
+    tokenDocumentOrPlaceableVisibleToCurrentUser(tokenDocument)
+  );
+}
+
+function combatantTokenVisibleToCurrentUser(combatant) {
+  if (game.user?.isGM) return true;
+  return tokenDocumentOrPlaceableVisibleToCurrentUser(combatant?.token);
+}
+
+function isTokenOverlayVisibleToCurrentUser(token) {
+  return tokenDocumentOrPlaceableVisibleToCurrentUser(token);
 }
 
 function primaryTrackerCombat(tracker = ui?.combat) {
@@ -2178,14 +2198,14 @@ function sortStealthRows(rows) {
 function stealthParticipantRow({
   actor, uuid, combatantId = "", img = "", isHidden = false, isDefeated = false,
   isActed = false, phaseKey = "aliados", waiting = false, order = 0, threshold = 0,
-  started = true
+  tokenDataVisible = false, started = true
 }) {
   if (!actor) return null;
   const { state, hideout, advances, diceSum } = stealthActorProgress(actor);
   // Native Combatants and Action Scene participants use the same dead-state
   // resolver, including Active Effects added outside this tracker.
   isDefeated = Boolean(isDefeated || actorHasDefeatedStatus(actor));
-  const canViewData = canViewStealthHideout(actor);
+  const canViewData = canViewStealthHideout(actor) && tokenDataVisible;
   const playerColor = stealthPlayerColor(actor);
   const hideoutDice = canViewData ? hideout.map((die, index) => ({
     dado: String(die.dado ?? "d4").toLowerCase(),
@@ -2211,7 +2231,7 @@ function stealthParticipantRow({
     }))
   ];
   const isStealthAlly = actor.type === "personagem" && phaseKey === "aliados" && !waiting;
-  const canRollStealthHideout = Boolean(isStealthAlly && !isDefeated && (game.user?.isGM || actor.isOwner));
+  const canRollStealthHideout = Boolean(canViewData && isStealthAlly && !isDefeated && (game.user?.isGM || actor.isOwner));
   const hasRolledStealthHideout = Boolean(state.testou);
   const isReady = Boolean(started && !isDefeated && threshold && advances >= threshold && !waiting && isStealthAlly);
   return {
@@ -2269,7 +2289,8 @@ function prepareStealthActionSceneContext(scene, combat) {
     const state = getParticipantState(scene, uuid, actor, savedStates, tokenIndex);
     if (!game.user?.isGM && state.hidden) return null;
     const mirrorCombatant = mirrorCombatants.get(uuid);
-    const token = participantTokenDocuments(uuid, actor, tokenIndex).find(document =>
+    const tokenDocuments = participantTokenDocuments(uuid, actor, tokenIndex);
+    const token = tokenDocuments.find(document =>
       document.parent?.id === canvas?.scene?.id
     );
     return stealthParticipantRow({
@@ -2288,6 +2309,7 @@ function prepareStealthActionSceneContext(scene, combat) {
       waiting,
       order: index,
       threshold: stealthHideoutThreshold(scene, null),
+      tokenDataVisible: participantTokenDocumentsVisibleToCurrentUser(tokenDocuments),
       started: Boolean(scene.system.ativa)
     });
   };
@@ -2359,6 +2381,7 @@ function prepareNativeStealthContext(combat) {
       waiting,
       order: index,
       threshold: stealthHideoutThreshold(null, combat),
+      tokenDataVisible: combatantTokenVisibleToCurrentUser(combatant),
       started: Boolean(combat?.started)
     });
   };
@@ -4242,12 +4265,18 @@ function pursuitCombatantRows(combat) {
     const actor = actorForDocument(combatant.token ?? combatant.actor) ?? combatant.actor ?? null;
     if (!actor || !["personagem", "npc"].includes(actor.type)) return null;
     const state = actor.system?.estado?.perseguicao ?? {};
+    const participantUuid = combatant.getFlag?.(MODULE_ID, "participantUuid") ?? null;
+    const tokenDocuments = participantUuid
+      ? participantTokenDocuments(participantUuid, actor)
+      : combatant.token ? [combatant.token] : [];
+    const breathVisible = participantTokenDocumentsVisibleToCurrentUser(tokenDocuments);
     const initiativeData = combatant.getFlag?.(MODULE_ID, "pursuitInitiative") ?? {};
     return {
       actor,
       combatant,
       uuid: combatant.id,
-      participantUuid: combatant.getFlag?.(MODULE_ID, "participantUuid") ?? null,
+      participantUuid,
+      breathVisible,
       combatantId: combatant.id,
       actorUuid: combatant.token?.uuid ?? actor.uuid ?? "",
       name: combatant.name ?? actor.name ?? "Combatente",
@@ -4459,10 +4488,12 @@ function prepareNativePursuitContext(combat) {
   const activeId = combat?.combatant?.id ?? null;
   const roundRequirement = pursuitRoundRequirement(combat, round);
   const participants = pursuitRowsForMode(combat, mode).map((row, index) => {
-    const breathDice = Array.from({ length: row.breath }, (_value, dieIndex) => ({
-      index: dieIndex,
-      playerColor: row.playerColor
-    }));
+    const breathDice = row.breathVisible
+      ? Array.from({ length: row.breath }, (_value, dieIndex) => ({
+          index: dieIndex,
+          playerColor: row.playerColor
+        }))
+      : [];
     return {
       uuid: row.participantUuid ?? row.combatantId,
       participantUuid: row.participantUuid,
@@ -4476,7 +4507,7 @@ function prepareNativePursuitContext(combat) {
       isCurrent: row.combatantId === activeId,
       advances: row.advances,
       breathDice,
-      breathCount: row.breath,
+      breathCount: row.breathVisible ? row.breath : 0,
       initiativeValue: row.initiativeData && Number.isFinite(Number(row.initiativeData.score))
         ? row.initiativeData.score
         : "—",
@@ -4490,6 +4521,7 @@ function prepareNativePursuitContext(combat) {
       canTogglePursuitActed: Boolean(row.canEdit),
       isBelowRoundRequirement: roundRequirement > 0 && row.advances < roundRequirement,
       canEditPursuit: Boolean(row.canEdit && row.actor.type === "personagem"),
+      canEditPursuitBreath: Boolean(row.canEdit && row.actor.type === "personagem" && row.breathVisible),
       canDrag: Boolean(game.user?.isGM && ["initiative", "narrative"].includes(mode)),
       canControl: Boolean(game.user?.isGM),
       playerColor: row.playerColor,
@@ -8145,8 +8177,12 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
   });
   // Vision and fog-of-war changes can make an otherwise unchanged Token
   // enter or leave the current user's view. Keep its overlay in sync as well.
-  Hooks.on("visibilityRefresh", () => refreshStealthTokenOverlayVisibility());
-  Hooks.on("sightRefresh", () => refreshStealthTokenOverlayVisibility());
+  const handleTokenVisibilityRefresh = () => {
+    refreshStealthTokenOverlayVisibility();
+    scheduleTrackerRender(0);
+  };
+  Hooks.on("visibilityRefresh", handleTokenVisibilityRefresh);
+  Hooks.on("sightRefresh", handleTokenVisibilityRefresh);
   Hooks.on("destroyToken", token => {
     lastTurnMarkerTokens.delete(token);
     removeStealthTokenOverlay(token);
