@@ -1594,7 +1594,7 @@ function renderPursuitTokenOverlay(token, actor, combat, scene = null) {
   const state = actor.system?.estado?.perseguicao ?? {};
   const breath = Math.max(0, Math.floor(Number(state.folego) || 0));
   const advances = Math.max(0, Math.floor(Number(state.avanco) || 0));
-  const roundRequirement = pursuitRoundRequirement(combat);
+  const roundRequirement = pursuitEncounterRoundRequirement(combat, scene);
   const showAlert = Boolean(game.user?.isGM && roundRequirement > 0 && advances < roundRequirement);
   if (!breath && !showAlert) return;
 
@@ -4214,6 +4214,23 @@ function pursuitRoundRequirement(combat, round = combat?.round) {
   return Math.max(0, Math.floor(Number(settings.roundRequirements?.[String(round)]) || 0));
 }
 
+function actionScenePursuitRoundRequirement(scene, round = scene?.system?.rodada) {
+  if (scene?.system?.tipo !== "perseguicao") return 0;
+  const currentRound = Math.max(1, Math.floor(Number(round) || 1));
+  const cuts = Array.isArray(scene.system?.perseguicao?.cortes)
+    ? scene.system.perseguicao.cortes
+    : [];
+  const cut = cuts.find(entry => Number(entry?.rodada) === currentRound);
+  return Math.max(0, Math.floor(Number(cut?.minimo) || 0));
+}
+
+function pursuitEncounterRoundRequirement(combat, scene = null, round = null) {
+  if (scene?.system?.tipo === "perseguicao") {
+    return actionScenePursuitRoundRequirement(scene, round ?? scene.system?.rodada);
+  }
+  return pursuitRoundRequirement(combat, round ?? combat?.round);
+}
+
 function pursuitActedState(combat) {
   const round = Math.max(0, Number(combat?.round) || 0);
   const saved = combat?.getFlag?.(MODULE_ID, "pursuitActed") ?? {};
@@ -4538,14 +4555,12 @@ function prepareActionScenePursuitContext(scene, combat) {
   const round = Math.max(1, Math.floor(Number(scene?.system?.rodada) || 1));
   const duration = Math.max(1, Math.floor(Number(params.rodadas) || 4));
   const cuts = Array.isArray(params.cortes) ? params.cortes : [];
-  const currentCut = cuts.find(cut => Number(cut?.rodada) === round) ?? null;
+  const roundRequirement = actionScenePursuitRoundRequirement(scene, round);
   const finalCut = [...cuts]
     .filter(cut => Number.isInteger(Number(cut?.rodada)) && Number(cut.rodada) > 0)
     .sort((a, b) => Number(a.rodada) - Number(b.rodada)
       || Number(a.minimo) - Number(b.minimo))
     .at(-1) ?? null;
-  const roundRequirement = Math.max(0, Math.floor(Number(currentCut?.minimo) || 0));
-
   context.isNativeCombat = Boolean(combat);
   context.isActionScenePursuit = true;
   context.isPursuitStarted = Boolean(scene?.system?.ativa);
