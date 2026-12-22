@@ -1465,6 +1465,17 @@ function canViewStealthHideout(actor) {
 
 const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
+/**
+ * Token overlays must follow the same per-user visibility rules as the Token
+ * itself. Token#isVisible includes both the Hidden flag and current vision/LOS.
+ * The GM keeps access to overlays even when a Token is hidden or outside view.
+ */
+function isTokenOverlayVisibleToCurrentUser(token) {
+  if (!token) return false;
+  if (game.user?.isGM) return true;
+  return Boolean(token.isVisible);
+}
+
 function primaryTrackerCombat(tracker = ui?.combat) {
   // Match the Tracker's own selection precedence: a currently viewed Combat
   // wins over stale cached references from an earlier render/tab selection.
@@ -1846,7 +1857,7 @@ function stealthActorPhaseInEncounter(actor, combat, scene) {
 function renderStealthTokenOverlay(token) {
   removeStealthTokenOverlay(token);
   const actor = token?.actor ?? null;
-  if (!actor) return;
+  if (!actor || !isTokenOverlayVisibleToCurrentUser(token)) return;
   const encounter = tokenEncounterVisualContext(actor);
   if (!encounter) return;
   if (encounter.mode === "pursuit") {
@@ -1935,6 +1946,32 @@ function renderStealthTokenOverlay(token) {
   tokenLayer.addChild(overlay);
   token[STEALTH_TOKEN_OVERLAY_KEY] = overlay;
   refreshStealthTokenOverlayPosition(token);
+}
+
+/**
+ * Update overlay visibility without rebuilding its PIXI contents on every
+ * vision refresh. A Token that enters the player's view gets its overlay
+ * created; one that leaves view has its overlay hidden immediately.
+ */
+function syncStealthTokenOverlayVisibility(token) {
+  if (!token) return;
+  const visible = isTokenOverlayVisibleToCurrentUser(token);
+  const overlay = token[STEALTH_TOKEN_OVERLAY_KEY];
+  if (!visible) {
+    if (overlay) overlay.visible = false;
+    return;
+  }
+  if (overlay) {
+    overlay.visible = true;
+    return;
+  }
+  renderStealthTokenOverlay(token);
+}
+
+function refreshStealthTokenOverlayVisibility() {
+  for (const token of canvas?.tokens?.placeables ?? []) {
+    syncStealthTokenOverlayVisibility(token);
+  }
 }
 
 function refreshStealthTokenOverlays(actor = null, { repositionOnly = false } = {}) {
@@ -7765,6 +7802,13 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
 
   Hooks.on("updateToken", (tokenDocument, changes) => {
     if (!relevantTokenUpdate(changes)) return;
+    if (Object.prototype.hasOwnProperty.call(changes ?? {}, "hidden")) {
+      const token = tokenDocument?.object;
+      if (token) {
+        syncStealthTokenOverlayVisibility(token);
+        if (token[STEALTH_TOKEN_OVERLAY_KEY]?.visible) refreshStealthTokenOverlayPosition(token);
+      }
+    }
     if (isParticipantDocument(tokenDocument, activeScene() ?? activeStealthScene())) scheduleTrackerRender();
   });
 
@@ -7802,9 +7846,16 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
 
   Hooks.on("drawToken", token => renderStealthTokenOverlay(token));
   Hooks.on("refreshToken", token => {
-    if (token?.[STEALTH_TOKEN_OVERLAY_KEY]) refreshStealthTokenOverlayPosition(token);
-    else renderStealthTokenOverlay(token);
+    const hadOverlay = Boolean(token?.[STEALTH_TOKEN_OVERLAY_KEY]);
+    syncStealthTokenOverlayVisibility(token);
+    if (hadOverlay && token?.[STEALTH_TOKEN_OVERLAY_KEY]?.visible) {
+      refreshStealthTokenOverlayPosition(token);
+    }
   });
+  // Vision and fog-of-war changes can make an otherwise unchanged Token
+  // enter or leave the current user's view. Keep its overlay in sync as well.
+  Hooks.on("visibilityRefresh", () => refreshStealthTokenOverlayVisibility());
+  Hooks.on("sightRefresh", () => refreshStealthTokenOverlayVisibility());
   Hooks.on("destroyToken", token => {
     lastTurnMarkerTokens.delete(token);
     removeStealthTokenOverlay(token);
