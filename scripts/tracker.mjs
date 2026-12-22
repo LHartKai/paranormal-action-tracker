@@ -5070,9 +5070,10 @@ function scheduleCanvasFrame(callback) {
 }
 
 /**
- * Reconcile token geometry after Foundry and other modules have completed
- * their Canvas-ready work. Refresh size and position without rebuilding the
- * PIXI mesh or its effect textures.
+ * Reconcile token position after Foundry and other modules have completed
+ * their Canvas-ready work. Canvas already owns token sizing and mesh creation
+ * during the initial draw, so this pass deliberately does not request a
+ * refreshSize operation through the RenderFlags ticker.
  *
  * Turn markers are refreshed only after the geometry pass has been processed
  * by the renderer. This avoids creating SVG marker textures while token meshes
@@ -5106,17 +5107,15 @@ function queueCanvasTokenVisualReconciliation(sceneId = canvas?.scene?.id) {
     for (const token of canvas.tokens?.placeables ?? []) {
       if (!isStableCanvasTokenForVisualRefresh(token, sceneId)) continue;
 
-      // refreshSize recalculates mesh scale/dimensions; refreshPosition then
-      // reapplies the document position. Neither flag reconstructs the mesh.
-      token.renderFlags.set({
-        refreshSize: true,
-        refreshPosition: true
-      });
+      // Only reapply the current position. The Canvas has already created
+      // the token dimensions and mesh; requesting refreshSize here re-enters
+      // Token._refreshSize from the ticker while placeables may still settle.
+      token.renderFlags.set({ refreshPosition: true });
       queued++;
     }
 
     if (queued) {
-      console.debug(MODULE_ID + " | reconciliação de tamanho e posição dos tokens agendada pelo RenderFlags do Foundry.", {
+      console.debug(MODULE_ID + " | reconciliação de posição dos tokens agendada pelo RenderFlags do Foundry.", {
         sceneId,
         tokenCount: queued
       });
