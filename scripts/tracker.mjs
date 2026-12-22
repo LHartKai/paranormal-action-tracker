@@ -1,6 +1,6 @@
 import {
   syncCombatMirror, getMirrorCombatant, importNativeParticipantStates,
-  endActionSceneCombat, hasActionSceneLifecycle
+  endActionSceneCombat, hasActionSceneLifecycle, registerCombatEndHandler
 } from "./combat-mirror.mjs";
 import {
   readParticipantState, writeParticipantState, deleteParticipantState
@@ -760,8 +760,8 @@ async function pingParticipant(tracker, uuid, scene = null) {
   }
 
   const combatant = scene ? await getMirrorCombatant(scene, uuid) : null;
-  if (combatant && typeof tracker._onPingCombatant === "function") {
-    const pinged = await tracker._onPingCombatant(combatant);
+  if (combatant && typeof tracker?.patPingCombatant === "function") {
+    const pinged = await tracker.patPingCombatant(combatant);
     if (pinged === true) return;
   }
 
@@ -808,8 +808,8 @@ async function panParticipant(tracker, uuid, scene = null) {
   }
 
   const combatant = scene ? await getMirrorCombatant(scene, uuid) : null;
-  if (combatant && typeof tracker._onPanToCombatant === "function") {
-    const panned = await tracker._onPanToCombatant(combatant);
+  if (combatant && typeof tracker?.patPanToCombatant === "function") {
+    const panned = await tracker.patPanToCombatant(combatant);
     if (panned === true) return;
   }
 
@@ -821,10 +821,15 @@ async function panParticipant(tracker, uuid, scene = null) {
   await canvas.animatePan({ x: token.center.x, y: token.center.y });
 }
 
-function addContextMenuClass(menu, className) {
-  if (!menu || !className) return;
-  if (!Array.isArray(menu._classes)) menu._classes = [];
-  if (!menu._classes.includes(className)) menu._classes.push(className);
+function createStyledContextMenu(BaseContextMenu, className, ...constructorArgs) {
+  class StyledContextMenu extends BaseContextMenu {
+    constructor(...args) {
+      super(...args);
+      if (!Array.isArray(this._classes)) this._classes = [];
+      if (!this._classes.includes(className)) this._classes.push(className);
+    }
+  }
+  return new StyledContextMenu(...constructorArgs);
 }
 
 function removeCombatHeaderMenuDismissListeners(tracker) {
@@ -1166,13 +1171,13 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
   }
 
   if (key === "hidden") {
-    if (combatant && tracker?._onToggleHidden) {
+    if (combatant && typeof tracker?.patToggleHidden === "function") {
       // Align a stale mirror flag with the Action Scene state, then delegate
       // to the same override used by the Foundry-native tracker button.
       if (Boolean(combatant.hidden) !== current.hidden) {
         await combatant.update({ hidden: current.hidden });
       }
-      await tracker._onToggleHidden(combatant);
+      await tracker.patToggleHidden(combatant);
     }
 
     const tokenDocuments = participantTokenDocuments(uuid, actor);
@@ -1192,8 +1197,8 @@ async function toggleParticipantState(tracker, scene, uuid, key) {
       if (Boolean(combatant.defeated) !== current.defeated) {
         await combatant.update({ defeated: current.defeated });
       }
-      if (typeof tracker?._onToggleDefeatedStatus === "function") {
-        await tracker._onToggleDefeatedStatus(combatant);
+      if (typeof tracker?.patToggleDefeatedStatus === "function") {
+        await tracker.patToggleDefeatedStatus(combatant);
       } else {
         await combatant.update({ defeated: nextValue });
         await (combatant.actor ?? actor)?.toggleStatusEffect?.(defeatedStatusId(), {
@@ -3958,28 +3963,7 @@ async function finalizeIndependentTrackerCombat(combat, tracker = ui?.combat) {
   return true;
 }
 
-const TRACKER_END_COMBAT_BRIDGE = Symbol.for("paranormal-action-tracker.end-combat-runtime-cleanup");
 
-function installTrackerCombatEndCleanup() {
-  const prototype = globalThis.Combat?.prototype;
-  const original = prototype?.endCombat;
-  if (typeof original !== "function" || original[TRACKER_END_COMBAT_BRIDGE]) return;
-
-  const wrapped = async function(...args) {
-    const independentTrackerEncounter = !isMirrorCombat(this) &&
-      trackerPresentationForCombat(this) !== "native";
-    const hadCombatants = (this.combatants?.size ?? [...(this.combatants ?? [])].length) > 0;
-    const result = await original.apply(this, args);
-    if (independentTrackerEncounter && hadCombatants) {
-      await finalizeIndependentTrackerCombat(this);
-      scheduleTrackerRender(0);
-    }
-    return result;
-  };
-  Object.defineProperty(wrapped, TRACKER_END_COMBAT_BRIDGE, { value: true });
-  Object.defineProperty(wrapped, "original", { value: original });
-  prototype.endCombat = wrapped;
-}
 
 function clearEndedCombatSelection(tracker, combat) {
   if (!combat?.id) return;
@@ -5072,6 +5056,30 @@ function activePhaseCombatantIds(combat) {
  * it immediately. This reuses the core marker animation, tint, visibility,
  * and token-specific settings.
  */
+const PAT_TOKEN_MARKER_ADAPTER = Symbol.for("paranormal-action-tracker.token-marker-adapter");
+
+function installTokenTurnMarkerAdapter() {
+  const tokenConfig = globalThis.CONFIG?.Token;
+  const BaseToken = tokenConfig?.objectClass;
+  if (typeof BaseToken !== "function") {
+    console.warn(MODULE_ID + " | CONFIG.Token.objectClass indisponível; não foi possível instalar o adaptador de marcador.");
+    return false;
+  }
+  if (BaseToken[PAT_TOKEN_MARKER_ADAPTER]) return true;
+
+  class ParanormalActionToken extends BaseToken {
+    patRefreshTurnMarker() {
+      if (typeof this._refreshTurnMarker !== "function") return false;
+      this._refreshTurnMarker();
+      return true;
+    }
+  }
+
+  Object.defineProperty(ParanormalActionToken, PAT_TOKEN_MARKER_ADAPTER, { value: true });
+  tokenConfig.objectClass = ParanormalActionToken;
+  return true;
+}
+
 function isStableCanvasTokenForVisualRefresh(token, sceneId) {
   const document = token?.document;
   const mesh = token?.mesh;
@@ -5190,7 +5198,7 @@ function isReadyCanvasTokenForMarker(token, sceneId = canvas?.scene?.id) {
     document.parent?.id === sceneId &&
     mesh &&
     !mesh.destroyed &&
-    typeof token._refreshTurnMarker === "function"
+    typeof token.patRefreshTurnMarker === "function"
   );
 }
 
@@ -5292,7 +5300,7 @@ function refreshActivePhaseTurnMarkers(combat = null) {
           enumerable: false,
           value: markerCombatant
         });
-        token._refreshTurnMarker?.();
+        token.patRefreshTurnMarker?.();
       } catch (error) {
         console.warn(MODULE_ID + " | não foi possível atualizar o marcador de fase do token.", {
           tokenId: token.document?.id,
@@ -5354,7 +5362,7 @@ function refreshFoundryNativeTurnMarkers(combat = null) {
       const isCurrentCombatantToken = tokenMatchesNativeCombatant(token, currentCombatant);
       if (isCurrentCombatantToken) currentMarkerTokens.add(token);
       if (!fullRefresh && !isCurrentCombatantToken && !previouslyMarkedTokens.has(token)) continue;
-      token._refreshTurnMarker();
+      token.patRefreshTurnMarker();
     }
 
     lastTurnMarkerTokens = currentMarkerTokens;
@@ -5626,7 +5634,12 @@ function parsePayload(event) {
 }
 
 export function registerTracker() {
-  installTrackerCombatEndCleanup();
+  installTokenTurnMarkerAdapter();
+  registerCombatEndHandler(async (combat, { hadCombatants } = {}) => {
+    if (!hadCombatants || !combat || isMirrorCombat(combat)) return;
+    await finalizeIndependentTrackerCombat(combat);
+    scheduleTrackerRender(0);
+  });
   const NativeTracker = CONFIG.ui?.combat;
   if (!NativeTracker) {
     console.error(MODULE_ID + " | CONFIG.ui.combat indisponível; tracker original mantido.");
@@ -5670,7 +5683,7 @@ export function registerTracker() {
   // every encounter for the GM, so temporarily expose the selected document to
   // the native cycle handler when it is outside that scene-filtered collection.
   async function selectCombatThroughNativeCycle(tracker, event, target, combat) {
-    if (!tracker || !combat || typeof tracker._onCombatCycle !== "function") {
+    if (!tracker || !combat || typeof tracker.patCycleCombat !== "function") {
       throw new Error("O seletor nativo de combates do Foundry não está disponível.");
     }
 
@@ -5694,7 +5707,7 @@ export function registerTracker() {
       const currentlyViewed = viewedCombatFor(tracker);
       if (currentlyViewed?.id === combat.id) return currentlyViewed;
 
-      const result = await tracker._onCombatCycle(event, target);
+      const result = await tracker.patCycleCombat(event, target);
       const viewed = result?.id === combat.id ? result : viewedCombatFor(tracker);
       if (viewed?.id !== combat.id) {
         throw new Error("O Foundry não confirmou a seleção do Combat solicitado.");
@@ -5767,7 +5780,7 @@ export function registerTracker() {
       if (currentlyViewed?.id !== targetCombat.id) {
         const op2Tab = [...(tracker.element?.querySelectorAll(".pat-combat-tab[data-combat-id]") ?? [])]
           .find(button => button.dataset.combatId === targetCombat.id);
-        if (!op2Tab || typeof tracker._onCombatCycle !== "function") {
+        if (!op2Tab || typeof tracker.patCycleCombat !== "function") {
           throw new Error("A aba OP2 do Combat selecionado não foi encontrada para retornar ao tracker padrão.");
         }
 
@@ -5892,7 +5905,9 @@ export function registerTracker() {
       return;
     }
     try {
-      const menu = new ContextMenu(
+      const menu = createStyledContextMenu(
+        ContextMenu,
+        "pat-tracker-mode-menu",
         document.body,
         ".pat-tracker-switch-trigger",
         trackerModeMenuOptions(tracker, selectedCombat),
@@ -5900,14 +5915,12 @@ export function registerTracker() {
           fixed: true,
           relative: "target",
           closeOnSelect: true,
-          jQuery: false,
           onClose: () => {
             if (tracker._patTrackerModeMenu === menu) tracker._patTrackerModeMenu = null;
             removeTrackerModeMenuDismissListeners(tracker);
           }
         }
       );
-      addContextMenuClass(menu, "pat-tracker-mode-menu");
       tracker._patTrackerModeMenu = menu;
       await menu.render(trigger);
       installTrackerModeMenuDismissListeners(tracker, trigger, menu);
@@ -6053,6 +6066,28 @@ export function registerTracker() {
       return combat;
     }
 
+    // Public module adapters keep Foundry's protected handlers inside the
+    // CombatTracker subclass, as required by Foundry's extension contract.
+    patCycleCombat(event, target) {
+      return this._onCombatCycle(event, target);
+    }
+
+    patPingCombatant(combatant) {
+      return this._onPingCombatant?.(combatant);
+    }
+
+    patPanToCombatant(combatant) {
+      return this._onPanToCombatant?.(combatant);
+    }
+
+    patToggleHidden(combatant) {
+      return this._onToggleHidden(combatant);
+    }
+
+    patToggleDefeatedStatus(combatant) {
+      return this._onToggleDefeatedStatus(combatant);
+    }
+
     async _onToggleHidden(combatant) {
       const nextHidden = !Boolean(combatant?.hidden);
       await super._onToggleHidden(combatant);
@@ -6104,7 +6139,9 @@ export function registerTracker() {
       // Keep the module hook while using a fixed, cursor-anchored menu. This
       // prevents the sidebar's narrow/scrolling container from clipping it.
       const menuItems = this._getPATCombatantContextOptions();
-      const menu = new ContextMenu(
+      const menu = createStyledContextMenu(
+        ContextMenu,
+        "pat-combatant-context-menu",
         this.element,
         ".pat-combatant",
         menuItems,
@@ -6113,11 +6150,8 @@ export function registerTracker() {
           fixed: true,
           relative: "cursor",
           closeOnSelect: true,
-          jQuery: false,
         }
       );
-
-      addContextMenuClass(menu, "pat-combatant-context-menu");
       const renderMenu = menu.render.bind(menu);
       menu.render = async (target, renderOptions = {}) => {
         closeParticipantContextMenu(this);
@@ -7096,7 +7130,9 @@ export function registerTracker() {
             return;
           }
           try {
-            const menu = new ContextMenu(
+            const menu = createStyledContextMenu(
+              ContextMenu,
+              "pat-combat-header-menu",
               document.body,
               ".pat-combat-menu-trigger",
               this._getCombatContextOptions(),
@@ -7104,7 +7140,6 @@ export function registerTracker() {
                 fixed: true,
                 relative: "target",
                 closeOnSelect: true,
-                jQuery: false,
                 onClose: () => {
                   if (this._patCombatHeaderMenu === menu) {
                     this._patCombatHeaderMenu = null;
@@ -7113,7 +7148,6 @@ export function registerTracker() {
                 }
               }
             );
-            addContextMenuClass(menu, "pat-combat-header-menu");
             this._patCombatHeaderMenu = menu;
             await menu.render(button);
             installCombatHeaderMenuDismissListeners(this, button, menu);
