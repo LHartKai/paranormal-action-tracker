@@ -1521,13 +1521,12 @@ function canViewStealthHideout(actor) {
 const STEALTH_TOKEN_OVERLAY_KEY = "_patStealthHideoutOverlay";
 
 /**
- * Token overlays must follow the same per-user visibility rules as the Token
- * itself. Token#isVisible includes both the Hidden flag and current vision/LOS.
- * The GM keeps access to overlays even when a Token is hidden or outside view.
+ * Token overlays and Tracker data follow Token#isVisible for every user,
+ * including the GM's controlled-Token perspective. The GM sees everything
+ * again when no Token is controlled, matching Foundry's normal behavior.
  */
 function tokenDocumentOrPlaceableVisibleToCurrentUser(tokenOrDocument) {
   if (!tokenOrDocument) return false;
-  if (game.user?.isGM) return true;
 
   const isPlaceable = Boolean(tokenOrDocument.document);
   const document = isPlaceable ? tokenOrDocument.document : tokenOrDocument;
@@ -1536,14 +1535,12 @@ function tokenDocumentOrPlaceableVisibleToCurrentUser(tokenOrDocument) {
 }
 
 function participantTokenDocumentsVisibleToCurrentUser(tokenDocuments = []) {
-  if (game.user?.isGM) return true;
   return (tokenDocuments ?? []).some(tokenDocument =>
     tokenDocumentOrPlaceableVisibleToCurrentUser(tokenDocument)
   );
 }
 
 function combatantTokenVisibleToCurrentUser(combatant) {
-  if (game.user?.isGM) return true;
   return tokenDocumentOrPlaceableVisibleToCurrentUser(combatant?.token);
 }
 
@@ -8195,6 +8192,9 @@ async function submitPlayerPursuitTurnRequest(combat, action, button) {
   };
   Hooks.on("visibilityRefresh", handleTokenVisibilityRefresh);
   Hooks.on("sightRefresh", handleTokenVisibilityRefresh);
+  // A GM's Token.isVisible perspective changes when they control/deselect a
+  // Token. Refresh both overlays and card data immediately on that transition.
+  Hooks.on("controlToken", handleTokenVisibilityRefresh);
   Hooks.on("destroyToken", token => {
     lastTurnMarkerTokens.delete(token);
     removeStealthTokenOverlay(token);
