@@ -829,6 +829,20 @@ function hasRelevantSceneChange(changes) {
   });
 }
 
+function hasRelevantActorMirrorChange(changes) {
+  const paths = ["name", "img", "prototypeToken.texture", "prototypeToken.texture.src"];
+  return paths.some(path => {
+    if (!changes || typeof changes !== "object") return false;
+    if (Object.prototype.hasOwnProperty.call(changes, path)) return true;
+    let value = changes;
+    for (const part of path.split(".")) {
+      if (!value || typeof value !== "object" || !Object.prototype.hasOwnProperty.call(value, part)) return false;
+      value = value[part];
+    }
+    return true;
+  });
+}
+
 function hasRelevantTokenMirrorChange(changes) {
   const paths = ["name", "hidden", "texture", "texture.src"];
   return paths.some(path => {
@@ -895,21 +909,21 @@ export function registerCombatMirror() {
       return;
     }
 
-    // A downed-state change affects available actions, not turn membership.
-    // Keep the mirrored Combatant synchronized without removing its turn or
-    // completing the round on the character's behalf.
     if (actor?.type !== "personagem") return;
     const downedChanged = Object.prototype.hasOwnProperty.call(changes ?? {}, "system.estado.perseguicao.derrubado")
       || Object.prototype.hasOwnProperty.call(changes?.system?.estado?.perseguicao ?? {}, "derrubado");
-    if (!downedChanged) return;
+    const representedActorChanged = hasRelevantActorMirrorChange(changes);
+    if (!downedChanged && !representedActorChanged) return;
 
     const scene = activeActionScene();
-    if (scene?.system?.tipo !== "perseguicao") return;
+    if (!scene) return;
     const isParticipant = (scene.system.participantes ?? []).some(uuid =>
       resolveParticipant(uuid)?.uuid === actor.uuid
     );
     if (!isParticipant) return;
 
+    // Name and portrait updates keep the displayed Combatant current; pursuit
+    // downed-state updates also keep available actions synchronized.
     void syncCombatMirror();
   });
   Hooks.on("createActor", actor => {
