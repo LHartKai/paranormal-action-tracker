@@ -13,6 +13,7 @@ on:
       - performance-optimizations
       - settings-ui
       - "fix-*"
+      - "maintenance/**"
   pull_request:
     branches:
       - main
