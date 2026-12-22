@@ -176,7 +176,7 @@
                     </span>
                   {{else if @root.showsPursuitActedHeader}}
                     {{#if participant.canTogglePursuitActed}}
-                      <button type="button" class="pat-combatant-acted-control pat-pursuit-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-pursuit-acted" data-combatant-id="{{participant.combatantId}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
+                      <button type="button" class="pat-combatant-acted-control pat-pursuit-acted-control {{#if participant.isActed}}is-active is-acted{{/if}}" data-pat-action="toggle-pursuit-acted" data-combatant-id="{{participant.combatantId}}" data-participant-uuid="{{participant.participantUuid}}" title="{{participant.actedTitle}}" aria-label="{{participant.actedTitle}}">
                         <i class="fa-solid fa-check"></i>
                       </button>
                     {{else if participant.isActed}}
