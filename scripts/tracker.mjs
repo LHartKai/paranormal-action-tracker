@@ -6,6 +6,7 @@ import {
   readParticipantState, writeParticipantState, deleteParticipantState
 } from "./participant-states.mjs";
 import { sortPursuitRows, pursuitPointsFromTest, pursuitDiceSummary } from "./pursuit-order.mjs";
+import { isBlindChatMessage } from "./chat-visibility.mjs";
 
 const MODULE_ID = "paranormal-action-tracker";
 const SYSTEM_ID = "ordem-paranormal-2e";
@@ -2736,6 +2737,7 @@ function op2RollHideoutDice(roll) {
 }
 
 function op2RollForActorInChatMessage(message, actor) {
+  if (isBlindChatMessage(message)) return null;
   const rolls = Array.isArray(message?.rolls) ? message.rolls : [];
   return rolls.find(roll =>
     roll?.options?.atorId === actor?.id &&
@@ -2804,6 +2806,7 @@ function stealthEncounterContainsActor(actor) {
 }
 
 function stealthSkillRollFromMessage(message, actor) {
+  if (isBlindChatMessage(message)) return null;
   if (message?.getFlag?.("ordem-paranormal-2e", "tipo") !== "teste") return null;
   const flaggedActorId = message.getFlag("ordem-paranormal-2e", "atorId");
   if (flaggedActorId && flaggedActorId !== actor?.id) return null;
@@ -2857,6 +2860,9 @@ async function chooseStealthHideoutDie(roll) {
 }
 
 async function addSkillChatRollToStealthHideout(message, actor, roll, button) {
+  // Revalidate here as well as when rendering the action: a blind result must
+  // never be copied into public Actor data, even if the handler is invoked directly.
+  if (isBlindChatMessage(message)) return false;
   if (!message?.id || !actor || actor.type !== "personagem") return false;
   if (!game.user?.isGM && !actor.isOwner) {
     ui.notifications.warn("Você não tem permissão para alterar os dados de esconderijo deste personagem.");
@@ -2898,7 +2904,7 @@ async function addSkillChatRollToStealthHideout(message, actor, roll, button) {
 }
 
 function renderStealthSkillRollAction(message, html) {
-  if (!message?.getFlag || !html?.querySelector) return;
+  if (!message?.getFlag || !html?.querySelector || isBlindChatMessage(message)) return;
   if (message.getFlag("ordem-paranormal-2e", "tipo") !== "teste") return;
 
   const actor = actorFromStealthChatMessage(message);
