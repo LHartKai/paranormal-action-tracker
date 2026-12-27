@@ -1843,48 +1843,25 @@ function makeStealthTokenBadge(token, { text, die = null, color = "#9b3d48", ind
     badge.addChild(shape);
   }
 
-  let labelText = String(text);
-  let labelStyle;
   if (alert) {
-    // Use the exact Font Awesome glyph and color from the participant-card
-    // warning (.pat-stealth-name-alert), rather than a separate circle badge.
-    const iconProbe = document.createElement("i");
-    iconProbe.className = "fa-solid fa-triangle-exclamation pat-stealth-name-alert pat-stealth-acted-alert";
-    Object.assign(iconProbe.style, {
-      position: "absolute",
-      left: "-10000px",
-      top: "-10000px",
-      margin: "0",
-      fontSize: `${size * 0.74}px`,
-      visibility: "hidden",
-      pointerEvents: "none"
-    });
-    document.body.append(iconProbe);
-    try {
-      const iconStyle = getComputedStyle(iconProbe, "::before");
-      const baseStyle = getComputedStyle(iconProbe);
-      const content = iconStyle.content ?? "";
-      const codepoint = content.match(/\\([0-9a-f]{1,6})/i)?.[1];
-      labelText = codepoint ? String.fromCodePoint(Number.parseInt(codepoint, 16)) : String.fromCharCode(0xf071);
-      labelStyle = {
-        fontFamily: iconStyle.fontFamily || "Font Awesome 6 Pro",
-        fontSize: size * 0.74,
-        fontWeight: iconStyle.fontWeight || "900",
-        fill: baseStyle.color || "#e2b84d",
-        align: "center"
-      };
-    } finally {
-      iconProbe.remove();
-    }
-  } else {
-    labelStyle = {
-      fontFamily: op2Style?.fontFamily ?? "Oswald, Arial Narrow, sans-serif",
-      fontSize: op2Style?.fontSize ?? size * 0.52,
-      fontWeight: op2Style?.fontWeight ?? "700",
-      fill: "#ffffff",
-      align: "center"
-    };
+    // Reuse the same SVG warning symbol shown in the tracker cards.
+    const icon = PIXI.Sprite.from(`modules/${MODULE_ID}/assets/alerta.svg`);
+    const iconSize = size * 0.74;
+    icon.width = iconSize;
+    icon.height = iconSize;
+    icon.position.set((size - iconSize) / 2, (size - iconSize) / 2);
+    badge.addChild(icon);
+    return badge;
   }
+
+  const labelText = String(text);
+  const labelStyle = {
+    fontFamily: op2Style?.fontFamily ?? "Oswald, Arial Narrow, sans-serif",
+    fontSize: op2Style?.fontSize ?? size * 0.52,
+    fontWeight: op2Style?.fontWeight ?? "700",
+    fill: "#ffffff",
+    align: "center"
+  };
   const label = new PIXI.Text(labelText, labelStyle);
   const rendererResolution = Number(canvas?.app?.renderer?.resolution) || 1;
   label.resolution = Math.max(3, Math.ceil(rendererResolution * 2));
