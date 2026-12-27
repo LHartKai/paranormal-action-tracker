@@ -81,7 +81,7 @@
                   <span class="pat-combatant-name">{{participant.name}}</span>
                   {{#if @root.isPursuit}}
                     {{#if participant.isBelowRoundRequirement}}
-                      {{#if @root.canControl}}<i class="fa-solid fa-triangle-exclamation pat-pursuit-alert pat-pursuit-name-alert" title="Abaixo do Avanço exigido nesta rodada" aria-label="Abaixo do Avanço exigido nesta rodada"></i>{{/if}}
+                      {{#if @root.canControl}}<img class="pat-pursuit-alert pat-pursuit-name-alert" src="modules/paranormal-action-tracker/assets/alerta.svg" alt="Abaixo do Avanço exigido nesta rodada" draggable="false" title="Abaixo do Avanço exigido nesta rodada">{{/if}}
                     {{/if}}
                   {{/if}}
                 </span>
@@ -207,7 +207,7 @@
                   {{else}}
                     {{#if participant.isStealthAlly}}
                       {{#if participant.isStealthNoHideout}}
-                        <i class="fa-solid fa-triangle-exclamation pat-stealth-name-alert pat-stealth-acted-alert" title="Ainda sem dados de esconderijo" aria-label="Ainda sem dados de esconderijo"></i>
+                        <img class="pat-stealth-name-alert pat-stealth-acted-alert" src="modules/paranormal-action-tracker/assets/alerta.svg" alt="Ainda sem dados de esconderijo" draggable="false" title="Ainda sem dados de esconderijo">
                       {{/if}}
                     {{/if}}
                     {{#if participant.showInitialStealthHideoutRoll}}
