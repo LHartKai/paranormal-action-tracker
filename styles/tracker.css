@@ -1612,13 +1612,11 @@
   color: #fff;
 }
 .pat-stealth-empty-alert {
-  display: inline-grid;
+  display: inline-block;
   width: 1.35rem;
   height: 1.35rem;
   flex: 0 0 1.35rem;
-  place-items: center;
-  color: #e2b84d;
-  font-size: 0.9rem;
+  object-fit: contain;
 }
 .pat-stealth-advance-segment {
   display: inline-block;
@@ -1635,9 +1633,13 @@
   filter: brightness(1.25);
 }
 .pat-stealth-name-alert {
+  display: inline-block;
+  width: 0.72rem;
+  height: 0.72rem;
+  flex: 0 0 0.72rem;
   margin-left: 0.16rem;
-  color: #e2b84d;
-  font-size: 0.72rem;
+  object-fit: contain;
+  vertical-align: middle;
 }
 .pat-combatant.is-stealth-ready {
   border-color: rgba(101, 184, 133, 0.8);
@@ -1710,7 +1712,7 @@
   font-size: 1.03rem; opacity: 0.74;
 }
 .pat-stealth-add:hover { opacity: 1; color: #fff; }
-.pat-stealth-name-alert { margin: 0; color: #e2b84d; font-size: 0.72rem; }
+.pat-stealth-name-alert { margin: 0; }
 .pat-combatant.is-stealth .pat-combatant-acted-area {
   align-self: center;
   align-items: center;
@@ -1721,8 +1723,11 @@
   padding-top: 0;
 }
 .pat-stealth-acted-alert {
-  display: inline-grid; width: 1rem; height: 1rem; place-items: center;
-  flex: 0 0 1rem; line-height: 1;
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 1rem;
+  object-fit: contain;
 }
 .pat-stealth-prep-die {
   display: inline-grid;
@@ -2546,7 +2551,14 @@
 }
 .pat-pursuit-breath { display: flex; min-height: 1.48rem; align-items: center; flex-wrap: wrap; gap: 0.14rem; }
 .pat-pursuit-die .op2-dado { width: 1.48rem; height: 1.48rem; font-size: 0.8rem; }
-.pat-pursuit-alert { margin-right: 0.12rem; color: #e2b84d; font-size: 0.9rem; }
+.pat-pursuit-alert {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-right: 0.12rem;
+  object-fit: contain;
+  vertical-align: middle;
+}
 .pat-pursuit-advances { display: flex; align-items: baseline; gap: 0.28rem; }
 .pat-pursuit-advance-value {
   min-width: 1.5rem;
@@ -2819,13 +2831,12 @@ button.pat-pursuit-initiative-value:hover { color: #fff; }
   flex-direction: initial;
 }
 .pat-combatant.is-pursuit .pat-pursuit-name-alert {
-  display: inline-grid;
+  display: inline-block;
   width: 1rem;
   height: 1rem;
   flex: 0 0 1rem;
-  place-items: center;
   margin: 0;
-  font-size: 0.9rem;
+  object-fit: contain;
 }
 
 /* No Pursuit card has a visible outline before the encounter starts. */
